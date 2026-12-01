@@ -184,7 +184,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     vault.mutatePayload((p) => {
       const ownerId = data.ownerId ?? p.owners[0]?.id ?? ''
       assertOwner(p, ownerId)
-      const linkedAssetId = data.linkedAssetId ?? null
+      const linkedAssetId = data.linkedAssetId || null
       if (linkedAssetId !== null && !p.assets.some((a) => a.id === linkedAssetId)) throw new Error('Linked asset not found.')
       p.debts.push({ id, displayName, ownerId, sharePct: data.sharePct ?? 100, linkedAssetId, closedOn: null, notes: data.notes ?? '' })
       if (data.initialValue !== undefined) upsertValuation(p, id, data.initialDate ?? todayISO(), data.initialValue)

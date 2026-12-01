@@ -26,6 +26,7 @@ export function todayISO(now: Date = new Date()): string {
 
 /** The local calendar date (YYYY-MM-DD) of a timestamp, or `fallback` when the timestamp is not a date. */
 export function localDate(timestamp: string, fallback: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(timestamp)) return timestamp
   const parsed = new Date(timestamp)
   return Number.isNaN(parsed.getTime()) ? fallback : todayISO(parsed)
 }

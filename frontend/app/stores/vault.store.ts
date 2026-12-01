@@ -246,6 +246,8 @@ export const useVaultStore = defineStore('vault', () => {
       }
     }
 
+    if (!downloadFallback) throw new Error('No writable vault file handle.')
+
     const blob = new Blob([buffer], { type: 'application/octet-stream' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

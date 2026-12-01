@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AccountType, AssetKind, Bank, ValuationMode } from '~/types/enums'
 import type { Asset, Debt, Valuation } from '~/types/vault'
-import { buildNetWorth, buildNetWorthSeries, buildUpdateRows, countedValue, daysBetween, addDays } from '~/utils/netWorth'
+import { buildNetWorth, buildNetWorthSeries, buildUpdateRows, countedValue, daysBetween, addDays, localDate } from '~/utils/netWorth'
 import type { NetWorthInput } from '~/utils/netWorth'
 
 const TODAY = '2025-07-01'
@@ -99,6 +99,17 @@ describe('countedValue', () => {
     expect(countedValue(500000, 75)).toBe(375000)
     expect(countedValue(1234.56, 33)).toBe(407.4)
     expect(countedValue(100, 0)).toBe(0)
+  })
+})
+
+describe('localDate', () => {
+  it('keeps a date-only string as it is', () => {
+    expect(localDate('2025-03-05', '2000-01-01')).toBe('2025-03-05')
+  })
+
+  it('returns the fallback for text that is not a date', () => {
+    expect(localDate('', '2000-01-01')).toBe('2000-01-01')
+    expect(localDate('not a date', '2000-01-01')).toBe('2000-01-01')
   })
 })
 

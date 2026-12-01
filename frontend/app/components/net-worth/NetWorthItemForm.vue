@@ -100,8 +100,9 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 /** The first value the user typed, or undefined when the field is blank. */
 function firstValue(): number | undefined {
+  if (form.initialValue.trim() === '') return undefined
   const text = form.initialValue.replace(/[$,\s]/g, '')
-  return text === '' ? undefined : Number(text)
+  return text === '' ? Number.NaN : Number(text)
 }
 
 function submit(): void {

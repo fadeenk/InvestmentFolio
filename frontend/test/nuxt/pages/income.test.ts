@@ -10,10 +10,13 @@ function createPayload(): VaultPayload {
   const now = new Date().toISOString()
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: now,
     lastSyncedAt: null,
-    accounts: [],
+    owners: [{ id: 'owner-me', name: 'Me' }],
+    assets: [],
+    debts: [],
+    valuations: [],
     transactions: [],
     positions: [],
     taxLots: [],

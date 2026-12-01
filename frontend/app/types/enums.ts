@@ -84,3 +84,26 @@ export enum TimeRange {
   ONE_YEAR = '1Y',
   ALL = 'ALL',
 }
+
+// ---------------------------------------------------------------------------
+// Net worth
+// ---------------------------------------------------------------------------
+
+/** What an Asset is. The first three kinds are "account" kinds: they hold transactions and Positions. */
+export enum AssetKind {
+  Investment = 'investment',
+  Cash = 'cash',
+  Crypto = 'crypto',
+  Property = 'property',
+  Vehicle = 'vehicle',
+  PreciousMetals = 'precious-metals',
+  PrivateInvestment = 'private-investment',
+  LentOut = 'lent-out',
+  UnvestedStock = 'unvested-stock',
+}
+
+/** Where an Asset's value comes from: dated typed Valuations, or calculated from Positions and prices. */
+export enum ValuationMode {
+  Typed = 'typed',
+  Calculated = 'calculated',
+}

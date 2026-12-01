@@ -5,15 +5,20 @@ import { VaultStatus } from '@/types/vault'
 import { CostBasisMethod, Theme, DateFormat, TimeRange } from '@/types/enums'
 import { deriveKey, randomSalt, encryptPayload, decryptPayload, buildVaultBuffer, parseVaultBuffer } from '@/utils/vault'
 import { backfillClosedLots } from '@/utils/ledger'
+import { accountsOf } from '@/utils/accounts'
+import { DEFAULT_OWNER_NAME, SCHEMA_VERSION, createOwner, normalizePayload } from '@/utils/migrate'
 import { saveHandle, loadHandle, forgetHandle as clearPersistedHandle, getLastFileName, isAvailable as isHandleStoreAvailable } from '@/utils/vaultHandleStore'
 
 function createDefaultPayload(): VaultPayload {
   const now = new Date().toISOString()
   return {
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     createdAt: now,
     lastSyncedAt: null,
-    accounts: [],
+    owners: [createOwner(DEFAULT_OWNER_NAME)],
+    assets: [],
+    debts: [],
+    valuations: [],
     transactions: [],
     positions: [],
     taxLots: [],
@@ -60,7 +65,8 @@ export const useVaultStore = defineStore('vault', () => {
   const isSaving = computed(() => status.value === VaultStatus.SAVING)
   const hasUnsavedChanges = computed(() => isDirty.value)
 
-  const accounts = computed<Account[]>(() => payload.value?.accounts ?? [])
+  /** Assets of the account kinds (investment, cash, crypto). */
+  const accounts = computed<Account[]>(() => accountsOf(payload.value))
 
   const displayPreferences = computed<DisplayPreferences | null>(() => payload.value?.metadata.displayPreferences ?? null)
 
@@ -117,15 +123,24 @@ export const useVaultStore = defineStore('vault', () => {
 
       _cryptoKey.value = key
       _sessionSalt.value = salt
-      decryptedPayload.closedLots ??= []
-      decryptedPayload.googleSheetsClientId ??= ''
-      if (decryptedPayload.closedLots.length === 0 && decryptedPayload.taxLots.some((l) => !l.isOpen)) {
-        backfillClosedLots(decryptedPayload)
-        isDirty.value = true
+      const { payload: upgradedPayload, migrated } = normalizePayload(decryptedPayload)
+      upgradedPayload.closedLots ??= []
+      upgradedPayload.googleSheetsClientId ??= ''
+      if (upgradedPayload.closedLots.length === 0 && upgradedPayload.taxLots.some((l) => !l.isOpen)) {
+        backfillClosedLots(upgradedPayload)
       }
-      payload.value = decryptedPayload
-      isDirty.value = false
+      payload.value = upgradedPayload
+      isDirty.value = migrated
       status.value = VaultStatus.UNLOCKED
+
+      // An upgraded file is saved at once. Without a file handle the user saves it (the file stays marked as changed).
+      if (migrated && fileHandle.value) {
+        try {
+          await saveVault()
+        } catch {
+          isDirty.value = true
+        }
+      }
     } catch (err: Error | unknown) {
       status.value = VaultStatus.LOCKED
       _cryptoKey.value = null

@@ -11,8 +11,7 @@ watch(
   () => vault.status,
   (status) => {
     if (status === VaultStatus.UNLOCKED || status === VaultStatus.SAVING) {
-      const path = vault.accounts.length > 0 ? '/dashboard' : '/settings'
-      router.replace(path)
+      router.replace('/net-worth')
     }
   },
   { immediate: true },

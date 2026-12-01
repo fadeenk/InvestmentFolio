@@ -1,6 +1,7 @@
 import { AssetType, TransactionType } from '@/types/enums'
 import type { CostBasisMethod } from '@/types/enums'
 import { TermType } from '@/types/vault'
+import { accountsOf } from '@/utils/accounts'
 import type { ClosedLot, IncomeRecord, Position, TaxLot, Transaction, VaultPayload } from '@/types/vault'
 
 interface WorkingLot {
@@ -298,7 +299,7 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
     marketByAccount.set(position.accountId, roundCurrency((marketByAccount.get(position.accountId) ?? 0) + position.marketValue))
   }
 
-  for (const account of payload.accounts) {
+  for (const account of accountsOf(payload)) {
     if (!touchedAccounts.has(account.id)) {
       continue
     }

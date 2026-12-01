@@ -1,4 +1,16 @@
-import type { Bank, AccountType, TransactionType, AssetType, CostBasisMethod, DateFormat, ImportSource, Theme, TimeRange } from './enums'
+import type {
+  Bank,
+  AccountType,
+  AssetKind,
+  TransactionType,
+  AssetType,
+  CostBasisMethod,
+  DateFormat,
+  ImportSource,
+  Theme,
+  TimeRange,
+  ValuationMode,
+} from './enums'
 /**
  * Top-level decrypted JSON payload stored inside the .foli vault file.
  * Every field written here will be AES-256-GCM encrypted at rest.
@@ -17,7 +29,14 @@ export interface VaultPayload {
   schemaVersion: number
   createdAt: string // ISO 8601
   lastSyncedAt: string | null // ISO 8601, null until first sync
-  accounts: Account[]
+  /** People or entities that own Assets and Debts. */
+  owners: Owner[]
+  /** Everything the user owns. Account kinds (investment, cash, crypto) hold transactions and Positions. */
+  assets: Asset[]
+  /** Everything the user owes. */
+  debts: Debt[]
+  /** Dated values of typed Assets and Debts. */
+  valuations: Valuation[]
   transactions: Transaction[]
   positions: Position[]
   taxLots: TaxLot[]
@@ -55,11 +74,65 @@ export interface DisplayPreferences {
   defaultTimeRange: TimeRange
 }
 
-export interface Account {
+/** Account kinds: Assets that hold transactions and Positions. */
+export type AccountKind = AssetKind.Investment | AssetKind.Cash | AssetKind.Crypto
+
+/** Fields every Asset has. */
+export interface AssetBase {
   id: string
+  displayName: string
+  ownerId: string
+  /** Percentage of this Asset that counts for the user (0 to 100). */
+  sharePct: number
+  /** True when the Asset counts in Investable assets. */
+  investable: boolean
+  valuationMode: ValuationMode
+  /** Only USD for now. */
+  currency: string
+  /** Date (YYYY-MM-DD) the Asset ended. Its value is 0 on and after this date. */
+  closedOn: string | null
+  notes: string
+}
+
+/** An Asset of any kind other than the account kinds (property, vehicle, metals, private investment, money lent out, unvested stock). */
+export interface OtherAsset extends AssetBase {
+  kind: Exclude<AssetKind, AccountKind>
+}
+
+/** Anything the user owes. Its balance owed is kept as Valuations (positive numbers). */
+export interface Debt {
+  id: string
+  displayName: string
+  ownerId: string
+  /** Percentage of this Debt that counts for the user (0 to 100). */
+  sharePct: number
+  /** The Asset this Debt paid for, or null. */
+  linkedAssetId: string | null
+  closedOn: string | null
+  notes: string
+}
+
+/** The value of one Asset or Debt on one date. */
+export interface Valuation {
+  id: string
+  /** Asset id or Debt id. */
+  itemId: string
+  date: string // YYYY-MM-DD
+  /** USD. For a Debt, the balance owed (positive). */
+  value: number
+  note?: string
+}
+
+export interface Owner {
+  id: string
+  name: string
+}
+
+/** An Asset of an account kind (investment, cash or crypto). */
+export interface Account extends AssetBase {
+  kind: AccountKind
   bank: Bank
   type: AccountType
-  displayName: string
   /** Full account number. Always encrypted at rest as part of the vault payload. */
   accountNumber: string
   /** Total market value of all positions + cash at last sync. */
@@ -70,6 +143,8 @@ export interface Account {
   /** Daily balance history for charting. Populated by market data sync. */
   balanceHistory?: BalancePoint[]
 }
+
+export type Asset = Account | OtherAsset
 
 /** A single day's total account balance for time-series charting. */
 export interface BalancePoint {

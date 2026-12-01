@@ -5,6 +5,8 @@ import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, ValuationMode } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
+import { generateBalanceHistories } from '~/stores/market.store'
+import { todayISO } from '~/utils/netWorth'
 
 function createPayload(): VaultPayload {
   return {
@@ -87,9 +89,9 @@ describe('net worth store', () => {
       const store = useNetWorthStore()
       const id = store.addAsset({ kind: AssetKind.Property, displayName: 'Sample house' })
 
-      store.updateAsset(id, { ownerId: 'o2', sharePct: 68, investable: true })
+      store.updateAsset(id, { ownerId: 'o2', sharePct: 75, investable: true })
 
-      expect(useVaultStore().payload!.assets.find((a) => a.id === id)).toMatchObject({ ownerId: 'o2', sharePct: 68, investable: true })
+      expect(useVaultStore().payload!.assets.find((a) => a.id === id)).toMatchObject({ ownerId: 'o2', sharePct: 75, investable: true })
     })
 
     it('ignores a value-mode change on a kind that is not an account', () => {
@@ -138,13 +140,13 @@ describe('net worth store', () => {
   describe('debts', () => {
     it('adds a debt linked to an asset and shows equity', () => {
       const store = useNetWorthStore()
-      const assetId = store.addAsset({ kind: AssetKind.Property, displayName: 'Sample house', sharePct: 68, initialValue: 500000, initialDate: '2020-01-01' })
+      const assetId = store.addAsset({ kind: AssetKind.Property, displayName: 'Sample house', sharePct: 75, initialValue: 500000, initialDate: '2020-01-01' })
       store.addDebt({ displayName: 'Mortgage', linkedAssetId: assetId, initialValue: 300000, initialDate: '2020-01-01' })
 
       const house = store.snapshot.assets.find((l) => l.asset.id === assetId)!
-      expect(house.counted).toBe(340000)
-      expect(house.equity).toBe(40000)
-      expect(store.netWorth).toBe(40000)
+      expect(house.counted).toBe(375000)
+      expect(house.equity).toBe(75000)
+      expect(store.netWorth).toBe(75000)
     })
 
     it('rejects a link to an asset that does not exist', () => {
@@ -162,6 +164,43 @@ describe('net worth store', () => {
 
       expect(useVaultStore().payload!.debts).toHaveLength(0)
       expect(useVaultStore().payload!.valuations).toHaveLength(0)
+    })
+  })
+
+  describe('updateDebt', () => {
+    it('stores no link as null, not as an empty string', () => {
+      const store = useNetWorthStore()
+      const assetId = store.addAsset({ kind: AssetKind.Property, displayName: 'Sample house' })
+      const debtId = store.addDebt({ displayName: 'Mortgage', linkedAssetId: assetId })
+
+      store.updateDebt(debtId, { linkedAssetId: '' })
+
+      expect(useVaultStore().payload!.debts.find((d) => d.id === debtId)!.linkedAssetId).toBeNull()
+    })
+  })
+
+  describe('account type changes', () => {
+    it('moves the account to the other kind and value source when the type crosses cash', () => {
+      const data = useDataStore()
+      const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample account', accountNumber: '1111' })
+      expect(data.getAccountById(id)).toMatchObject({ kind: AssetKind.Cash, valuationMode: ValuationMode.Typed })
+
+      data.updateAccount(id, { type: AccountType.BROKERAGE })
+      expect(data.getAccountById(id)).toMatchObject({ kind: AssetKind.Investment, valuationMode: ValuationMode.Calculated })
+
+      data.updateAccount(id, { type: AccountType.CASH })
+      expect(data.getAccountById(id)).toMatchObject({ kind: AssetKind.Cash, valuationMode: ValuationMode.Typed })
+    })
+
+    it('keeps a value source the user chose', () => {
+      const data = useDataStore()
+      const store = useNetWorthStore()
+      const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.BROKERAGE, displayName: 'Sample account', accountNumber: '1111' })
+      store.updateAsset(id, { valuationMode: ValuationMode.Typed })
+
+      data.updateAccount(id, { type: AccountType.ROTH })
+
+      expect(data.getAccountById(id)).toMatchObject({ kind: AssetKind.Investment, valuationMode: ValuationMode.Typed })
     })
   })
 
@@ -225,12 +264,54 @@ describe('net worth store', () => {
       const store = useNetWorthStore()
       const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample savings', accountNumber: '1111', initialBalance: 100 })
 
-      store.saveBalances('2099-01-01', [{ itemId: id, value: 250 }])
-      store.saveBalances('2098-01-01', [{ itemId: id, value: 999 }])
+      store.saveBalances(todayISO(), [{ itemId: id, value: 250 }])
+      store.saveBalances('2020-01-01', [{ itemId: id, value: 999 }])
 
       const account = data.getAccountById(id)!
       expect(account.currentBalance).toBe(250)
       expect(account.cashBalance).toBe(250)
+    })
+
+    it('keeps a typed cash balance when prices are refreshed', () => {
+      const data = useDataStore()
+      const store = useNetWorthStore()
+      const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample savings', accountNumber: '1111' })
+      store.saveBalances(todayISO(), [{ itemId: id, value: 250 }])
+
+      generateBalanceHistories(useVaultStore().payload!, new Map())
+
+      expect(data.getAccountById(id)!.currentBalance).toBe(250)
+      expect(data.getAccountById(id)!.cashBalance).toBe(250)
+    })
+
+    it('still calculates the balance of a calculated account when prices are refreshed', () => {
+      const data = useDataStore()
+      const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.BROKERAGE, displayName: 'Sample brokerage', accountNumber: '0000', initialBalance: 5 })
+      data.getAccountById(id)!.currentBalance = 5
+
+      generateBalanceHistories(useVaultStore().payload!, new Map())
+
+      expect(data.getAccountById(id)!.balanceHistory).toBeDefined()
+      expect(data.getAccountById(id)!.currentBalance).toBe(0)
+    })
+
+    it('rejects a value dated in the future', () => {
+      const store = useNetWorthStore()
+      const id = store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Sample car' })
+
+      expect(() => store.saveBalances('2999-01-01', [{ itemId: id, value: 1 }])).toThrow('future')
+      expect(() => store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Other car', initialValue: 1, initialDate: '2999-01-01' })).toThrow('future')
+      expect(useVaultStore().payload!.valuations).toHaveLength(0)
+    })
+
+    it('rejects a negative debt balance but accepts a negative asset value', () => {
+      const store = useNetWorthStore()
+      const car = store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Sample car' })
+      const loan = store.addDebt({ displayName: 'Loan' })
+
+      expect(() => store.saveBalances('2020-05-01', [{ itemId: loan, value: -5 }])).toThrow('cannot be negative')
+      expect(() => store.addDebt({ displayName: 'Other loan', initialValue: -1 })).toThrow('cannot be negative')
+      expect(store.saveBalances('2020-05-01', [{ itemId: car, value: -5 }])).toBe(1)
     })
   })
 

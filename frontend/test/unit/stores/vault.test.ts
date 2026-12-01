@@ -792,6 +792,41 @@ describe('vault store', () => {
       expect(store.isDirty).toBe(false)
     })
 
+    it('keeps the file marked as changed, and downloads nothing, when the file handle cannot be written', async () => {
+      const store = useVaultStore()
+      mockDecrypt(makeV1Payload())
+      const createObjectURL = vi.fn()
+      vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() })
+      const handle = {
+        ...makeMockFileSystemFileHandle(),
+        createWritable: vi.fn().mockRejectedValue(new Error('disk full')),
+      } as unknown as FileSystemFileHandle
+
+      try {
+        await store.openVault(handle, 'passphrase')
+
+        expect(store.status).toBe(VaultStatus.UNLOCKED)
+        expect(store.payload!.schemaVersion).toBe(2)
+        expect(store.isDirty).toBe(true)
+        expect(createObjectURL).not.toHaveBeenCalled()
+        expect(store.fileHandle).not.toBeNull()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('opens a minimal schemaVersion 2 file that a script wrote', async () => {
+      const store = useVaultStore()
+      mockDecrypt({ schemaVersion: 2, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
+
+      await store.openVault(makeMockFile(), 'passphrase')
+
+      expect(store.status).toBe(VaultStatus.UNLOCKED)
+      expect(store.payload!.transactions).toEqual([])
+      expect(store.displayPreferences).not.toBeNull()
+      expect(store.isDirty).toBe(false)
+    })
+
     it('refuses a file saved by a newer version of iFolio', async () => {
       const store = useVaultStore()
       mockDecrypt({ ...makeV1Payload(), schemaVersion: 99 })

@@ -9,6 +9,7 @@ import { buildNetWorth, buildNetWorthSeries, buildUpdateRows, latestValuation, b
 import type { NetWorthInput, NetWorthPoint, NetWorthSnapshot, UpdateRow } from '@/utils/netWorth'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+const DEBT_NEGATIVE_MESSAGE = 'A debt balance cannot be negative.'
 
 const EMPTY_INPUT: NetWorthInput = { owners: [], assets: [], debts: [], valuations: [] }
 
@@ -48,6 +49,12 @@ function assertShare(sharePct: number): void {
 
 function assertDate(date: string): void {
   if (!ISO_DATE.test(date)) throw new Error('Date must look like YYYY-MM-DD.')
+}
+
+/** A Valuation describes a past or present value, so its date cannot be after today. */
+function assertValuationDate(date: string): void {
+  assertDate(date)
+  if (date > todayISO()) throw new Error('A value cannot be dated in the future.')
 }
 
 function assertName(name: string): string {
@@ -103,7 +110,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     const id = randomUUID()
     const displayName = assertName(data.displayName)
     if (data.sharePct !== undefined) assertShare(data.sharePct)
-    if (data.initialDate !== undefined) assertDate(data.initialDate)
+    if (data.initialDate !== undefined) assertValuationDate(data.initialDate)
     if (data.initialValue !== undefined && !Number.isFinite(data.initialValue)) throw new Error('Value must be a number.')
 
     vault.mutatePayload((p) => {
@@ -170,8 +177,9 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     const id = randomUUID()
     const displayName = assertName(data.displayName)
     if (data.sharePct !== undefined) assertShare(data.sharePct)
-    if (data.initialDate !== undefined) assertDate(data.initialDate)
+    if (data.initialDate !== undefined) assertValuationDate(data.initialDate)
     if (data.initialValue !== undefined && !Number.isFinite(data.initialValue)) throw new Error('Value must be a number.')
+    if (data.initialValue !== undefined && data.initialValue < 0) throw new Error(DEBT_NEGATIVE_MESSAGE)
 
     vault.mutatePayload((p) => {
       const ownerId = data.ownerId ?? p.owners[0]?.id ?? ''
@@ -193,6 +201,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
       if (updates.ownerId !== undefined) assertOwner(p, updates.ownerId)
       if (updates.linkedAssetId && !p.assets.some((a) => a.id === updates.linkedAssetId)) throw new Error('Linked asset not found.')
       Object.assign(debt, updates)
+      if (updates.linkedAssetId !== undefined && !updates.linkedAssetId) debt.linkedAssetId = null
     })
   }
 
@@ -220,15 +229,17 @@ export const useNetWorthStore = defineStore('netWorth', () => {
    * A second value for the same item and date replaces the first. Returns how many values were saved.
    */
   function saveBalances(date: string, entries: readonly BalanceEntry[]): number {
-    assertDate(date)
+    assertValuationDate(date)
     for (const e of entries) {
       if (!Number.isFinite(e.value)) throw new Error('Every value must be a number.')
     }
     const p0 = vault.payload
     if (!p0) throw new Error('Vault is locked')
     const known = new Set([...p0.assets.map((a) => a.id), ...p0.debts.map((d) => d.id)])
+    const debtIds = new Set(p0.debts.map((d) => d.id))
     for (const e of entries) {
       if (!known.has(e.itemId)) throw new Error('A value points at an item that does not exist.')
+      if (debtIds.has(e.itemId) && e.value < 0) throw new Error(DEBT_NEGATIVE_MESSAGE)
     }
     if (entries.length === 0) return 0
     vault.mutatePayload((p) => {

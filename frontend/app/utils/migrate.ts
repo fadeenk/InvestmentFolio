@@ -4,21 +4,29 @@
 // Turns a decrypted payload into the current shape (schemaVersion 2).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
-//   • v2 files (also those written by a load script): missing optional fields
-//     get defaults and records that point at nothing are dropped.
+//   • v2 files (also those written by a load script): missing fields get
+//     defaults and records that point at nothing are dropped.
 // The payload is changed in place so fields this module does not know survive.
+//
+// A file is saved right after it is migrated, so this module never replaces a
+// value it does not recognise: an unknown bank or account type is kept as it is,
+// and an unknown asset kind or value mode stops the open. A new enum value or a
+// new required field needs a schemaVersion bump.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { AccountType, AssetKind, Bank, ValuationMode } from '@/types/enums'
+import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, ValuationMode } from '@/types/enums'
 import type { Asset, Debt, Owner, Valuation, VaultPayload } from '@/types/vault'
 import { defaultInvestable, defaultValuationMode, isAccountKind, kindForAccountType } from '@/utils/assetKinds'
 import { randomUUID } from '@/utils/crypto'
-import { todayISO } from '@/utils/netWorth'
+import { localDate, todayISO } from '@/utils/netWorth'
 
 export const SCHEMA_VERSION = 2
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** Account types that older files wrote under another name. */
+const LEGACY_ACCOUNT_TYPES: Record<string, AccountType> = { CASH: AccountType.CASH }
 
 export interface NormalizeResult {
   payload: VaultPayload
@@ -55,16 +63,65 @@ function isOneOf<T extends string>(values: readonly T[], value: unknown): value 
 
 const ALL_KINDS = Object.values(AssetKind)
 const ALL_MODES = Object.values(ValuationMode)
-const ALL_BANKS = Object.values(Bank)
-const ALL_ACCOUNT_TYPES = Object.values(AccountType)
+
+/** The account type as written in the file; an old name is mapped, an unknown name is kept. */
+function asAccountType(value: unknown): AccountType | undefined {
+  if (typeof value !== 'string') return undefined
+  return LEGACY_ACCOUNT_TYPES[value] ?? (value as AccountType)
+}
+
+const UNKNOWN_VALUE_MESSAGE = 'This file has a value that this version of iFolio does not know. Update iFolio to open it.'
 
 export function createOwner(name: string): Owner {
   return { id: randomUUID(), name }
 }
 
+/** A new, empty payload at the current schema version. */
+export function createEmptyPayload(): VaultPayload {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    createdAt: new Date().toISOString(),
+    lastSyncedAt: null,
+    owners: [createOwner(DEFAULT_OWNER_NAME)],
+    assets: [],
+    debts: [],
+    valuations: [],
+    transactions: [],
+    positions: [],
+    taxLots: [],
+    closedLots: [],
+    dividends: [],
+    priceHistory: {},
+    lastSyncSummary: null,
+    googleSheetsClientId: '',
+    metadata: {
+      displayPreferences: {
+        theme: Theme.SYSTEM,
+        currencyFormat: 'USD',
+        dateFormat: DateFormat.MM_DD_YYYY,
+        defaultAccountFilter: null,
+        defaultCostBasisMethod: CostBasisMethod.FIFO,
+        defaultTimeRange: TimeRange.YTD,
+      },
+      costBasisMethodByAccount: {},
+      lastSavedAt: null,
+    },
+  }
+}
+
 function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: string, fallbackDate: string): Asset {
-  const type = isOneOf(ALL_ACCOUNT_TYPES, raw.type) ? raw.type : undefined
-  const kind: AssetKind = isOneOf(ALL_KINDS, raw.kind) ? raw.kind : kindForAccountType(type === AccountType.CASH)
+  const type = asAccountType(raw.type)
+
+  let kind: AssetKind
+  if (raw.kind === undefined) {
+    kind = kindForAccountType(type === AccountType.CASH)
+  } else if (isOneOf(ALL_KINDS, raw.kind)) {
+    kind = raw.kind
+  } else {
+    throw new Error(UNKNOWN_VALUE_MESSAGE)
+  }
+  if (raw.valuationMode !== undefined && !isOneOf(ALL_MODES, raw.valuationMode)) throw new Error(UNKNOWN_VALUE_MESSAGE)
+
   const ownerId = typeof raw.ownerId === 'string' && ownerIds.has(raw.ownerId) ? raw.ownerId : defaultOwnerId
 
   const base = {
@@ -88,7 +145,7 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
   return {
     ...base,
     kind,
-    bank: isOneOf(ALL_BANKS, raw.bank) ? raw.bank : Bank.OTHER,
+    bank: typeof raw.bank === 'string' ? raw.bank : Bank.OTHER,
     type: type ?? (kind === AssetKind.Cash ? AccountType.CASH : AccountType.BROKERAGE),
     accountNumber: asString(raw.accountNumber, ''),
     currentBalance: asNumber(raw.currentBalance, 0),
@@ -124,8 +181,31 @@ function normalizeValuations(list: unknown[], itemIds: Set<string>): Valuation[]
   return [...byKey.values()]
 }
 
+/** Fill every top-level field a load script may leave out. */
+function fillTopLevelDefaults(p: Loose): void {
+  const defaults = createEmptyPayload()
+  if (typeof p.createdAt !== 'string') p.createdAt = defaults.createdAt
+  if (p.lastSyncedAt === undefined) p.lastSyncedAt = null
+  if (p.lastSyncSummary === undefined) p.lastSyncSummary = null
+  if (typeof p.googleSheetsClientId !== 'string') p.googleSheetsClientId = ''
+  for (const key of ['transactions', 'positions', 'taxLots', 'closedLots', 'dividends'] as const) {
+    if (!Array.isArray(p[key])) p[key] = []
+  }
+  if (!isRecord(p.priceHistory)) p.priceHistory = {}
+
+  const metadata = isRecord(p.metadata) ? p.metadata : {}
+  const prefs = isRecord(metadata.displayPreferences) ? metadata.displayPreferences : {}
+  p.metadata = {
+    ...metadata,
+    displayPreferences: { ...defaults.metadata.displayPreferences, ...prefs },
+    costBasisMethodByAccount: isRecord(metadata.costBasisMethodByAccount) ? metadata.costBasisMethodByAccount : {},
+    lastSavedAt: typeof metadata.lastSavedAt === 'string' ? metadata.lastSavedAt : null,
+  }
+}
+
 /**
- * Bring a decrypted payload to the current schema. Throws when the file is newer than this app.
+ * Bring a decrypted payload to the current schema. Throws when the file is newer than this app,
+ * or holds an asset kind or value mode this app does not know.
  * Safe to call on every open: a current payload is only filled with defaults.
  */
 export function normalizePayload(input: unknown): NormalizeResult {
@@ -136,6 +216,8 @@ export function normalizePayload(input: unknown): NormalizeResult {
   }
   const migrated = version < SCHEMA_VERSION
   const today = todayISO()
+
+  fillTopLevelDefaults(p)
 
   const owners: Owner[] = Array.isArray(p.owners)
     ? p.owners.filter(isRecord).map((o) => ({ id: asString(o.id, '') || randomUUID(), name: asString(o.name, DEFAULT_OWNER_NAME) }))
@@ -153,14 +235,13 @@ export function normalizePayload(input: unknown): NormalizeResult {
     for (const raw of legacy) {
       const asset = normalizeAsset(raw, ownerIds, defaultOwnerId, fallbackDate)
       assets.push(asset)
-      if (asset.kind === AssetKind.Cash) {
-        // A cash account keeps its balance as one Valuation dated its last update.
-        const updated = asString(raw.lastUpdatedAt, '').slice(0, 10)
+      if (asset.kind === AssetKind.Cash && typeof raw.currentBalance === 'number' && Number.isFinite(raw.currentBalance)) {
+        // A cash account keeps its balance as one Valuation dated its last update (local date).
         legacyCashValuations.push({
           id: randomUUID(),
           itemId: asset.id,
-          date: ISO_DATE.test(updated) ? updated : today,
-          value: asNumber(raw.currentBalance, 0),
+          date: localDate(asString(raw.lastUpdatedAt, ''), today),
+          value: raw.currentBalance,
         })
       }
     }

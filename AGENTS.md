@@ -25,7 +25,7 @@ CI order (also the preferred local order): `lint -> format -> typecheck -> test`
 - **Types**: All in `app/types/` (enums.ts, vault.ts) -- never inlined into components.
 - **Entrypoints**: `app/app.vue` (frontend), `worker/src/index.ts` (worker).
 - **Domain language**: [GLOSSARY.md](GLOSSARY.md) defines Asset, Debt, Valuation, Owner, Share, Net worth and more. Use those terms. Decisions are in `docs/adr/`; the net-worth design is in `docs/superpowers/specs/2026-12-01-net-worth-design.md`.
-- **Vault file**: payload `schemaVersion` 2. `app/utils/migrate.ts` upgrades older files on open. Account kinds (investment, cash, crypto) are Assets in `payload.assets`; use `accountsOf(payload)` or `vault.accounts` to list them.
+- **Vault file**: payload `schemaVersion` 2. `app/utils/migrate.ts` upgrades older files on open. Account kinds (investment, cash, crypto) are Assets in `payload.assets`; use `accountsOf(payload)` or `vault.accounts` to list them. A new enum value or a new required field needs a `schemaVersion` bump: an older build would otherwise replace the value it does not know, and the file is saved after each migration.
 
 ## Testing
 

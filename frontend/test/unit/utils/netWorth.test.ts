@@ -65,7 +65,7 @@ function sample(): NetWorthInput {
       { id: 'o2', name: 'Joint' },
     ],
     assets: [
-      other('house', AssetKind.Property, 'Main house', { sharePct: 68 }),
+      other('house', AssetKind.Property, 'Main house', { sharePct: 75 }),
       other('rental', AssetKind.Property, 'Rental flat', { investable: true, ownerId: 'o2' }),
       account('broker', AssetKind.Investment, 'Brokerage', {
         currentBalance: 100000,
@@ -96,7 +96,7 @@ function sample(): NetWorthInput {
 
 describe('countedValue', () => {
   it('multiplies value by share and rounds to cents', () => {
-    expect(countedValue(500000, 68)).toBe(340000)
+    expect(countedValue(500000, 75)).toBe(375000)
     expect(countedValue(1234.56, 33)).toBe(407.4)
     expect(countedValue(100, 0)).toBe(0)
   })
@@ -113,10 +113,10 @@ describe('buildNetWorth', () => {
   it('totals Net worth and Investable assets with Share applied', () => {
     const s = buildNetWorth(sample(), TODAY, TODAY)
 
-    // 340,000 house + 200,000 rental + 100,000 brokerage + 5,000 checking
-    expect(s.assetTotal).toBe(645000)
+    // 375,000 house + 200,000 rental + 100,000 brokerage + 5,000 checking
+    expect(s.assetTotal).toBe(680000)
     expect(s.debtTotal).toBe(300000)
-    expect(s.netWorth).toBe(345000)
+    expect(s.netWorth).toBe(380000)
     // rental + brokerage + checking: the house is not investable
     expect(s.investable).toBe(305000)
   })
@@ -128,7 +128,7 @@ describe('buildNetWorth', () => {
     const s = buildNetWorth(input, TODAY, TODAY)
 
     expect(s.debtTotal).toBe(150000)
-    expect(s.netWorth).toBe(495000)
+    expect(s.netWorth).toBe(530000)
   })
 
   it('shows lent-out money and unvested stock under the total, in neither total', () => {
@@ -149,7 +149,7 @@ describe('buildNetWorth', () => {
   it('shows equity for an Asset with a linked Debt', () => {
     const s = buildNetWorth(sample(), TODAY, TODAY)
 
-    expect(s.assets.find((l) => l.asset.id === 'house')!.equity).toBe(40000)
+    expect(s.assets.find((l) => l.asset.id === 'house')!.equity).toBe(75000)
     expect(s.assets.find((l) => l.asset.id === 'rental')!.equity).toBeNull()
   })
 
@@ -224,7 +224,7 @@ describe('buildNetWorthSeries', () => {
 
     expect(points[0]!.date).toBe('2025-01-01')
     expect(points[points.length - 1]!.date).toBe(TODAY)
-    expect(points[points.length - 1]!.netWorth).toBe(345000)
+    expect(points[points.length - 1]!.netWorth).toBe(380000)
     expect(points[points.length - 1]!.investable).toBe(305000)
   })
 
@@ -236,7 +236,7 @@ describe('buildNetWorthSeries', () => {
     const points = buildNetWorthSeries(sample(), TODAY, 200)
     const march = points.find((p) => p.date === '2025-03-15')!
 
-    expect(march.netWorth).toBe(257000)
+    expect(march.netWorth).toBe(285000)
     expect(march.investable).toBe(305000)
   })
 

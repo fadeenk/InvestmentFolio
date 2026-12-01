@@ -15,7 +15,7 @@ function v1Payload(): Record<string, unknown> {
         accountNumber: '0000',
         currentBalance: 1500,
         cashBalance: 100,
-        lastUpdatedAt: '2025-03-04T10:00:00.000Z',
+        lastUpdatedAt: '2025-03-04T12:00:00.000Z',
         balanceHistory: [{ date: '2025-03-03', balance: 1400 }],
       },
       {
@@ -26,7 +26,7 @@ function v1Payload(): Record<string, unknown> {
         accountNumber: '1111',
         currentBalance: 250,
         cashBalance: 250,
-        lastUpdatedAt: '2025-03-05T10:00:00.000Z',
+        lastUpdatedAt: '2025-03-05T12:00:00.000Z',
       },
     ],
     transactions: [{ id: 'tx-1', accountId: 'acc-broker' }],
@@ -207,5 +207,96 @@ describe('normalizePayload: v2 written by a script', () => {
 
     expect(payload.owners).toHaveLength(1)
     expect(payload.owners[0]!.name).toBe('Me')
+  })
+})
+
+describe('normalizePayload: values it does not know', () => {
+  it('maps the old account type name CASH to CASH ONLY and makes the account a cash account', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 1,
+      accounts: [
+        {
+          id: 'acc-old',
+          bank: Bank.OTHER,
+          type: 'CASH',
+          displayName: 'Old savings',
+          accountNumber: '1',
+          currentBalance: 10,
+          cashBalance: 10,
+          lastUpdatedAt: '2025-03-05T12:00:00.000Z',
+        },
+      ],
+    })
+
+    expect(payload.assets[0]).toMatchObject({ kind: AssetKind.Cash, type: AccountType.CASH, valuationMode: ValuationMode.Typed })
+    expect(payload.valuations).toHaveLength(1)
+  })
+
+  it('keeps an unknown bank and an unknown account type as written', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 1,
+      accounts: [
+        { id: 'acc-x', bank: 'SomeOldBank', type: 'SOME_OLD_TYPE', displayName: 'Odd account', accountNumber: '1', currentBalance: 10, cashBalance: 0 },
+      ],
+    })
+
+    expect(payload.assets[0]).toMatchObject({ kind: AssetKind.Investment, bank: 'SomeOldBank', type: 'SOME_OLD_TYPE' })
+  })
+
+  it('refuses a file with an asset kind or a value mode it does not know', () => {
+    const withKind = { schemaVersion: 2, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'timeshare', displayName: 'Sample' }] }
+    const withMode = {
+      schemaVersion: 2,
+      owners: [{ id: 'o1', name: 'Me' }],
+      assets: [{ id: 'a1', kind: AssetKind.Vehicle, valuationMode: 'estimated', displayName: 'Sample' }],
+    }
+
+    expect(() => normalizePayload(withKind)).toThrow('does not know')
+    expect(() => normalizePayload(withMode)).toThrow('does not know')
+  })
+
+  it('adds no Valuation for a cash account whose balance is missing', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 1,
+      accounts: [{ id: 'acc-c', bank: Bank.OTHER, type: AccountType.CASH, displayName: 'No balance', accountNumber: '1' }],
+    })
+
+    expect(payload.assets).toHaveLength(1)
+    expect(payload.valuations).toEqual([])
+  })
+})
+
+describe('normalizePayload: a minimal file from a load script', () => {
+  it('fills every top-level field so the app can open it', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 2,
+      owners: [{ id: 'o1', name: 'Me' }],
+      assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house' }],
+    })
+
+    expect(payload.transactions).toEqual([])
+    expect(payload.positions).toEqual([])
+    expect(payload.taxLots).toEqual([])
+    expect(payload.closedLots).toEqual([])
+    expect(payload.dividends).toEqual([])
+    expect(payload.priceHistory).toEqual({})
+    expect(payload.lastSyncSummary).toBeNull()
+    expect(payload.googleSheetsClientId).toBe('')
+    expect(payload.metadata.displayPreferences.defaultTimeRange).toBeDefined()
+    expect(payload.metadata.costBasisMethodByAccount).toEqual({})
+    expect(typeof payload.createdAt).toBe('string')
+  })
+
+  it('keeps the metadata fields it finds', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 2,
+      metadata: { displayPreferences: { theme: 'dark' }, costBasisMethodByAccount: { a1: 'LIFO' }, lastSavedAt: '2025-01-01T00:00:00.000Z', extra: 1 },
+    })
+
+    expect(payload.metadata.displayPreferences.theme).toBe('dark')
+    expect(payload.metadata.displayPreferences.currencyFormat).toBe('USD')
+    expect(payload.metadata.costBasisMethodByAccount).toEqual({ a1: 'LIFO' })
+    expect(payload.metadata.lastSavedAt).toBe('2025-01-01T00:00:00.000Z')
+    expect((payload.metadata as unknown as Record<string, unknown>).extra).toBe(1)
   })
 })

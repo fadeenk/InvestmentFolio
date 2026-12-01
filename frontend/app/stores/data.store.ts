@@ -16,7 +16,7 @@ import type {
   ClosedLot,
   TaxYearSummary,
 } from '@/types/vault'
-import { AccountType, AssetType, CostBasisMethod, ImportSource, TimeRange, TransactionType } from '@/types/enums'
+import { AccountType, AssetKind, AssetType, CostBasisMethod, ImportSource, TimeRange, TransactionType } from '@/types/enums'
 import { TermType } from '@/types/vault'
 import { randomUUID } from '@/utils/crypto'
 import { recalculateDerivedDataFromTransactions } from '@/utils/ledger'
@@ -117,6 +117,15 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.mutatePayload((p) => {
       const a = findAccount(p, id)
       Object.assign(a, updates, { lastUpdatedAt: new Date().toISOString() })
+      // Crossing the cash boundary changes the kind, and the value source when it was the kind's default.
+      if (updates.type !== undefined && (a.kind === AssetKind.Cash || a.kind === AssetKind.Investment)) {
+        const nextKind = kindForAccountType(updates.type === AccountType.CASH)
+        if (nextKind !== a.kind) {
+          const hadDefaultMode = a.valuationMode === defaultValuationMode(a.kind)
+          a.kind = nextKind
+          if (hadDefaultMode) a.valuationMode = defaultValuationMode(nextKind)
+        }
+      }
     })
   }
 

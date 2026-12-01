@@ -58,7 +58,7 @@ The file keeps a list `{ id, name }`. A new file starts with one Owner named "Me
 
 ### Share %
 
-Each Asset and each Debt has its own Share, and both start at 100%. Net worth counts value × share. Example: the user owns 68% of a property worth 500,000 and owes 100% of its 300,000 loan. The property counts 340,000, the loan counts 300,000, and the equity is 40,000.
+Each Asset and each Debt has its own Share, and both start at 100%. Net worth counts value × share. Example: the user owns 75% of a property worth 500,000 and owes 100% of its 300,000 loan. The property counts 375,000, the loan counts 300,000, and the equity is 75,000.
 
 ### Two totals
 
@@ -123,7 +123,7 @@ The outer binary envelope does not change: magic bytes `FOLI`, version byte `0x0
       "kind": "property",
       "displayName": "Sample house",
       "ownerId": "o1",
-      "sharePct": 68,
+      "sharePct": 75,
       "investable": false,
       "valuationMode": "typed",
       "currency": "USD",
@@ -145,9 +145,9 @@ The outer binary envelope does not change: magic bytes `FOLI`, version byte `0x0
 
 ### Rules for a script that writes a file (load 1)
 
-A script can add Assets, Debts, Owners and Valuations to a v2 payload. On open, the app normalizes the payload: it fills defaults for any missing optional field (for example `bank: "OTHER"`, `accountNumber: ""`, `currentBalance: 0`, `valuationMode` by kind, `ownerId` = the first Owner, `sharePct: 100`, `closedOn: null`) and drops a Valuation whose `itemId` matches no item. It does not rewrite valid data.
+A script can add Assets, Debts, Owners and Valuations to a v2 payload. On open, the app normalizes the payload: it fills defaults for every top-level field the script leaves out (`transactions`, `positions`, `taxLots`, `closedLots`, `dividends`, `priceHistory`, `metadata` and the rest) and for any missing optional field (for example `bank: "OTHER"`, `accountNumber: ""`, `currentBalance: 0`, `valuationMode` by kind, `ownerId` = the first Owner, `sharePct: 100`, `closedOn: null`) and drops a Valuation whose `itemId` matches no item. It does not rewrite valid data.
 
-History items (an old property, a paid-off loan) are normal Assets and Debts with `closedOn` set and dated Valuations before that date. Before its first Valuation, a typed item is worth 0.
+History items (an old property, a paid-off loan) are normal Assets and Debts with `closedOn` set and dated Valuations before that date. Before its first Valuation, a typed item is worth 0. An account-kind item that has only Valuations needs `"valuationMode": "typed"`: the default for an investment account is `calculated`, and a calculated account with no transactions is worth 0. A Valuation cannot be dated after today: the app shows today's values and ignores a later one.
 
 ### Migration v1 to v2
 
@@ -159,7 +159,11 @@ Runs on open when `schemaVersion` is missing or 1:
 4. `debts` and `valuations` start empty except for step 3.
 5. `schemaVersion` is set to 2 and `accounts` is deleted.
 
-The app saves the migrated file at once when it has a writable file handle. If it has none (a file opened with the fallback file picker), it marks the file as changed and the user saves it. Older iFolio builds cannot open a v2 file.
+The app saves the migrated file at once when it has a writable file handle. If it has none (a file opened with the fallback file picker), it marks the file as changed and the user saves it. If a write to the file handle fails, the app does not download a copy: the file stays marked as changed.
+
+Older iFolio builds do not check the schema version. Opened with a v2 file, they show no accounts. Update every device and installed app before opening a migrated file.
+
+The migration keeps every value it does not recognise: an unknown bank or account type stays as written, and an older account type name (`CASH`) is mapped to `CASH ONLY`. A file with an unknown asset kind or value mode does not open (the app asks the user to update). A new enum value or a new required field needs a `schemaVersion` bump.
 
 ## 5. Phase plan
 
@@ -185,7 +189,7 @@ Each phase is one PR, and iFolio keeps working after each one.
 ## 6. Data sources (later phases)
 
 - **Stocks:** the Schwab and Optum CSV imports exist. Vestwell accounts get an importer in phase 3. A fund with no public ticker takes its price from the Vestwell file and uses a similar public fund for look-inside data. Tests and the repo use made-up data only.
-- **Crypto history:** a one-time load of the crypto tax tracker's `tracker.csv` (about 3,989 transactions since 2017-07-10).
+- **Crypto history:** a one-time load of the crypto tax tracker's `tracker.csv` (a few thousand transactions over several years).
 - **New crypto records:** Coinbase and Etherscan sync when the user presses Sync. Read-only keys (Coinbase "view" only) live only in the encrypted file. The browser signs each Coinbase request (each signed token lasts about 2 minutes). The Worker only passes requests on and saves nothing (ADR 0002). Records whose exchange ID is already in the file are skipped.
 - **Crypto rules:**
   - Each exchange or wallet is one crypto Asset. Closed ones keep their history and show as closed.
@@ -232,7 +236,7 @@ Chosen as minor and reversible:
 
 - Precious metals and private investments are investable by default. Home, vehicle, money lent out and unvested stock are not.
 - The Net worth page adds non-account kinds. Investment and cash accounts are still added in Settings (they need a bank, type and account number). The Settings form picks the kind from the account type: cash for "CASH ONLY", investment for every other type. Crypto accounts arrive in phase 2.
-- A typed cash account keeps its Dashboard balance (`currentBalance` and `cashBalance`) equal to its newest Valuation.
+- A typed cash account keeps its Dashboard balance (`currentBalance` and `cashBalance`) equal to its newest Valuation. Price refreshes and ledger rebuilds do not change the balance of a typed account.
 - A migrated cash account becomes typed, so transactions imported into it no longer change its net-worth value.
 - Update balances applies one date to the whole save. A blank row means "no change".
 - The history chart samples at most about 120 points and covers the span from the first dated value to today.

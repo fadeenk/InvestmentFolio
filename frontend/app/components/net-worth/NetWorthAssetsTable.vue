@@ -12,6 +12,12 @@ defineProps<{
 const emit = defineEmits<{ edit: [id: string] }>()
 
 const ui = useUiStore()
+
+function asOfLabel(line: AssetLine): string {
+  const closedOn = line.asset.closedOn
+  if (line.isClosed && closedOn) return `Closed ${ui.formatDate(closedOn)}`
+  return line.asOf ? ui.formatDate(line.asOf) : 'No value yet'
+}
 </script>
 
 <template>
@@ -52,7 +58,7 @@ const ui = useUiStore()
               <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text-muted)">
                 {{ line.equity === null ? '' : formatCurrency(line.equity) }}
               </td>
-              <td class="px-3 py-2.5 text-(--ui-text-muted)">{{ line.asOf ? ui.formatDate(line.asOf) : 'No value yet' }}</td>
+              <td class="px-3 py-2.5 text-(--ui-text-muted)">{{ asOfLabel(line) }}</td>
               <td class="px-3 py-2.5 text-right">
                 <UButton
                   label="Edit"

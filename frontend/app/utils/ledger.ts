@@ -1,4 +1,4 @@
-import { AssetType, TransactionType } from '@/types/enums'
+import { AssetType, TransactionType, ValuationMode } from '@/types/enums'
 import type { CostBasisMethod } from '@/types/enums'
 import { TermType } from '@/types/vault'
 import { accountsOf } from '@/utils/accounts'
@@ -300,7 +300,7 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
   }
 
   for (const account of accountsOf(payload)) {
-    if (!touchedAccounts.has(account.id)) {
+    if (!touchedAccounts.has(account.id) || account.valuationMode === ValuationMode.Typed) {
       continue
     }
 

@@ -60,7 +60,7 @@ function seed(): void {
   vault.payload = createPayload()
   vault.status = VaultStatus.UNLOCKED
   const store = useNetWorthStore()
-  const house = store.addAsset({ kind: AssetKind.Property, displayName: 'Sample house', sharePct: 68, initialValue: 500000, initialDate: '2020-01-01' })
+  const house = store.addAsset({ kind: AssetKind.Property, displayName: 'Sample house', sharePct: 75, initialValue: 500000, initialDate: '2020-01-01' })
   store.addAsset({ kind: AssetKind.PrivateInvestment, displayName: 'Sample startup', initialValue: 10000, initialDate: '2020-01-01' })
   store.addAsset({ kind: AssetKind.LentOut, displayName: 'Loan to a friend', initialValue: 700, initialDate: '2020-01-01' })
   store.addDebt({ displayName: 'Sample mortgage', linkedAssetId: house, initialValue: 300000, initialDate: '2020-01-01' })
@@ -104,8 +104,8 @@ describe('net worth page', () => {
 
     wrapper = mount(NetWorthPage, { global: { stubs } })
 
-    // 340,000 house + 10,000 startup - 300,000 mortgage
-    expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$50,000.00')
+    // 375,000 house + 10,000 startup - 300,000 mortgage
+    expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$85,000.00')
     expect(wrapper.find('[data-testid="investable"]').text()).toBe('$10,000.00')
     const text = wrapper.text()
     expect(text).toContain('Sample house')

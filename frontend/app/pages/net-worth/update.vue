@@ -21,7 +21,8 @@ const error = ref<string | null>(null)
 const savedCount = ref<number | null>(null)
 
 function parseValue(text: string): number {
-  return Number(text.replace(/[$,\s]/g, ''))
+  const stripped = text.replace(/[$,\s]/g, '')
+  return stripped === '' ? Number.NaN : Number(stripped)
 }
 
 const changedCount = computed(() => Object.values(inputs.value).filter((t) => t.trim() !== '').length)
@@ -82,7 +83,7 @@ function save(): void {
         <div class="flex flex-wrap items-end gap-2">
           <label class="text-2xs flex flex-col gap-1 tracking-wide text-(--ui-text-muted) uppercase">
             Value date
-            <UInput v-model="date" type="date" size="xs" variant="outline" color="neutral" aria-label="Value date" />
+            <UInput v-model="date" type="date" :max="todayISO()" size="xs" variant="outline" color="neutral" aria-label="Value date" />
           </label>
           <UButton label="Back" to="/net-worth" size="xs" color="neutral" variant="ghost" />
         </div>

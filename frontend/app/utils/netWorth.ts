@@ -24,6 +24,12 @@ export function todayISO(now: Date = new Date()): string {
   return `${y}-${m}-${d}`
 }
 
+/** The local calendar date (YYYY-MM-DD) of a timestamp, or `fallback` when the timestamp is not a date. */
+export function localDate(timestamp: string, fallback: string): string {
+  const parsed = new Date(timestamp)
+  return Number.isNaN(parsed.getTime()) ? fallback : todayISO(parsed)
+}
+
 function toUtcMs(date: string): number {
   const [y, m, d] = date.slice(0, 10).split('-').map(Number)
   return Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)
@@ -81,7 +87,7 @@ export function assetValueOn(asset: Asset, date: string, index: ValuationIndex, 
 
   if (asset.valuationMode === ValuationMode.Calculated && isAccountAsset(asset)) {
     if (date >= today) {
-      return { value: asset.currentBalance, asOf: asset.lastUpdatedAt ? asset.lastUpdatedAt.slice(0, 10) : today }
+      return { value: asset.currentBalance, asOf: localDate(asset.lastUpdatedAt, today) }
     }
     const history = asset.balanceHistory ?? []
     for (let i = history.length - 1; i >= 0; i--) {

@@ -13,7 +13,7 @@ Anything the user owes. A Debt can link to the Asset it paid for.
 _Avoid_: Liability, loan
 
 **Valuation**:
-The value of one Asset or Debt on one date, typed by the user or calculated from prices.
+The value of one Asset or Debt on one date, typed by the user or loaded by a script. A value that the app calculates from prices is not saved as a Valuation.
 _Avoid_: Snapshot, balance record
 
 **Owner**:

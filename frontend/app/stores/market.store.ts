@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useVaultStore } from './vault.store'
 import { getWorkerBaseUrl } from '@/utils/worker'
-import { AssetType, TransactionType } from '@/types/enums'
+import { AssetType, TransactionType, ValuationMode } from '@/types/enums'
 import { SyncStatus } from '@/types/vault'
 import { accountsOf } from '@/utils/accounts'
 import { transactionCashDelta } from '@/utils/ledger'
@@ -208,7 +208,8 @@ export function generateBalanceHistories(payload: VaultPayload, symbolToAssetTyp
   const startDate = new Date('2026-06-01')
   const endDate = new Date()
 
-  for (const account of accountsOf(payload)) {
+  // A typed account keeps the value the user typed: its balance does not come from transactions and prices.
+  for (const account of accountsOf(payload).filter((a) => a.valuationMode !== ValuationMode.Typed)) {
     const accountTxs = txByAccount.get(account.id) ?? []
     const history: BalancePoint[] = []
 

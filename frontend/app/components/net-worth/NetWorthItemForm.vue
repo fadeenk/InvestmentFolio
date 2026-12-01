@@ -28,7 +28,8 @@ const form = reactive({
   valuationMode: ValuationMode.Typed as ValuationMode,
   linkedAssetId: null as string | null,
   notes: '',
-  initialValue: 0,
+  /** Typed text. Blank means no first value. */
+  initialValue: '',
   initialDate: todayISO(),
   closed: false,
   closedOn: todayISO(),
@@ -51,7 +52,9 @@ const modeItems = [
 ]
 const linkItems = computed(() => [
   { label: 'None', value: null as string | null },
-  ...(vault.payload?.assets ?? []).filter((a) => a.closedOn === null).map((a) => ({ label: a.displayName, value: a.id as string | null })),
+  ...(vault.payload?.assets ?? [])
+    .filter((a) => a.closedOn === null || a.id === form.linkedAssetId)
+    .map((a) => ({ label: a.displayName, value: a.id as string | null })),
 ])
 
 function reset(): void {
@@ -67,7 +70,7 @@ function reset(): void {
   form.valuationMode = asset?.valuationMode ?? ValuationMode.Typed
   form.linkedAssetId = debt?.linkedAssetId ?? null
   form.notes = asset?.notes ?? debt?.notes ?? ''
-  form.initialValue = 0
+  form.initialValue = ''
   form.initialDate = todayISO()
   const closedOn = asset?.closedOn ?? debt?.closedOn ?? null
   form.closed = closedOn !== null
@@ -90,12 +93,22 @@ watch(
 )
 
 function numberFrom(value: unknown): number {
-  return Number(value)
+  return value === '' || value === null || value === undefined ? Number.NaN : Number(value)
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** The first value the user typed, or undefined when the field is blank. */
+function firstValue(): number | undefined {
+  const text = form.initialValue.replace(/[$,\s]/g, '')
+  return text === '' ? undefined : Number(text)
 }
 
 function submit(): void {
   error.value = null
   try {
+    // Check before the first change is made, so a bad date cannot leave a half-saved edit.
+    if (isEdit.value && form.closed && !ISO_DATE.test(form.closedOn)) throw new Error('Closed date must look like YYYY-MM-DD.')
     if (props.mode === 'asset') {
       if (editedAsset.value) {
         const id = editedAsset.value.id
@@ -116,7 +129,7 @@ function submit(): void {
           sharePct: form.sharePct,
           investable: form.investable,
           notes: form.notes,
-          initialValue: form.initialValue,
+          initialValue: firstValue(),
           initialDate: form.initialDate,
         })
       }
@@ -137,7 +150,7 @@ function submit(): void {
         sharePct: form.sharePct,
         linkedAssetId: form.linkedAssetId,
         notes: form.notes,
-        initialValue: form.initialValue,
+        initialValue: firstValue(),
         initialDate: form.initialDate,
       })
     }
@@ -206,17 +219,10 @@ function remove(): void {
 
         <div v-if="!isEdit" class="grid gap-4 sm:grid-cols-2">
           <UFormField :label="mode === 'asset' ? 'Value now' : 'Balance now'">
-            <UInput
-              :model-value="form.initialValue"
-              type="number"
-              step="0.01"
-              aria-label="First value"
-              class="w-full"
-              @update:model-value="form.initialValue = numberFrom($event)"
-            />
+            <UInput v-model="form.initialValue" inputmode="decimal" placeholder="Optional" aria-label="First value" class="w-full" />
           </UFormField>
           <UFormField label="As of">
-            <UInput v-model="form.initialDate" type="date" aria-label="First value date" class="w-full" />
+            <UInput v-model="form.initialDate" type="date" :max="todayISO()" aria-label="First value date" class="w-full" />
           </UFormField>
         </div>
 

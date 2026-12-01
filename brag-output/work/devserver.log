@@ -1,0 +1,51 @@
+
+> frontend
+> npm --workspace=frontend run dev
+
+
+> dev
+> nuxt dev --host 0.0.0.0
+
+│
+●  [32mNuxt [1m4.4.2[22m[39m[90m (with [39m[90mNitro [1m2.13.3[22m[39m[90m, Vite [1m7.3.2[22m[39m[90m and Vue [1m3.5.33[22m[39m[90m)[39m
+
+ 
+              █▀▀▀▀▀▀▀█▀▀▀▀█▀██▀█▀▀▀▀▀▀▀█
+              █ █▀▀▀█ ██▀█ ▄  ███ █▀▀▀█ █
+              █ █   █ ███  ▀ ▄▄▄█ █   █ █
+              █ ▀▀▀▀▀ █▀▄▀▄▀▄▀█ █ ▀▀▀▀▀ █
+              █▀▀█▀▀█▀█▄ ██ ▄▄▀██▀█████▀█
+              █▀▀▀ █▀▀▄▄▀▄█▀▀▀ ▄ ▀▀▄ ▄▄▀█
+              █▄ ▀▄▀█▀██▀▀███ █▄ ▀▄█▄▄▄ █
+              █ ▀ ▀▄▄▀▀▄  █▄ █ ▀▀█▄▄▀▀ ▀█
+              █ █ █▄█▀ █▀█▀ ▀ ▄▀▀▀▀ █ ▀▄█
+              █▀▀▀▀▀▀▀█▄▄ ▄▀▀ █ █▀█ ▀█▄▀█
+              █ █▀▀▀█ █▀   ▀▄▄▀ ▀▀▀ ▀██▄█
+              █ █   █ █▄█▄▀▄█▀▄██▄▄▀▄▀  █
+              █ ▀▀▀▀▀ █  ▄█▀█▀ ▀▄ ▄▄▀▄▄ █
+              ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ 
+[32m  ➜ Local:   [39m [36m[4mhttp://0.0.0.0:[1m3000[22m/[24m[39m
+[35m  ➜ Network: [39m [36m[4mhttp://172.17.80.1:[1m3000[22m/[24m[39m[90m [QR code][39m
+[35m  ➜ Network: [39m [36m[4mhttp://172.19.240.1:[1m3000[22m/[24m[39m
+[35m  ➜ Network: [39m [36m[4mhttp://192.168.1.103:[1m3000[22m/[24m[39m
+
+[33m  ➜ DevTools: [39m[2mpress [22m[32mShift[39m[2m + [22m[32mAlt[39m[2m + [22m[32mD[39m[2m in the browser (v3.2.4)[22m
+
+[36mℹ[39m Nuxt Icon server bundle mode is set to [36mlocal[39m
+[32m✔[39m Nuxt Icon discovered local-installed 2 collections: lucide, simple-icons
+
+[43m[30m WARN [39m[49m Could not fetch from [36mhttps://fonts.google.com/metadata/icons?key=material_symbols&incomplete=true[39m. Will retry in [36m1000ms[39m. [36m3[39m retries left.
+
+[36mℹ[39m Nuxt Icon client bundle consist of [36m14[39m icons with [36m4.26KB[39m(uncompressed) in size
+[90m[[90mnuxt[90m][39m [36mℹ[39m Compiled [36mtypes/plugins.d.ts[39m in 590.75ms
+[32m✔[39m Vite client built in 168ms
+[32m✔[39m Vite server built in 419ms
+[90m[[90mnitro[90m][39m [32m✔[39m Nuxt Nitro server built in 2366ms
+[36mℹ[39m Vite server warmed up in 1ms
+[36mℹ[39m Vite client warmed up in 2ms
+
+[43m[30m WARN [39m[49m Browserslist: browsers data (caniuse-lite) is 6 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+

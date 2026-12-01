@@ -3,17 +3,20 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { useMarketStore } from '~/stores/market.store'
-import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TransactionType } from '~/types/enums'
+import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TransactionType, AssetKind, ValuationMode } from '~/types/enums'
 import { TermType } from '~/types/vault'
 
 function initVault(): void {
   const vaultStore = useVaultStore()
   const now = new Date().toISOString()
   vaultStore.payload = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: now,
     lastSyncedAt: null,
-    accounts: [],
+    owners: [{ id: 'owner-me', name: 'Me' }],
+    assets: [],
+    debts: [],
+    valuations: [],
     transactions: [],
     positions: [],
     taxLots: [],
@@ -144,9 +147,17 @@ describe('positions store dedupe', () => {
     const store = useDataStore()
     const year = new Date().getFullYear()
 
-    vaultStore.payload!.accounts = [
+    vaultStore.payload!.assets = [
       {
         id: 'acc-1',
+        kind: AssetKind.Investment,
+        ownerId: 'owner-me',
+        sharePct: 100,
+        investable: true,
+        valuationMode: ValuationMode.Calculated,
+        currency: 'USD',
+        closedOn: null,
+        notes: '',
         bank: Bank.OTHER,
         type: AccountType.BROKERAGE,
         displayName: 'Acc 1',
@@ -157,6 +168,14 @@ describe('positions store dedupe', () => {
       },
       {
         id: 'acc-2',
+        kind: AssetKind.Investment,
+        ownerId: 'owner-me',
+        sharePct: 100,
+        investable: true,
+        valuationMode: ValuationMode.Calculated,
+        currency: 'USD',
+        closedOn: null,
+        notes: '',
         bank: Bank.OTHER,
         type: AccountType.BROKERAGE,
         displayName: 'Acc 2',

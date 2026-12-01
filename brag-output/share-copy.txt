@@ -1,0 +1,1 @@
+iFolio is a portfolio tracker that can't see your portfolio. Every account, position, trade and dividend lives in an AES-256-GCM vault file on your own device, and it's decrypted only in memory while you're looking. Lock it and it's gone. ifolio.mrkannah.com

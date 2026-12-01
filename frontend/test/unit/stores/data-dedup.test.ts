@@ -2,19 +2,30 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, ImportSource, Theme, TransactionType } from '~/types/enums'
+import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, ImportSource, Theme, TransactionType, AssetKind, ValuationMode } from '~/types/enums'
 import type { Transaction } from '~/types/vault'
 
 function initVaultTwoAccounts(): void {
   const vaultStore = useVaultStore()
   const now = new Date().toISOString()
   vaultStore.payload = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: now,
     lastSyncedAt: null,
-    accounts: [
+    owners: [{ id: 'owner-me', name: 'Me' }],
+    debts: [],
+    valuations: [],
+    assets: [
       {
         id: 'acc-a',
+        kind: AssetKind.Investment,
+        ownerId: 'owner-me',
+        sharePct: 100,
+        investable: true,
+        valuationMode: ValuationMode.Calculated,
+        currency: 'USD',
+        closedOn: null,
+        notes: '',
         bank: Bank.SCHWAB,
         type: AccountType.BROKERAGE,
         displayName: 'Account A',
@@ -26,6 +37,14 @@ function initVaultTwoAccounts(): void {
       },
       {
         id: 'acc-b',
+        kind: AssetKind.Investment,
+        ownerId: 'owner-me',
+        sharePct: 100,
+        investable: true,
+        valuationMode: ValuationMode.Calculated,
+        currency: 'USD',
+        closedOn: null,
+        notes: '',
         bank: Bank.SCHWAB,
         type: AccountType.BROKERAGE,
         displayName: 'Account B',

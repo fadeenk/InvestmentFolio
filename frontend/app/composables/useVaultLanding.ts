@@ -135,8 +135,7 @@ export function useVaultLanding() {
   }
 
   function navigateAfterUnlock() {
-    const path = vault.accounts.length > 0 ? '/dashboard' : '/settings'
-    router.push(path)
+    router.push('/net-worth')
   }
 
   function forgetVault() {

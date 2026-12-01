@@ -17,10 +17,13 @@ import { CostBasisMethod, Theme, DateFormat } from '~/types/enums'
 
 function makeTestPayload(): VaultPayload {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: '2025-01-01T00:00:00.000Z',
     lastSyncedAt: null,
-    accounts: [],
+    owners: [{ id: 'owner-me', name: 'Me' }],
+    assets: [],
+    debts: [],
+    valuations: [],
     transactions: [],
     positions: [],
     taxLots: [],

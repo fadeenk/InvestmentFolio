@@ -1,5 +1,6 @@
-import type { Account } from '@/types/vault'
+import type { Account, VaultPayload } from '@/types/vault'
 import { AccountType } from '@/types/enums'
+import { isAccountAsset } from '@/utils/assetKinds'
 
 export function maskAccountNumber(accountNumber: string): string {
   const trimmed = accountNumber.trim()
@@ -13,4 +14,9 @@ export function maskAccountNumber(accountNumber: string): string {
 
 export function isCashAccount(account: Account): boolean {
   return account.type === AccountType.CASH
+}
+
+/** The Assets of an account kind (investment, cash, crypto), in file order. */
+export function accountsOf(payload: Pick<VaultPayload, 'assets'> | null | undefined): Account[] {
+  return (payload?.assets ?? []).filter(isAccountAsset)
 }

@@ -229,7 +229,9 @@ function clearVaultData(): void {
   if (!shouldDelete) return
 
   vaultStore.mutatePayload((payload) => {
-    payload.accounts = []
+    payload.assets = []
+    payload.debts = []
+    payload.valuations = []
     payload.positions = []
     payload.transactions = []
     payload.taxLots = []
@@ -487,6 +489,8 @@ async function changePassphrase(): Promise<void> {
         </div>
       </div>
     </section>
+
+    <SettingsOwners />
 
     <!-- Google Sheets sync section -->
     <section>

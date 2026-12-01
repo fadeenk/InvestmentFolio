@@ -155,8 +155,10 @@ describe('vault store', () => {
       await store.createVault('test-passphrase')
 
       expect(store.payload).not.toBeNull()
-      expect(store.payload!.schemaVersion).toBe(1)
-      expect(store.payload!.accounts).toEqual([])
+      expect(store.payload!.schemaVersion).toBe(2)
+      expect(store.payload!.assets).toEqual([])
+      expect(store.payload!.owners).toHaveLength(1)
+      expect(store.payload!.owners[0]!.name).toBe('Me')
       expect(store.payload!.metadata.displayPreferences.theme).toBe(Theme.SYSTEM)
     })
 
@@ -203,10 +205,13 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 1,
+        schemaVersion: 2,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
-        accounts: [{ id: 'acc-1', displayName: 'Test' }],
+        owners: [{ id: 'owner-me', name: 'Me' }],
+        assets: [{ id: 'acc-1', kind: 'investment', displayName: 'Test' }],
+        debts: [],
+        valuations: [],
         transactions: [],
         positions: [],
         taxLots: [],
@@ -238,7 +243,7 @@ describe('vault store', () => {
       await promise
       expect(store.status).toBe(VaultStatus.UNLOCKED)
       expect(store.payload).not.toBeNull()
-      expect(store.payload!.accounts).toHaveLength(1)
+      expect(store.payload!.assets).toHaveLength(1)
     })
 
     it('stays LOCKED with error on wrong passphrase', async () => {
@@ -270,10 +275,13 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 1,
+        schemaVersion: 2,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
-        accounts: [],
+        owners: [{ id: 'owner-me', name: 'Me' }],
+        assets: [],
+        debts: [],
+        valuations: [],
         transactions: [],
         positions: [],
         taxLots: [],
@@ -314,10 +322,13 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 1,
+        schemaVersion: 2,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
-        accounts: [],
+        owners: [{ id: 'owner-me', name: 'Me' }],
+        assets: [],
+        debts: [],
+        valuations: [],
         transactions: [],
         positions: [],
         taxLots: [],
@@ -376,10 +387,13 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 1,
+        schemaVersion: 2,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
-        accounts: [],
+        owners: [{ id: 'owner-me', name: 'Me' }],
+        assets: [],
+        debts: [],
+        valuations: [],
         transactions: [],
         positions: [],
         taxLots: [],
@@ -468,10 +482,13 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'buildVaultBuffer').mockReturnValue(new ArrayBuffer(118))
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 1,
+        schemaVersion: 2,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
-        accounts: [],
+        owners: [{ id: 'owner-me', name: 'Me' }],
+        assets: [],
+        debts: [],
+        valuations: [],
         transactions: [],
         positions: [],
         taxLots: [],
@@ -545,10 +562,13 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 1,
+        schemaVersion: 2,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
-        accounts: [],
+        owners: [{ id: 'owner-me', name: 'Me' }],
+        assets: [],
+        debts: [],
+        valuations: [],
         transactions: [],
         positions: [],
         taxLots: [],
@@ -621,10 +641,10 @@ describe('vault store', () => {
       await store.createVault('test-passphrase')
 
       store.mutatePayload((p: VaultPayload) => {
-        p.accounts.push({ id: 'new-acc' })
+        p.assets.push({ id: 'new-acc' })
       })
 
-      expect(store.payload!.accounts).toHaveLength(1)
+      expect(store.payload!.assets).toHaveLength(1)
       expect(store.isDirty).toBe(true)
     })
 
@@ -639,11 +659,11 @@ describe('vault store', () => {
       expect(store.isDirty).toBe(false)
 
       store.mutatePayloadSilent((p: VaultPayload) => {
-        p.accounts.push({ id: 'silent-acc' })
+        p.assets.push({ id: 'silent-acc' })
       })
 
-      expect(store.payload!.accounts).toHaveLength(1)
-      expect(store.payload!.accounts[0]!.id).toBe('silent-acc')
+      expect(store.payload!.assets).toHaveLength(1)
+      expect(store.payload!.assets[0]!.id).toBe('silent-acc')
       expect(store.isDirty).toBe(false)
     })
 
@@ -659,6 +679,162 @@ describe('vault store', () => {
       const handle = { name: 'ifolio.foli' } as unknown as FileSystemFileHandle
       store.setFileHandle(handle)
       expect(store.fileHandle).toStrictEqual(handle)
+    })
+  })
+
+  describe('openVault with an older file (schemaVersion 1)', () => {
+    function mockDecrypt(payload: Record<string, unknown>) {
+      vi.spyOn(vaultUtils, 'parseVaultBuffer').mockReturnValue({
+        iterations: 600_000,
+        salt: new Uint8Array(32),
+        iv: new Uint8Array(12),
+        ciphertext: new ArrayBuffer(32),
+      })
+      vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
+      vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue(payload as unknown as VaultPayload)
+    }
+
+    function makeV1Payload(): Record<string, unknown> {
+      return {
+        schemaVersion: 1,
+        createdAt: '2025-01-01T00:00:00.000Z',
+        lastSyncedAt: null,
+        accounts: [
+          {
+            id: 'acc-1',
+            bank: 'OTHER',
+            type: 'BROKERAGE',
+            displayName: 'Sample brokerage',
+            accountNumber: '0000',
+            currentBalance: 1000,
+            cashBalance: 100,
+            lastUpdatedAt: '2025-03-04T10:00:00.000Z',
+          },
+          {
+            id: 'acc-2',
+            bank: 'OTHER',
+            type: 'CASH ONLY',
+            displayName: 'Sample savings',
+            accountNumber: '1111',
+            currentBalance: 250,
+            cashBalance: 250,
+            lastUpdatedAt: '2025-03-05T10:00:00.000Z',
+          },
+        ],
+        transactions: [],
+        positions: [],
+        taxLots: [],
+        closedLots: [],
+        dividends: [],
+        priceHistory: {},
+        lastSyncSummary: null,
+        googleSheetsClientId: '',
+        metadata: {
+          displayPreferences: {
+            theme: Theme.SYSTEM,
+            currencyFormat: 'USD',
+            dateFormat: DateFormat.MM_DD_YYYY,
+            defaultAccountFilter: null,
+            defaultCostBasisMethod: CostBasisMethod.FIFO,
+            defaultTimeRange: 'YTD',
+          },
+          costBasisMethodByAccount: {},
+          lastSavedAt: null,
+        },
+      }
+    }
+
+    beforeEach(() => {
+      mockCryptoAPI()
+    })
+
+    it('upgrades the file and saves it at once when it has a file handle', async () => {
+      const store = useVaultStore()
+      mockDecrypt(makeV1Payload())
+      const write = vi.fn().mockResolvedValue(undefined)
+      const handle = {
+        ...makeMockFileSystemFileHandle(),
+        createWritable: vi.fn().mockResolvedValue({ write, close: vi.fn().mockResolvedValue(undefined) }),
+      } as unknown as FileSystemFileHandle
+
+      await store.openVault(handle, 'passphrase')
+
+      expect(store.payload!.schemaVersion).toBe(2)
+      expect(store.payload!.owners).toHaveLength(1)
+      expect(store.accounts.map((a) => a.id)).toEqual(['acc-1', 'acc-2'])
+      expect(write).toHaveBeenCalledTimes(1)
+      expect(store.isDirty).toBe(false)
+    })
+
+    it('upgrades the file and marks it changed when there is no file handle', async () => {
+      const store = useVaultStore()
+      mockDecrypt(makeV1Payload())
+
+      await store.openVault(makeMockFile(), 'passphrase')
+
+      expect(store.payload!.schemaVersion).toBe(2)
+      expect(store.fileHandle).toBeNull()
+      expect(store.isDirty).toBe(true)
+    })
+
+    it('does not save a file that is already schemaVersion 2', async () => {
+      const store = useVaultStore()
+      mockDecrypt({ ...makeV1Payload(), schemaVersion: 2, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
+      const write = vi.fn().mockResolvedValue(undefined)
+      const handle = {
+        ...makeMockFileSystemFileHandle(),
+        createWritable: vi.fn().mockResolvedValue({ write, close: vi.fn().mockResolvedValue(undefined) }),
+      } as unknown as FileSystemFileHandle
+
+      await store.openVault(handle, 'passphrase')
+
+      expect(write).not.toHaveBeenCalled()
+      expect(store.isDirty).toBe(false)
+    })
+
+    it('keeps the file marked as changed, and downloads nothing, when the file handle cannot be written', async () => {
+      const store = useVaultStore()
+      mockDecrypt(makeV1Payload())
+      const createObjectURL = vi.fn()
+      vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() })
+      const handle = {
+        ...makeMockFileSystemFileHandle(),
+        createWritable: vi.fn().mockRejectedValue(new Error('disk full')),
+      } as unknown as FileSystemFileHandle
+
+      try {
+        await store.openVault(handle, 'passphrase')
+
+        expect(store.status).toBe(VaultStatus.UNLOCKED)
+        expect(store.payload!.schemaVersion).toBe(2)
+        expect(store.isDirty).toBe(true)
+        expect(createObjectURL).not.toHaveBeenCalled()
+        expect(store.fileHandle).not.toBeNull()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('opens a minimal schemaVersion 2 file that a script wrote', async () => {
+      const store = useVaultStore()
+      mockDecrypt({ schemaVersion: 2, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
+
+      await store.openVault(makeMockFile(), 'passphrase')
+
+      expect(store.status).toBe(VaultStatus.UNLOCKED)
+      expect(store.payload!.transactions).toEqual([])
+      expect(store.displayPreferences).not.toBeNull()
+      expect(store.isDirty).toBe(false)
+    })
+
+    it('refuses a file saved by a newer version of iFolio', async () => {
+      const store = useVaultStore()
+      mockDecrypt({ ...makeV1Payload(), schemaVersion: 99 })
+
+      await expect(store.openVault(makeMockFile(), 'passphrase')).rejects.toThrow()
+      expect(store.status).toBe(VaultStatus.LOCKED)
+      expect(store.lastError).toContain('newer version')
+      expect(store.payload).toBeNull()
     })
   })
 })

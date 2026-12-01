@@ -16,11 +16,14 @@ import type {
   ClosedLot,
   TaxYearSummary,
 } from '@/types/vault'
-import { AccountType, AssetType, CostBasisMethod, ImportSource, TimeRange, TransactionType } from '@/types/enums'
+import { AccountType, AssetKind, AssetType, CostBasisMethod, ImportSource, TimeRange, TransactionType } from '@/types/enums'
 import { TermType } from '@/types/vault'
 import { randomUUID } from '@/utils/crypto'
 import { recalculateDerivedDataFromTransactions } from '@/utils/ledger'
 import { generateBalanceHistories, useMarketStore } from '@/stores/market.store'
+import { accountsOf } from '@/utils/accounts'
+import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
+import { todayISO } from '@/utils/netWorth'
 
 function buildSymbolToAssetType(payload: VaultPayload): Map<string, AssetType> {
   const map = new Map<string, AssetType>()
@@ -57,31 +60,52 @@ export const useDataStore = defineStore('data', () => {
   // Accounts
   // ════════════════════════════════════════════════════════════════
 
-  const allAccounts = computed<Account[]>(() => vaultStore.payload?.accounts ?? [])
+  const allAccounts = computed<Account[]>(() => accountsOf(vaultStore.payload))
 
   function getAccountById(id: string): Account | undefined {
     return allAccounts.value.find((a) => a.id === id)
   }
 
+  function findAccount(p: VaultPayload, id: string): Account {
+    const a = accountsOf(p).find((x) => x.id === id)
+    if (!a) throw new Error(`Account ${id} not found`)
+    return a
+  }
+
   function addAccount(
-    input: Omit<Account, 'id' | 'currentBalance' | 'cashBalance' | 'lastUpdatedAt' | 'isActive'> & {
-      initialBalance?: number
-    },
+    input: Pick<Account, 'bank' | 'type' | 'displayName' | 'accountNumber'> &
+      Partial<Pick<Account, 'ownerId' | 'sharePct' | 'investable'>> & {
+        initialBalance?: number
+      },
   ): string {
     const id = randomUUID()
     const now = new Date().toISOString()
-    const account: Account = {
-      id,
-      bank: input.bank,
-      type: input.type,
-      displayName: input.displayName,
-      accountNumber: input.accountNumber,
-      currentBalance: input.initialBalance ?? 0,
-      cashBalance: input.type === AccountType.CASH ? (input.initialBalance ?? 0) : 0,
-      lastUpdatedAt: now,
-    }
+    const isCash = input.type === AccountType.CASH
+    const kind = kindForAccountType(isCash)
     vaultStore.mutatePayload((p) => {
-      p.accounts.push(account)
+      const account: Account = {
+        id,
+        kind,
+        bank: input.bank,
+        type: input.type,
+        displayName: input.displayName,
+        accountNumber: input.accountNumber,
+        ownerId: input.ownerId ?? p.owners[0]?.id ?? '',
+        sharePct: input.sharePct ?? 100,
+        investable: input.investable ?? defaultInvestable(kind),
+        valuationMode: defaultValuationMode(kind),
+        currency: 'USD',
+        closedOn: null,
+        notes: '',
+        currentBalance: input.initialBalance ?? 0,
+        cashBalance: isCash ? (input.initialBalance ?? 0) : 0,
+        lastUpdatedAt: now,
+      }
+      p.assets.push(account)
+      // A typed cash account starts with its opening balance as a dated Valuation.
+      if (isCash && (input.initialBalance ?? 0) !== 0) {
+        p.valuations.push({ id: randomUUID(), itemId: id, date: todayISO(), value: input.initialBalance ?? 0 })
+      }
     })
     return id
   }
@@ -91,30 +115,40 @@ export const useDataStore = defineStore('data', () => {
     updates: Partial<Pick<Account, 'displayName' | 'accountNumber' | 'currentBalance' | 'cashBalance' | 'bank' | 'type'>>,
   ): void {
     vaultStore.mutatePayload((p) => {
-      const a = p.accounts.find((x) => x.id === id)
-      if (!a) throw new Error(`Account ${id} not found`)
+      const a = findAccount(p, id)
       Object.assign(a, updates, { lastUpdatedAt: new Date().toISOString() })
+      // Crossing the cash boundary changes the kind, and the value source when it was the kind's default.
+      if (updates.type !== undefined && (a.kind === AssetKind.Cash || a.kind === AssetKind.Investment)) {
+        const nextKind = kindForAccountType(updates.type === AccountType.CASH)
+        if (nextKind !== a.kind) {
+          const hadDefaultMode = a.valuationMode === defaultValuationMode(a.kind)
+          a.kind = nextKind
+          if (hadDefaultMode) a.valuationMode = defaultValuationMode(nextKind)
+        }
+      }
     })
   }
 
   function updateBalance(id: string, currentBalance: number, cashBalance?: number): void {
     vaultStore.mutatePayload((p) => {
-      const a = p.accounts.find((x) => x.id === id)
-      if (!a) throw new Error(`Account ${id} not found`)
+      const a = findAccount(p, id)
       a.currentBalance = currentBalance
       if (cashBalance !== undefined) a.cashBalance = cashBalance
       a.lastUpdatedAt = new Date().toISOString()
     })
   }
 
+  /** Reorder the account-kind Assets. Other Assets keep their places in the list. */
   function reorderAccounts(orderedIds: string[]): void {
     vaultStore.mutatePayload((p) => {
-      const map = new Map(p.accounts.map((a) => [a.id, a]))
-      p.accounts = orderedIds.map((id) => {
+      const map = new Map(accountsOf(p).map((a) => [a.id, a]))
+      const ordered = orderedIds.map((id) => {
         const a = map.get(id)
         if (!a) throw new Error(`Account ${id} not found during reorder`)
         return a
       })
+      let next = 0
+      p.assets = p.assets.map((asset) => (isAccountAsset(asset) ? (ordered[next++] ?? asset) : asset))
     })
   }
 
@@ -303,7 +337,7 @@ export const useDataStore = defineStore('data', () => {
     const unrealizedPct = totalCostBasis > 0 ? (totalUnrealizedGainLoss / totalCostBasis) * 100 : 0
     const prevDayValue = totalMarketValue - totalDayGainLoss
     const dayPct = prevDayValue > 0 ? (totalDayGainLoss / prevDayValue) * 100 : 0
-    const accounts = payload?.accounts ?? []
+    const accounts = accountsOf(payload)
     const accountFilter = selectedAccountId.value
     const relevantAccounts = accountFilter ? accounts.filter((a) => a.id === accountFilter) : accounts
     const totalCashBalance = relevantAccounts.reduce((s, a) => s + a.cashBalance, 0)

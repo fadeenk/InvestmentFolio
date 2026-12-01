@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useNetWorthStore } from '~/stores/netWorth.store'
+import { useVaultStore } from '~/stores/vault.store'
+import { VaultStatus } from '~/types/vault'
+import { KIND_ORDER } from '~/utils/assetKinds'
+import type { AssetLine } from '~/utils/netWorth'
+
+const vault = useVaultStore()
+const store = useNetWorthStore()
+
+const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
+const snapshot = computed(() => store.snapshot)
+
+function byKindThenName(a: AssetLine, b: AssetLine): number {
+  return KIND_ORDER.indexOf(a.asset.kind) - KIND_ORDER.indexOf(b.asset.kind) || a.asset.displayName.localeCompare(b.asset.displayName)
+}
+
+const countedAssets = computed(() => snapshot.value.assets.filter((l) => !l.isClosed && !l.belowTotal).sort(byKindThenName))
+const belowTotalAssets = computed(() => snapshot.value.assets.filter((l) => !l.isClosed && l.belowTotal).sort(byKindThenName))
+const openDebts = computed(() => snapshot.value.debts.filter((l) => !l.isClosed))
+const closedAssets = computed(() => snapshot.value.assets.filter((l) => l.isClosed))
+const closedDebts = computed(() => snapshot.value.debts.filter((l) => l.isClosed))
+const isEmpty = computed(() => snapshot.value.assets.length === 0 && snapshot.value.debts.length === 0)
+
+const formOpen = ref(false)
+const formMode = ref<'asset' | 'debt'>('asset')
+const formItemId = ref<string | null>(null)
+
+function openForm(mode: 'asset' | 'debt', itemId: string | null = null): void {
+  formMode.value = mode
+  formItemId.value = itemId
+  formOpen.value = true
+}
+</script>
+
+<template>
+  <div class="mx-auto w-full max-w-7xl space-y-6 px-4 py-4">
+    <h1 class="sr-only">Net worth</h1>
+
+    <template v-if="!isUnlocked">
+      <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-4 py-4">
+        <p class="text-sm text-(--ui-text-muted)">Unlock your vault to view your net worth.</p>
+        <UButton label="Go to vault" color="primary" size="xs" to="/" class="mt-2" />
+      </div>
+    </template>
+
+    <template v-else>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <NetWorthSummary
+          :net-worth="snapshot.netWorth"
+          :investable="snapshot.investable"
+          :asset-total="snapshot.assetTotal"
+          :debt-total="snapshot.debtTotal"
+          :below-total="snapshot.belowTotal"
+        />
+        <div class="flex flex-wrap gap-2">
+          <UButton label="Update balances" icon="i-lucide-refresh-cw" size="xs" color="primary" to="/net-worth/update" />
+          <UButton label="Add asset" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="openForm('asset')" />
+          <UButton label="Add debt" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="openForm('debt')" />
+        </div>
+      </div>
+
+      <div v-if="isEmpty" class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-4 py-4">
+        <p class="text-sm text-(--ui-text)">No assets or debts yet.</p>
+        <p class="mt-1 text-xs text-(--ui-text-muted)">
+          Add a property, a vehicle or a loan here. Add investment and cash accounts in
+          <NuxtLink to="/settings" class="underline">Settings</NuxtLink>.
+        </p>
+      </div>
+
+      <NetWorthChart :points="store.series" />
+
+      <NetWorthAssetsTable title="Assets" :lines="countedAssets" empty-text="No assets counted yet." @edit="openForm('asset', $event)" />
+
+      <NetWorthDebtsTable v-if="openDebts.length > 0" title="Debts" :lines="openDebts" @edit="openForm('debt', $event)" />
+
+      <NetWorthAssetsTable
+        v-if="belowTotalAssets.length > 0"
+        title="Under the total (not counted in net worth)"
+        :lines="belowTotalAssets"
+        @edit="openForm('asset', $event)"
+      />
+
+      <NetWorthAssetsTable v-if="closedAssets.length > 0" title="Closed assets" :lines="closedAssets" @edit="openForm('asset', $event)" />
+      <NetWorthDebtsTable v-if="closedDebts.length > 0" title="Closed debts" :lines="closedDebts" @edit="openForm('debt', $event)" />
+
+      <NetWorthItemForm v-model:open="formOpen" :mode="formMode" :item-id="formItemId" />
+    </template>
+  </div>
+</template>

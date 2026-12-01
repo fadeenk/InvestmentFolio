@@ -50,7 +50,7 @@ export const useSyncStore = defineStore('sync', () => {
         return { added: 0, duplicates: 0, errors: ['CSV file does not contain data rows'] }
       }
 
-      const account = vaultStore.payload.accounts.find((item) => item.id === accountId)
+      const account = vaultStore.accounts.find((item) => item.id === accountId)
       const schema = getCsvSchemaForAccount(account)
 
       const firstRow = rows[0] ?? {}

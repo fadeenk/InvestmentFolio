@@ -3,17 +3,20 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import PositionsPage from '~/pages/positions.vue'
 import { useVaultStore } from '~/stores/vault.store'
-import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange } from '~/types/enums'
+import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, AssetKind, ValuationMode } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
 
 function createPayload(): VaultPayload {
   const now = new Date().toISOString()
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: now,
     lastSyncedAt: null,
-    accounts: [],
+    owners: [{ id: 'owner-me', name: 'Me' }],
+    assets: [],
+    debts: [],
+    valuations: [],
     transactions: [],
     positions: [],
     taxLots: [],
@@ -66,9 +69,17 @@ describe('positions page', () => {
 
   it('renders open positions and cost basis controls', () => {
     const vault = useVaultStore()
-    vault.payload!.accounts = [
+    vault.payload!.assets = [
       {
         id: 'acc-1',
+        kind: AssetKind.Investment,
+        ownerId: 'owner-me',
+        sharePct: 100,
+        investable: true,
+        valuationMode: ValuationMode.Calculated,
+        currency: 'USD',
+        closedOn: null,
+        notes: '',
         bank: Bank.OTHER,
         type: AccountType.BROKERAGE,
         displayName: 'Main',

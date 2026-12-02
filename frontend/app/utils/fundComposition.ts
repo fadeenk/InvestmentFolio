@@ -9,6 +9,7 @@
 import { AllocationClass, AssetType, Region, Sector } from '@/types/enums'
 import type { FundOverride, FundProfile } from '@/types/vault'
 import { MUTUAL_FUND_TICKER, categoryRule, isAllocationCategory, regionForCountry, sizeForMarketCap } from '@/utils/fundTables'
+
 import type { Weights } from '@/utils/fundTables'
 
 /** Bucket key for a part with no data. */
@@ -158,7 +159,18 @@ function ownComposition(profile: FundProfile | null, ov: FundOverride | undefine
   bump(c.classes, AllocationClass.Bonds, mix.bond)
   bump(c.classes, AllocationClass.Cash, mix.cash)
   bump(c.classes, AllocationClass.Other, mix.other)
-  addStock(c, mix.stock, single(ov?.region) ?? rule?.region ?? null, single(ov?.size) ?? rule?.size ?? null, profile?.sectors ?? null)
+  // A single stock with a user mix keeps its own country, size and sector for the stock part.
+  const stock = profile?.quoteType === 'EQUITY' ? profile : null
+  const stockRegion = stock ? single(regionForCountry(stock.country) ?? undefined) : null
+  const stockSize = stock ? single(sizeForMarketCap(stock.marketCap) ?? undefined) : null
+  const stockSector = stock ? single(stock.sector ?? undefined) : null
+  addStock(
+    c,
+    mix.stock,
+    single(ov?.region) ?? stockRegion ?? rule?.region ?? null,
+    single(ov?.size) ?? stockSize ?? rule?.size ?? null,
+    stockSector ?? profile?.sectors ?? null,
+  )
   return c
 }
 

@@ -166,9 +166,20 @@ describe('compose: single stocks', () => {
 describe('compose: a mix on a single stock', () => {
   it('uses the mix the user set instead of the stock rules', () => {
     const list = [profile({ symbol: 'SAMP', quoteType: 'EQUITY', sector: Sector.Technology, country: 'United States', marketCap: 300e9 })]
-    const c = compose('SAMP', ctx(list, { SAMP: { mix: { stock: 0.5, bond: 0.5, cash: 0 }, region: Region.Us } }), AssetType.Stock)
+    const c = compose('SAMP', ctx(list, { SAMP: { mix: { stock: 0.5, bond: 0.5, cash: 0 } } }), AssetType.Stock)
 
+    // The stock part keeps the country, size and sector of the stock.
     expectClasses(c, { [AllocationClass.UsStocks]: 0.5, [AllocationClass.Bonds]: 0.5 })
+    expect(c.size[CompanySize.Large]).toBeCloseTo(0.5)
+    expect(c.sector[Sector.Technology]).toBeCloseTo(0.5)
+  })
+
+  it('lets the user region win over the country of the stock', () => {
+    const list = [profile({ symbol: 'SAMP', quoteType: 'EQUITY', sector: Sector.Technology, country: 'United States', marketCap: 300e9 })]
+    const c = compose('SAMP', ctx(list, { SAMP: { mix: { stock: 1, bond: 0, cash: 0 }, region: Region.Emerging } }), AssetType.Stock)
+
+    expectClasses(c, { [AllocationClass.IntlStocks]: 1 })
+    expect(c.region[Region.Emerging]).toBeCloseTo(1)
   })
 })
 

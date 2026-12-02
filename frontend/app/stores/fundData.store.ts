@@ -129,6 +129,7 @@ export const useFundDataStore = defineStore('fundData', () => {
         for (const [symbol, profile] of Object.entries(data.profiles)) {
           const key = normalizeSymbol(symbol)
           p.fundData[key] = { ...profile, symbol: key, fetchedAt }
+          unlisted.delete(key)
           summary.updated++
         }
       })

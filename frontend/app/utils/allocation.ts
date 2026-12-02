@@ -410,7 +410,7 @@ export function wantedSymbols(input: Pick<AllocationInput, 'assets' | 'positions
 export function holdingSymbols(input: Pick<AllocationInput, 'assets' | 'positions' | 'fundOverrides'>): string[] {
   const symbols = new Set<string>()
   for (const asset of input.assets) {
-    if (asset.kind !== AssetKind.Investment || asset.closedOn !== null) continue
+    if (asset.kind !== AssetKind.Investment || asset.closedOn !== null || asset.sharePct <= 0) continue
     for (const p of openPositions(input.positions, asset.id)) {
       if (p.assetType === AssetType.CashEquivalent || p.assetType === AssetType.Cash || p.assetType === AssetType.Crypto) continue
       const key = normalizeSymbol(p.symbol)

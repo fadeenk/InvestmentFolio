@@ -2,10 +2,10 @@ import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import { useVaultStore } from './vault.store'
 import { AccountType, AssetKind, Metal, ValuationMode, WeightUnit } from '@/types/enums'
-import type { AfterTaxSettings, Asset, Debt, MetalHolding, OtherAsset, Owner, ReminderDays, VaultPayload } from '@/types/vault'
+import type { AfterTaxSettings, Asset, Debt, MetalHolding, OtherAsset, Owner, ReminderDays, ReminderKind, VaultPayload } from '@/types/vault'
 import { buildAfterTax } from '@/utils/afterTax'
 import type { AfterTaxResult } from '@/utils/afterTax'
-import { defaultInvestable, isAccountAsset, isBelowTotalKind } from '@/utils/assetKinds'
+import { ASSET_KIND_LABELS, defaultInvestable, isAccountAsset, isBelowTotalKind } from '@/utils/assetKinds'
 import { randomUUID } from '@/utils/crypto'
 import { buildNetWorth, buildNetWorthSeries, buildUpdateRows, latestValuation, buildValuationIndex, todayISO } from '@/utils/netWorth'
 import type { NetWorthInput, NetWorthPoint, NetWorthSnapshot, UpdateRow } from '@/utils/netWorth'
@@ -62,6 +62,13 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 
 function assertShare(sharePct: number): void {
   if (!Number.isFinite(sharePct) || sharePct < 0 || sharePct > 100) throw new Error('Share must be between 0 and 100.')
+}
+
+const RATE_LABELS: Record<keyof AfterTaxSettings, string> = {
+  longTermRatePct: 'The long-term rate',
+  shortTermRatePct: 'The short-term rate',
+  incomeRatePct: 'The income tax rate',
+  propertySaleCostPct: 'The property sale cost',
 }
 
 const METALS: readonly string[] = Object.values(Metal)
@@ -201,12 +208,16 @@ export const useNetWorthStore = defineStore('netWorth', () => {
       if (!asset) throw new Error('Asset not found.')
       if (updates.ownerId !== undefined) assertOwner(p, updates.ownerId)
       const { valuationMode, investable: investableFlag, metal, discountPct, ...rest } = updates
+      // Check the kind before the first change, so a refused update changes nothing.
+      if (metal !== undefined && (asset.kind !== AssetKind.PreciousMetals || isAccountAsset(asset))) throw new Error('Only precious metals have a weight.')
+      if (discountPct !== undefined && (asset.kind !== AssetKind.PrivateInvestment || isAccountAsset(asset))) {
+        throw new Error('Only private investments have a discount.')
+      }
       Object.assign(asset, rest)
       if (investableFlag !== undefined) asset.investable = isBelowTotalKind(asset.kind) ? false : investableFlag
       // Only account kinds can be calculated from Positions.
       if (valuationMode !== undefined && isAccountAsset(asset)) asset.valuationMode = valuationMode
-      if (metal !== undefined) {
-        if (asset.kind !== AssetKind.PreciousMetals || isAccountAsset(asset)) throw new Error('Only precious metals have a weight.')
+      if (metal !== undefined && !isAccountAsset(asset)) {
         // A weight makes the Asset calculated from the metal price; without one it is typed.
         if (metal === null) {
           delete asset.metal
@@ -216,10 +227,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
           asset.valuationMode = ValuationMode.Calculated
         }
       }
-      if (discountPct !== undefined) {
-        if (asset.kind !== AssetKind.PrivateInvestment || isAccountAsset(asset)) throw new Error('Only private investments have a discount.')
-        asset.discountPct = discountPct
-      }
+      if (discountPct !== undefined && !isAccountAsset(asset)) asset.discountPct = discountPct
     })
   }
 
@@ -330,22 +338,42 @@ export const useNetWorthStore = defineStore('netWorth', () => {
 
   // ── After-tax rates and reminders ──────────────────────────────────────────
 
-  function setAfterTaxSettings(updates: Partial<AfterTaxSettings>): void {
-    for (const value of Object.values(updates)) {
-      if (value !== undefined) assertPercent(value, 'A rate')
+  function checkRates(updates: Partial<AfterTaxSettings>): void {
+    for (const [name, value] of Object.entries(updates)) {
+      if (value !== undefined) assertPercent(value, RATE_LABELS[name as keyof AfterTaxSettings] ?? 'A rate')
     }
+  }
+
+  function checkReminderDays(updates: Partial<ReminderDays>): void {
+    for (const [kind, days] of Object.entries(updates)) {
+      if (!(REMINDER_KINDS as readonly string[]).includes(kind)) throw new Error('This kind has no reminder.')
+      if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > 3650)) {
+        throw new Error(`The ${ASSET_KIND_LABELS[kind as ReminderKind]} reminder must be a whole number of days from 0 to 3650.`)
+      }
+    }
+  }
+
+  function setAfterTaxSettings(updates: Partial<AfterTaxSettings>): void {
+    checkRates(updates)
     vault.mutatePayload((p) => {
       p.afterTaxSettings = { ...p.afterTaxSettings, ...stripUndefined(updates) }
     })
   }
 
   function setReminderDays(updates: Partial<ReminderDays>): void {
-    for (const [kind, days] of Object.entries(updates)) {
-      if (!(REMINDER_KINDS as readonly string[]).includes(kind)) throw new Error('This kind has no reminder.')
-      if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > 3650)) throw new Error('Days must be a whole number from 0 to 3650.')
-    }
+    checkReminderDays(updates)
     vault.mutatePayload((p) => {
       p.reminderDays = { ...p.reminderDays, ...stripUndefined(updates) }
+    })
+  }
+
+  /** Save rates and reminder ages together: both are checked first, so a refused save changes nothing. */
+  function saveTaxSettings(rates: Partial<AfterTaxSettings>, days: Partial<ReminderDays>): void {
+    checkRates(rates)
+    checkReminderDays(days)
+    vault.mutatePayload((p) => {
+      p.afterTaxSettings = { ...p.afterTaxSettings, ...stripUndefined(rates) }
+      p.reminderDays = { ...p.reminderDays, ...stripUndefined(days) }
     })
   }
 
@@ -401,6 +429,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     reminders,
     setAfterTaxSettings,
     setReminderDays,
+    saveTaxSettings,
     addAsset,
     updateAsset,
     setAssetClosed,

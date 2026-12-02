@@ -87,6 +87,18 @@ describe('precious metals', () => {
     expect(assetOf(vault, id)).not.toHaveProperty('metal')
   })
 
+  it('does not apply the other fields of a refused update', () => {
+    const { vault, store } = setup()
+    const id = store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Sample car' })
+    vault.isDirty = false
+
+    expect(() => store.updateAsset(id, { displayName: 'Renamed', sharePct: 50, metal: GOLD })).toThrow('Only precious metals')
+    expect(() => store.updateAsset(id, { displayName: 'Renamed', discountPct: 10 })).toThrow('Only private investments')
+
+    expect(assetOf(vault, id)).toMatchObject({ displayName: 'Sample car', sharePct: 100 })
+    expect(vault.isDirty).toBe(false)
+  })
+
   it('values a calculated Asset from the saved prices in the net worth snapshot', () => {
     const { vault, store } = setup()
     store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample bar', metal: GOLD })
@@ -166,6 +178,19 @@ describe('after-tax rates and reminder ages', () => {
 
     expect(() => store.setReminderDays({ property: days })).toThrow('whole number')
     expect(vault.payload!.reminderDays.property).toBe(90)
+  })
+
+  it('saves rates and reminder ages together, or neither', () => {
+    const { vault, store } = setup()
+
+    store.saveTaxSettings({ longTermRatePct: 18 }, { property: 60 })
+    expect(vault.payload!.afterTaxSettings.longTermRatePct).toBe(18)
+    expect(vault.payload!.reminderDays.property).toBe(60)
+
+    expect(() => store.saveTaxSettings({ longTermRatePct: 30 }, { property: 1.5 })).toThrow('Property reminder')
+    expect(() => store.saveTaxSettings({ longTermRatePct: 130 }, { property: 70 })).toThrow('The long-term rate must be between 0 and 100')
+    expect(vault.payload!.afterTaxSettings.longTermRatePct).toBe(18)
+    expect(vault.payload!.reminderDays.property).toBe(60)
   })
 
   it('rejects a kind that has no reminder', () => {

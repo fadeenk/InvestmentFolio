@@ -12,14 +12,10 @@ import { taxTreatmentOf } from '@/utils/allocation'
 import { ASSET_KIND_LABELS } from '@/utils/assetKinds'
 import { isLongTerm as isLongTermCrypto } from '@/utils/cryptoLedger'
 import { countedValue, daysBetween, todayISO } from '@/utils/netWorth'
+import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 import type { AssetLine, NetWorthSnapshot } from '@/utils/netWorth'
 
-export const DEFAULT_AFTER_TAX_SETTINGS: AfterTaxSettings = {
-  longTermRatePct: 15,
-  shortTermRatePct: 24,
-  incomeRatePct: 22,
-  propertySaleCostPct: 8,
-}
+export { DEFAULT_AFTER_TAX_SETTINGS }
 
 /** A stock lot is long term after 366 days (the stock ledger's rule). */
 const STOCK_LONG_TERM_DAYS = 366
@@ -150,7 +146,7 @@ export function buildAfterTax(snapshot: NetWorthSnapshot, input: AfterTaxInput, 
   for (const line of snapshot.assets) {
     if (line.isClosed) continue
     const { tax: fullTax, basis } = costOf(line, input, prices, settings, today)
-    const tax = Math.min(line.counted, Math.max(0, countedValue(fullTax, line.asset.sharePct)))
+    const tax = Math.min(Math.max(0, line.counted), Math.max(0, countedValue(fullTax, line.asset.sharePct)))
     const afterTax = round2(line.counted - tax)
     rows.push({
       assetId: line.asset.id,

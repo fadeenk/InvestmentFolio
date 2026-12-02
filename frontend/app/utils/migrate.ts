@@ -47,12 +47,12 @@ import type {
   Valuation,
   VaultPayload,
 } from '@/types/vault'
-import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/afterTax'
 import { defaultInvestable, defaultValuationMode, isAccountKind, kindForAccountType } from '@/utils/assetKinds'
 import { randomUUID } from '@/utils/crypto'
 import { OVERRIDE_CLASSES } from '@/utils/fundTables'
 import { localDate, todayISO } from '@/utils/netWorth'
 import { DEFAULT_REMINDER_DAYS, REMINDER_KINDS } from '@/utils/reminders'
+import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 
 export const SCHEMA_VERSION = 5
 export const DEFAULT_OWNER_NAME = 'Me'
@@ -220,13 +220,14 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
     delete other.metal
     delete other.discountPct
     if (metal) other.metal = metal
-    if (kind === AssetKind.PrivateInvestment && typeof raw.discountPct === 'number' && Number.isFinite(raw.discountPct)) {
-      other.discountPct = Math.min(100, Math.max(0, raw.discountPct))
+    // A discount out of range is dropped (the default is 0), so a startup is never cut by a value nobody typed.
+    if (kind === AssetKind.PrivateInvestment && typeof raw.discountPct === 'number' && raw.discountPct >= 0 && raw.discountPct <= 100) {
+      other.discountPct = raw.discountPct
     }
     return other as unknown as Asset
   }
 
-  return {
+  const account: Loose = {
     ...base,
     kind,
     bank: typeof raw.bank === 'string' ? raw.bank : Bank.OTHER,
@@ -235,7 +236,11 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
     currentBalance: asNumber(raw.currentBalance, 0),
     cashBalance: asNumber(raw.cashBalance, 0),
     lastUpdatedAt: asString(raw.lastUpdatedAt, fallbackDate),
-  } as unknown as Asset
+  }
+  // Only a precious-metals Asset has a weight and only a private investment has a discount.
+  delete account.metal
+  delete account.discountPct
+  return account as unknown as Asset
 }
 
 function normalizeDebt(raw: Loose, ownerIds: Set<string>, defaultOwnerId: string, assetIds: Set<string>): Debt {
@@ -386,7 +391,7 @@ function fillTopLevelDefaults(p: Loose): void {
   if (typeof p.createdAt !== 'string') p.createdAt = defaults.createdAt
   if (p.lastSyncedAt === undefined) p.lastSyncedAt = null
   if (p.lastSyncSummary === undefined) p.lastSyncSummary = null
-  // The Google Sheets push is gone; an older file may still hold its client ID.
+  // An older file may hold `googleSheetsClientId`; nothing reads it, so it is removed.
   delete p.googleSheetsClientId
   p.afterTaxSettings = normalizeAfterTaxSettings(p.afterTaxSettings)
   p.reminderDays = normalizeReminderDays(p.reminderDays)

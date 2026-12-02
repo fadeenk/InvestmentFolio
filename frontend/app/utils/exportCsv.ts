@@ -19,7 +19,7 @@ function formatCell(value: CsvCell): string {
   if (value === null) return ''
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  const text = FORMULA_START.test(value) ? `'${value}` : value
+  const text = FORMULA_START.test(value.trimStart()) || FORMULA_START.test(value) ? `'${value}` : value
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
@@ -57,7 +57,7 @@ export function buildItemsCsv(snapshot: NetWorthSnapshot, afterTax: AfterTaxResu
       line.ownerName,
       asset.sharePct,
       asset.investable,
-      !line.belowTotal,
+      !line.belowTotal && !line.isClosed,
       line.value,
       line.counted,
       afterTaxById.get(asset.id) ?? null,

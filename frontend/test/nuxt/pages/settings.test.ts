@@ -347,6 +347,7 @@ describe('settings page: after-tax rates and reminders', () => {
     const vault = useVaultStore()
     const wrapper = mountPage()
 
+    await wrapper.find('input[aria-label="Long-term gains rate"]').setValue('20')
     await wrapper.find('input[aria-label="Vehicle reminder days"]').setValue('1.5')
     await wrapper
       .findAll('button')
@@ -355,5 +356,7 @@ describe('settings page: after-tax rates and reminders', () => {
 
     expect(wrapper.find('[role="alert"]').text()).toContain('whole number')
     expect(vault.payload!.reminderDays.vehicle).toBe(180)
+    // The valid rate beside the bad age is not saved either.
+    expect(vault.payload!.afterTaxSettings.longTermRatePct).toBe(15)
   })
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { useNetWorthStore } from '~/stores/netWorth.store'
-import type { ReminderDays } from '~/types/vault'
+import type { AfterTaxSettings, ReminderDays } from '~/types/vault'
 import { ASSET_KIND_LABELS } from '~/utils/assetKinds'
 import { REMINDER_KINDS } from '~/utils/reminders'
 
@@ -24,11 +24,7 @@ function load(): void {
   for (const kind of REMINDER_KINDS) days[kind] = String(store.reminderDays?.[kind] ?? '')
 }
 
-watch(
-  () => [store.afterTaxSettings, store.reminderDays],
-  () => load(),
-  { immediate: true },
-)
+watch([() => store.afterTaxSettings, () => store.reminderDays], () => load(), { immediate: true })
 
 function toNumber(text: string, label: string): number {
   const stripped = text.trim()
@@ -41,15 +37,15 @@ function save(): void {
   error.value = null
   saved.value = false
   try {
-    store.setAfterTaxSettings({
+    const rateUpdates: Partial<AfterTaxSettings> = {
       longTermRatePct: toNumber(rates.longTermRatePct, 'The long-term rate'),
       shortTermRatePct: toNumber(rates.shortTermRatePct, 'The short-term rate'),
       incomeRatePct: toNumber(rates.incomeRatePct, 'The income tax rate'),
       propertySaleCostPct: toNumber(rates.propertySaleCostPct, 'The property sale cost'),
-    })
+    }
     const reminderUpdates: Partial<ReminderDays> = {}
     for (const kind of REMINDER_KINDS) reminderUpdates[kind] = toNumber(days[kind] ?? '', `The ${ASSET_KIND_LABELS[kind]} reminder`)
-    store.setReminderDays(reminderUpdates)
+    store.saveTaxSettings(rateUpdates, reminderUpdates)
     saved.value = true
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Could not save.'

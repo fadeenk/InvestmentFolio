@@ -35,6 +35,10 @@ describe('toCsv', () => {
     expect(out.startsWith(`'${text}`) || out.startsWith(`"'${text}`)).toBe(true)
   })
 
+  it('also guards text that starts with a space before the formula character', () => {
+    expect(toCsv([[' =1+1']])).toBe("' =1+1\r\n")
+  })
+
   it('does not change a negative number', () => {
     expect(toCsv([[-5]])).toBe('-5\r\n')
   })
@@ -133,11 +137,11 @@ describe('buildItemsCsv', () => {
     expect(rows).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,184000,2025-06-01,,"\'=HYPERLINK(""x"")"')
   })
 
-  it('marks an Asset shown under the total, and leaves the after-tax value of a closed Asset empty', () => {
+  it('marks an Asset shown under the total or closed as not in the total, and leaves the after-tax value of a closed Asset empty', () => {
     const rows = lines(csvFor(sample()))
 
     expect(rows).toContain('Asset,Money lent out,Sample loan,Me,100,No,No,500,500,500,2025-06-01,,')
-    expect(rows).toContain('Asset,Vehicle,Sample sold car,Me,100,No,Yes,0,0,,,2025-02-01,')
+    expect(rows).toContain('Asset,Vehicle,Sample sold car,Me,100,No,No,0,0,,,2025-02-01,')
   })
 
   it('writes a Debt with its balance', () => {

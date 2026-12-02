@@ -280,6 +280,15 @@ describe('buildAfterTax: totals', () => {
     expect(result.assetTotal).toBe(430500)
   })
 
+  it('keeps a negative value as it is and takes nothing off it', () => {
+    const s = sample()
+    s.netWorth.valuations = s.netWorth.valuations.map((v) => (v.itemId === 'cash1' ? { ...v, value: -500 } : v))
+    const result = run(s)
+
+    expect(row(result, 'cash1')).toMatchObject({ counted: -500, tax: 0, afterTax: -500 })
+    expect(result.totalTax).toBe(36560)
+  })
+
   it('never takes more than the value', () => {
     const settings: AfterTaxSettings = { longTermRatePct: 100, shortTermRatePct: 100, incomeRatePct: 100, propertySaleCostPct: 100 }
     for (const r of run(sample(), settings).rows) expect(r.afterTax).toBeGreaterThanOrEqual(0)

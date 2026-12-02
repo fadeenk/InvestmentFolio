@@ -30,7 +30,8 @@ function v1Payload(): Record<string, unknown> {
       },
     ],
     transactions: [{ id: 'tx-1', accountId: 'acc-broker' }],
-    googleSheetsClientId: 'keep-me',
+    futureField: 'keep-me',
+    googleSheetsClientId: 'sample-client-id.apps.example',
   }
 }
 
@@ -81,6 +82,7 @@ describe('normalizePayload: v1 to v2', () => {
 
     expect(payload.debts).toEqual([])
     expect(payload.transactions).toHaveLength(1)
+    expect((payload as unknown as Record<string, unknown>).futureField).toBe('keep-me')
     expect(payload).not.toHaveProperty('googleSheetsClientId')
   })
 
@@ -558,7 +560,19 @@ describe('normalizePayload: v4 to v5 (after-tax rates, reminders, metals)', () =
     })
 
     expect(payload.assets[0]).toMatchObject({ discountPct: 20 })
-    expect(payload.assets[1]).toMatchObject({ discountPct: 100 })
+    // A discount out of range is dropped, not clamped: the default is 0.
+    expect(payload.assets[1]).not.toHaveProperty('discountPct')
     expect(payload.assets[2]).not.toHaveProperty('discountPct')
+  })
+
+  it('removes a metal holding and a discount from an account', () => {
+    const holding = { metal: 'gold', weight: 1, unit: 'troy-oz', purityPct: 99 }
+    const { payload } = normalizePayload({
+      ...v4,
+      assets: [{ id: 'b1', kind: AssetKind.Investment, displayName: 'Sample brokerage', metal: holding, discountPct: 10 }],
+    })
+
+    expect(payload.assets[0]).not.toHaveProperty('metal')
+    expect(payload.assets[0]).not.toHaveProperty('discountPct')
   })
 })

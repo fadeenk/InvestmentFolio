@@ -585,3 +585,6 @@ Chosen as minor and reversible, from the brief and this spec:
 - The tax of a stock lot uses the Position price, because the stored `currentValue` of a stock lot is computed at the purchase price.
 - The metals refresh runs when the Net worth page opens, once a day, and only for a file that holds a metal. It sends only the two commodity symbols to the Worker.
 - The CSV export covers items and Valuations, not transactions. The JSON export stays the full export.
+- Known limit: a metal holding has no start date. The app values a weighed Asset at its current weight on every past date that has a saved close (up to one year, from the first fetch) and uses typed Valuations only before the first close. Adding a weight to an older typed Asset therefore changes that year of history. A start date for each holding is later work.
+- The metals refresh saves the file only through a writable file handle and never downloads a copy. A save that fails leaves the file marked as changed and shows a notice.
+- The automatic metals read keeps its once-a-day limit for each metal, and starts again when another file opens.

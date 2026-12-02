@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { useMetalsStore } from '~/stores/metals.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
@@ -77,7 +78,6 @@ describe('metals store: refresh prices', () => {
       { date: TODAY, close: 2060 },
     ])
     expect(metals.state).toBe('done')
-    expect(vault.isDirty).toBe(true)
   })
 
   it('reads gold and silver when the file holds both, and each metal once', async () => {
@@ -251,5 +251,71 @@ describe('metals store: refresh when due', () => {
     await metals.refreshIfDue(fakeFetch({}, log))
 
     expect(log).toEqual([])
+  })
+
+  it('reads a metal that was added after the first read of the day', async () => {
+    const { metals } = setup(Metal.Gold)
+    const log: Call[] = []
+    const fetchImpl = fakeFetch({ 'GC=F': [{ date: TODAY, close: 2060 }], 'SI=F': [{ date: TODAY, close: 25 }] }, log)
+
+    await metals.refreshIfDue(fetchImpl)
+    useNetWorthStore().addAsset({
+      kind: AssetKind.PreciousMetals,
+      displayName: 'Sample silver',
+      metal: { metal: Metal.Silver, weight: 5, unit: WeightUnit.TroyOunce, purityPct: 99.9 },
+    })
+    await metals.refreshIfDue(fetchImpl)
+
+    expect(log.map((r) => r.symbol)).toEqual(['GC=F', 'SI=F'])
+  })
+
+  it('asks again for a file that is opened later the same day', async () => {
+    const { metals } = setup(Metal.Gold)
+    const log: Call[] = []
+    const fetchImpl = fakeFetch({ 'GC=F': [{ date: addDays(TODAY, -5), close: 2000 }] }, log)
+
+    await metals.refreshIfDue(fetchImpl)
+    const vault = useVaultStore()
+    vault.payload = cryptoPayload({ assets: [] })
+    useNetWorthStore().addAsset({
+      kind: AssetKind.PreciousMetals,
+      displayName: 'Sample gold',
+      metal: { metal: Metal.Gold, weight: 1, unit: WeightUnit.TroyOunce, purityPct: 100 },
+    })
+    await nextTick()
+    await metals.refreshIfDue(fetchImpl)
+
+    expect(log).toHaveLength(2)
+  })
+})
+
+describe('metals store: saving', () => {
+  it('never downloads a copy of the file, and reports a save that fails', async () => {
+    const { vault, metals } = setup(Metal.Gold)
+    const saveVault = vi.spyOn(vault, 'saveVault').mockRejectedValue(new Error('No writable vault file handle.'))
+    vault.fileHandle = {} as FileSystemFileHandle
+
+    const ok = await metals.refreshPrices(fakeFetch({ 'GC=F': [{ date: TODAY, close: 2060 }] }))
+
+    expect(ok).toBe(false)
+    expect(saveVault).toHaveBeenCalledWith({ downloadFallback: false })
+    expect(metals.lastError).toContain('Could not save the file')
+    expect(metals.state).toBe('error')
+    // The prices stay in the file in memory.
+    expect(vault.payload!.priceHistory['GC=F']).toEqual([{ date: TODAY, close: 2060 }])
+  })
+
+  it('does not stay in the syncing state when the vault is locked during the read', async () => {
+    const { vault, metals } = setup(Metal.Gold)
+    const slow = (async () => {
+      vault.payload = null
+      return new Response(JSON.stringify({ candles: [{ date: TODAY, close: 2060 }] }), { status: 200 })
+    }) as typeof fetch
+
+    const ok = await metals.refreshPrices(slow)
+
+    expect(ok).toBe(true)
+    expect(metals.isRefreshing).toBe(false)
+    expect(vault.payload).toBeNull()
   })
 })

@@ -6,6 +6,7 @@ import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
+import { METAL_LABELS } from '~/utils/metals'
 import type { AssetLine } from '~/utils/netWorth'
 
 const vault = useVaultStore()
@@ -53,11 +54,14 @@ const newestMetalClose = computed(() => {
   return dates.length === 0 ? null : dates.reduce((min, d) => (d < min ? d : min))
 })
 
-const metalStatus = computed(() =>
-  newestMetalClose.value
-    ? `Gold and silver prices from Yahoo, newest close ${ui.formatDate(newestMetalClose.value)}.`
-    : 'Gold and silver prices from Yahoo: none saved yet.',
-)
+const metalStatus = computed(() => {
+  const names = metals.held.map((m) => METAL_LABELS[m]).join(' and ')
+  // A held metal with no saved price must not hide behind the date of the other one.
+  const allPriced = metals.held.every((m) => metals.newestClose(m) !== null)
+  return newestMetalClose.value && allPriced
+    ? `${names} prices from Yahoo, newest close ${ui.formatDate(newestMetalClose.value)}.`
+    : `${names} prices from Yahoo: none saved yet for every metal.`
+})
 
 const formOpen = ref(false)
 const formMode = ref<'asset' | 'debt'>('asset')

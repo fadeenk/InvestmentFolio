@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useVaultStore } from './vault.store'
-import { AccountType, AssetKind, Bank, TransactionType, ValuationMode } from '@/types/enums'
+import { AccountType, AssetKind, Bank, ImportSource, TransactionType, ValuationMode } from '@/types/enums'
 import type { Account, CoinbaseConnection, EtherscanConnection, ExchangeConnection, PricePoint, Transaction, VaultPayload } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { fetchCoinbaseRecords } from '@/utils/coinbase'
@@ -90,6 +90,8 @@ export interface NewEtherscanConnection {
 
 const ETHEREUM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+const SYNC_SOURCES = new Set<ImportSource>([ImportSource.COINBASE_SYNC, ImportSource.ETHERSCAN_SYNC])
 
 /** An empty text means "no start date". */
 function parseStartDate(value: string | null | undefined): string | null {
@@ -306,6 +308,24 @@ export const useCryptoStore = defineStore('crypto', () => {
 
   // ── Prices ─────────────────────────────────────────────────────────────────
 
+  /** Synced crypto records that have no USD price (a price fetch failed, or Yahoo had none then). */
+  function unpricedSynced(p: VaultPayload): Transaction[] {
+    const ids = cryptoAccountIds(p)
+    return p.transactions.filter((tx) => ids.has(tx.accountId) && SYNC_SOURCES.has(tx.importSource) && tx.symbol && !(tx.price > 0))
+  }
+
+  /** Give the synced records that have no price a Yahoo price, or the newest known price. Runs on every Sync and price refresh. */
+  function repriceUnpriced(p: VaultPayload): void {
+    const list = unpricedSynced(p)
+    if (list.length > 0) applyMarketPrices(list, buildPriceLookup(p))
+  }
+
+  /** Earliest record date of each coin that has an unpriced synced record: the prices must reach back that far. */
+  function unpricedSince(p: VaultPayload): Map<string, string> | undefined {
+    const since = earliestByCoin(unpricedSynced(p).map((tx) => ({ coin: tx.symbol, date: tx.date })))
+    return since.size > 0 ? since : undefined
+  }
+
   /** Coins held, or ever bought, sold, moved or earned in a crypto account. */
   function knownCoins(p: VaultPayload): string[] {
     const ids = cryptoAccountIds(p)
@@ -344,11 +364,12 @@ export const useCryptoStore = defineStore('crypto', () => {
       const latest = cached[cached.length - 1]?.date
       const needFrom = [since?.get(coin), earliest.get(coin)].filter((d): d is string => d !== undefined).sort()[0] ?? today
       // Saved prices cover the records when they start within a week of the earliest record (a coin may be listed later).
+      const hinted = since?.has(coin) ?? false
       const covers = cached.length > 0 && cached[0]!.date <= addDays(needFrom, 7)
       const isFresh = latest !== undefined && daysBetween(latest, today) <= 1
-      if (isFresh && (since === undefined || covers)) continue
+      if (isFresh && (!hinted || covers)) continue
 
-      const needsHistory = latest === undefined || daysBetween(latest, today) > 25 || (since !== undefined && !covers)
+      const needsHistory = latest === undefined || daysBetween(latest, today) > 25 || (hinted && !covers)
       const range = needsHistory ? historyRangeFor(daysBetween(needFrom, today) + 7) : '1mo'
       try {
         const res = await fetchImpl(`${base}/api/market/history?symbol=${encodeURIComponent(symbol)}&range=${range}`)
@@ -384,8 +405,11 @@ export const useCryptoStore = defineStore('crypto', () => {
     priceState.value = 'syncing'
     lastError.value = null
     try {
-      const { unlisted, failed } = await fetchPrices(knownCoins(p), fetchImpl)
-      vault.mutatePayload((payload) => recalculateDerivedDataFromTransactions(payload))
+      const { unlisted, failed } = await fetchPrices(knownCoins(p), fetchImpl, unpricedSince(p))
+      vault.mutatePayload((payload) => {
+        repriceUnpriced(payload)
+        recalculateDerivedDataFromTransactions(payload)
+      })
       await saveIfPossible()
       if (failed.length > 0) lastError.value = failedPricesText(failed)
       priceState.value = failed.length > 0 ? 'error' : 'done'
@@ -546,7 +570,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       }
 
       progress.value = 'Reading coin prices…'
-      const prices = await fetchPrices(knownCoins(vault.payload!), fetchImpl)
+      const prices = await fetchPrices(knownCoins(vault.payload!), fetchImpl, unpricedSince(vault.payload!))
       for (const coin of prices.unlisted) unlisted.add(coin)
       for (const coin of prices.failed) priceFailed.add(coin)
 
@@ -554,6 +578,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       let transfersLinked = 0
       const completedAt = new Date().toISOString()
       vault.mutatePayload((payload) => {
+        repriceUnpriced(payload)
         transfersLinked = autoLinkTransfers(payload.transactions, cryptoAccountIds(payload))
         recalculateDerivedDataFromTransactions(payload)
         payload.lastSyncSummary = {
@@ -578,7 +603,6 @@ export const useCryptoStore = defineStore('crypto', () => {
       }
       state.value = results.some((r) => r.error) ? 'error' : 'done'
       if (state.value === 'error') lastError.value = results.find((r) => r.error)?.error ?? 'Sync failed'
-      else if (priceFailed.size > 0) lastError.value = failedPricesText([...priceFailed].sort())
       return lastResult.value
     } catch (err) {
       lastError.value = errorText(err, 'Sync failed')

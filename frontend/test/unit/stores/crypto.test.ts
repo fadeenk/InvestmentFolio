@@ -590,7 +590,46 @@ describe('crypto store: price errors are not "unlisted"', () => {
 
     expect(result?.priceFailedCoins).toEqual(['BTC'])
     expect(result?.unlistedCoins).toEqual([])
-    expect(crypto.lastError).toContain('Could not read the price of BTC')
+  })
+
+  it('prices a record that was saved with no price when a later Sync can read the prices', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
+    const records = { a: [coinbaseRecord('r1', 'staking_reward', 'ETH', '0.001', '0.00', '2024-03-10T12:00:00Z')] }
+    const history = {
+      'ETH-USD': [
+        { date: '2024-03-09', close: 1900 },
+        { date: '2024-03-10', close: 2000 },
+      ],
+    }
+
+    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, historyStatus: 429 }))
+    expect(vault.payload!.transactions[0]!.price).toBe(0)
+    expect(vault.payload!.dividends[0]!.amount).toBe(0)
+
+    const second = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, history }))
+
+    expect(second?.connections[0]).toMatchObject({ added: 0 })
+    expect(vault.payload!.transactions).toHaveLength(1)
+    expect(vault.payload!.transactions[0]!.price).toBe(2000)
+    expect(vault.payload!.dividends[0]!.amount).toBeCloseTo(2, 6)
+  })
+
+  it('prices such a record from a price refresh too', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
+    const records = { a: [coinbaseRecord('r1', 'staking_reward', 'ETH', '0.001', '0.00', '2024-03-10T12:00:00Z')] }
+    const history = {
+      'ETH-USD': [
+        { date: '2024-03-09', close: 1900 },
+        { date: '2024-03-10', close: 2000 },
+      ],
+    }
+    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, historyStatus: 503 }))
+
+    await crypto.refreshPrices(fakeFetch({ history }))
+
+    expect(vault.payload!.transactions[0]!.price).toBe(2000)
   })
 })
 

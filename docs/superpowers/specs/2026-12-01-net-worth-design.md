@@ -308,14 +308,14 @@ Sync runs when the user presses Sync on the Crypto page. It needs the file unloc
 2. Skip every record whose `externalId` is already in the file. Ids are `coinbase:<id>` and `etherscan:<kind>:<hash>…`.
 3. Add the new transactions, pair transfers, rebuild lots and Positions, and save when the file has a writable handle.
 4. Fetch Yahoo prices for every coin in a crypto account (a connection fetches the prices its new records need first, to value them).
-5. A failing connection does not stop the others. The page shows what each one added, skipped and failed.
+5. A synced record that has no price (a price fetch failed, or Yahoo had none yet) is priced on a later Sync or price refresh, from the Yahoo close of its day. A failing connection does not stop the others. The page shows what each one added, skipped and failed.
 6. A connection with a `startDate` ignores older records and counts them as `before start date`.
 
 Keys live only in the encrypted file (ADR 0002). The Sync summary is saved in `lastSyncSummary`.
 
 ### 11.7 Coinbase
 
-The key is a Coinbase CDP key with "view" permission. The browser signs an ES256 JWT for each request (`sub` and `kid` = the key name, `iss` = `cdp`, `exp` = `nbf` + 120 seconds, `uri` = `GET api.coinbase.com<path>`) and posts it to the Worker. It reads `/v2/accounts` and `/v2/accounts/{id}/transactions`, newest first, 100 a page by cursor (`starting_after`). Paging an account stops at a page whose records are all in the file. The key may be a SEC1 `EC PRIVATE KEY` or a PKCS8 `PRIVATE KEY` in PEM form.
+The key is a Coinbase CDP key with "view" permission. The browser signs an ES256 JWT for each request (`sub` and `kid` = the key name, `iss` = `cdp`, `exp` = `nbf` + 120 seconds, `uri` = `GET api.coinbase.com<path>`) and posts it to the Worker. It reads `/v2/accounts` and `/v2/accounts/{id}/transactions`, newest first, 100 a page by cursor (`starting_after`). Paging an account stops at a page whose records are each already in the file or of a type that is never saved. The key may be a SEC1 `EC PRIVATE KEY` or a PKCS8 `PRIVATE KEY` in PEM form.
 
 | Coinbase type                                                                      | iFolio record                                       |
 | ---------------------------------------------------------------------------------- | --------------------------------------------------- |

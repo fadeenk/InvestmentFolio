@@ -262,7 +262,7 @@ describe('Etherscan records', () => {
       value: '2500000',
       tokenSymbol: 'USDC',
       tokenDecimal: '6',
-      contractAddress: `0x${'d'.repeat(40)}`,
+      contractAddress: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
       timeStamp: TIME,
       blockNumber: '102',
       ...partial,

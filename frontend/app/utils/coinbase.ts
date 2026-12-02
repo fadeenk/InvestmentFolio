@@ -123,12 +123,12 @@ interface CoinbaseAccountRecord {
   id: string
   /** `wallet`, `vault` or `fiat`. */
   type?: string
-  currency?: { code?: string; type?: string } | string
+  currency?: { code?: string; type?: string } | string | null
 }
 
 /** The fiat wallet (USD, EUR) holds money, not coins. A crypto account does not keep it. */
 function isFiatAccount(account: CoinbaseAccountRecord): boolean {
-  return account.type === 'fiat' || (typeof account.currency === 'object' && account.currency.type === 'fiat')
+  return account.type === 'fiat' || (account.currency !== null && typeof account.currency === 'object' && account.currency.type === 'fiat')
 }
 
 export interface CoinbaseFetchResult {

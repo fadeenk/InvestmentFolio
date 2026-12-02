@@ -304,7 +304,7 @@ const TRUSTED_TOKEN_CONTRACTS: Record<string, string> = {
 function isLookalikeToken(symbol: string, contract: string, chainId: number): boolean {
   const trusted = TRUSTED_TOKEN_CONTRACTS[symbol.toUpperCase()]
   if (trusted === undefined) return false
-  if (trusted === '') return true
+  if (trusted === '') return chainId === 1
   // The trusted addresses are Ethereum mainnet addresses: on another chain the same symbol is not checked by address.
   return chainId === 1 && contract.toLowerCase() !== trusted
 }

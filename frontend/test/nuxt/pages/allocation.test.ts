@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AllocationPage from '~/pages/allocation.vue'
 import { useVaultStore } from '~/stores/vault.store'
-import { AccountType, AllocationClass, AssetKind, AssetType, Bank } from '~/types/enums'
+import { AccountType, AllocationClass, AssetKind, AssetType, Bank, ValuationMode } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
 import { account, otherAsset, position, profile, profiles, valuation } from '../../helpers/allocation'
 import { cryptoPayload } from '../../helpers/crypto'
@@ -108,6 +108,22 @@ describe('allocation page', () => {
     expect(needs.exists()).toBe(true)
     expect(needs.text()).toContain('SPXX')
     expect(needs.text()).toContain('SAMPLE HSA FUND')
+  })
+
+  it('explains the value of a typed account that has no positions, without an empty list', () => {
+    const vault = useVaultStore()
+    vault.payload = cryptoPayload({
+      assets: [account({ id: 'typed', displayName: 'Sample typed account', valuationMode: ValuationMode.Typed })],
+      valuations: [valuation('typed', 400, '2020-01-01')],
+    })
+    vault.status = VaultStatus.UNLOCKED
+
+    wrapper = mount(AllocationPage, { global: { stubs } })
+
+    const needs = wrapper.find('[data-testid="needs-class"]')
+    expect(needs.text()).toContain('$400.00 has no class yet.')
+    expect(needs.text()).toContain('no positions')
+    expect(needs.text()).not.toContain('edit these holdings')
   })
 
   it('shows only investable assets when the filter is on', async () => {

@@ -211,7 +211,7 @@ function asFraction(value: unknown): number | null {
 
 /** One saved Yahoo profile. A profile with no read time or no known quote type is dropped (the app reads it again). */
 function normalizeProfile(raw: unknown, key: string): FundProfile | null {
-  if (!isRecord(raw) || typeof raw.fetchedAt !== 'string' || !isOneOf(QUOTE_TYPES, raw.quoteType)) return null
+  if (!isRecord(raw) || typeof raw.fetchedAt !== 'string' || Number.isNaN(Date.parse(raw.fetchedAt)) || !isOneOf(QUOTE_TYPES, raw.quoteType)) return null
 
   const sectors: FundProfile['sectors'] = {}
   if (isRecord(raw.sectors)) {
@@ -273,7 +273,8 @@ function normalizeOverrides(value: unknown): Record<string, FundOverride> {
     if (!key || !isRecord(raw)) continue
     const override: FundOverride = {}
     if (isOneOf(OVERRIDE_CLASSES, raw.assetClass)) override.assetClass = raw.assetClass
-    if (isRecord(raw.mix)) {
+    // A whole class wins over a mix, so the mix beside it is dropped.
+    if (isRecord(raw.mix) && !override.assetClass) {
       const stock = asFraction(raw.mix.stock)
       const bond = asFraction(raw.mix.bond)
       const cash = asFraction(raw.mix.cash)

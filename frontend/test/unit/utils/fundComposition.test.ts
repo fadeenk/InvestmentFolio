@@ -163,6 +163,15 @@ describe('compose: single stocks', () => {
   })
 })
 
+describe('compose: a mix on a single stock', () => {
+  it('uses the mix the user set instead of the stock rules', () => {
+    const list = [profile({ symbol: 'SAMP', quoteType: 'EQUITY', sector: Sector.Technology, country: 'United States', marketCap: 300e9 })]
+    const c = compose('SAMP', ctx(list, { SAMP: { mix: { stock: 0.5, bond: 0.5, cash: 0 }, region: Region.Us } }), AssetType.Stock)
+
+    expectClasses(c, { [AllocationClass.UsStocks]: 0.5, [AllocationClass.Bonds]: 0.5 })
+  })
+})
+
 describe('compose: no data', () => {
   it('uses the asset type', () => {
     const none = ctx([])

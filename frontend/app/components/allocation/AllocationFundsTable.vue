@@ -59,7 +59,12 @@ function dataLabel(fund: FundRow): string {
                   ({{ formatCurrency(fund.unclassifiedValue) }} not classified)
                 </span>
               </td>
-              <td class="px-3 py-2" :class="fund.status === 'missing' ? 'text-[var(--color-signal-red)]' : 'text-(--ui-text-muted)'">{{ dataLabel(fund) }}</td>
+              <td
+                class="px-3 py-2"
+                :class="fund.status === 'missing' && fund.unclassifiedValue >= 0.5 ? 'text-[var(--color-signal-red)]' : 'text-(--ui-text-muted)'"
+              >
+                {{ dataLabel(fund) }}
+              </td>
               <td class="px-3 py-2 text-right">
                 <UButton
                   :label="editing === fund.symbol ? 'Close' : 'Edit'"

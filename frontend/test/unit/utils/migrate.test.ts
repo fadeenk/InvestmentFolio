@@ -430,7 +430,12 @@ describe('normalizePayload: v3 to v4 (fund data)', () => {
   it('drops a profile with no read time or an unknown quote type', () => {
     const { payload } = normalizePayload({
       ...v3,
-      fundData: { A: { quoteType: 'ETF' }, B: { quoteType: 'FUTURE', fetchedAt: '2026-11-01T10:00:00.000Z' }, C: 'text' },
+      fundData: {
+        A: { quoteType: 'ETF' },
+        B: { quoteType: 'FUTURE', fetchedAt: '2026-11-01T10:00:00.000Z' },
+        C: 'text',
+        D: { quoteType: 'ETF', fetchedAt: 'not a date' },
+      },
     })
 
     expect(payload.fundData).toEqual({})
@@ -442,6 +447,7 @@ describe('normalizePayload: v3 to v4 (fund data)', () => {
       fundOverrides: {
         'sample fund': { assetClass: 'bonds', region: 'mars', size: 'mid', proxy: ' vtsax ', lookThrough: false, extra: 1 },
         'mix fund': { mix: { stock: 0.6, bond: 0.4, cash: 0 }, assetClass: 'us-stocks' },
+        'both fund': { assetClass: 'cash', mix: { stock: 0.5, bond: 0.5, cash: 0 } },
         empty: { region: 'nowhere' },
         broken: 'text',
       },
@@ -450,6 +456,8 @@ describe('normalizePayload: v3 to v4 (fund data)', () => {
     expect(payload.fundOverrides).toEqual({
       'SAMPLE FUND': { assetClass: 'bonds', size: 'mid', proxy: 'VTSAX', lookThrough: false },
       'MIX FUND': { mix: { stock: 0.6, bond: 0.4, cash: 0 } },
+      // A whole class wins over a mix, so only the class stays.
+      'BOTH FUND': { assetClass: 'cash' },
     })
   })
 

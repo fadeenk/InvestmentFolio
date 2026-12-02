@@ -186,6 +186,7 @@ interface Slice {
 function openPositions(positions: readonly Position[], accountId: string): Position[] {
   const latest = new Map<string, Position>()
   for (const p of positions) {
+    // The later record in the list wins, as in the market store.
     if (p.accountId === accountId) latest.set(p.symbol, p)
   }
   return [...latest.values()].filter((p) => p.quantity > 0)
@@ -280,7 +281,7 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
 
   for (const line of snapshot.assets) {
     const asset = line.asset
-    if (line.isClosed || line.belowTotal || line.value <= 0) continue
+    if (line.isClosed || line.belowTotal || line.value <= 0 || asset.sharePct <= 0) continue
     if (options.investableOnly && !asset.investable) continue
 
     const slices: Slice[] =
@@ -332,8 +333,10 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
       const profile = profileOf(symbol)
       const ov = input.fundOverrides[symbol]
       const hasOverride = ov !== undefined && Object.keys(ov).length > 0
+      // A holding the user put in one class does not use Yahoo's data, so its age does not count.
+      const used = ov?.assetClass ? undefined : profile
       let status: FundStatus
-      if (profile) status = isFundDataStale(profile, today) ? 'stale' : 'data'
+      if (used) status = isFundDataStale(used, today) ? 'stale' : 'data'
       else status = hasOverride ? 'override' : 'missing'
       return {
         symbol,
@@ -342,7 +345,7 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
         value: round2(entry.value),
         unclassifiedValue: round2(entry.unclassified),
         status,
-        fetchedAt: profile?.fetchedAt ?? null,
+        fetchedAt: used?.fetchedAt ?? null,
         topClass: topClassOf(entry.composition),
         hasOverride,
       }
@@ -412,7 +415,7 @@ export function holdingSymbols(input: Pick<AllocationInput, 'assets' | 'position
       if (p.assetType === AssetType.CashEquivalent || p.assetType === AssetType.Cash || p.assetType === AssetType.Crypto) continue
       const key = normalizeSymbol(p.symbol)
       const ov = input.fundOverrides[key]
-      if (ov?.assetClass || ov?.mix) continue
+      if (ov?.assetClass) continue
       const target = normalizeSymbol(ov?.proxy ?? key)
       if (looksLikeTicker(target)) symbols.add(target)
     }

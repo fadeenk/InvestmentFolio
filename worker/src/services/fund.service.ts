@@ -58,12 +58,17 @@ function toQuoteType(value: unknown): FundQuoteType {
 }
 
 function toMix(topHoldings: Record<string, unknown>): FundMix | null {
-	const stock = num(topHoldings.stockPosition)
-	const bond = num(topHoldings.bondPosition)
-	const cash = num(topHoldings.cashPosition)
-	const other = num(topHoldings.otherPosition)
-	const preferred = num(topHoldings.preferredPosition)
-	const convertible = num(topHoldings.convertiblePosition)
+	// Yahoo can report a small negative part (cash owed). The app keeps fractions of 0 or more.
+	const part = (value: unknown): number | null => {
+		const n = num(value)
+		return n === null ? null : Math.max(0, n)
+	}
+	const stock = part(topHoldings.stockPosition)
+	const bond = part(topHoldings.bondPosition)
+	const cash = part(topHoldings.cashPosition)
+	const other = part(topHoldings.otherPosition)
+	const preferred = part(topHoldings.preferredPosition)
+	const convertible = part(topHoldings.convertiblePosition)
 	if ([stock, bond, cash, other, preferred, convertible].every((v) => v === null)) return null
 	// Preferred shares and convertibles behave like bonds.
 	return { stock: stock ?? 0, bond: (bond ?? 0) + (preferred ?? 0) + (convertible ?? 0), cash: cash ?? 0, other: other ?? 0 }
@@ -107,7 +112,7 @@ export function normalizeSummary(symbol: string, result: unknown): FundProfile |
 	const type = toQuoteType(quoteType.quoteType ?? price.quoteType)
 	if (Object.keys(data).length === 0) return null
 
-	return {
+	const profile: FundProfile = {
 		symbol: symbol.toUpperCase(),
 		name: str(quoteType.longName) ?? str(quoteType.shortName) ?? str(price.longName) ?? str(price.shortName),
 		quoteType: type,
@@ -119,6 +124,16 @@ export function normalizeSummary(symbol: string, result: unknown): FundProfile |
 		country: type === 'EQUITY' ? str(assetProfile.country) : null,
 		marketCap: type === 'EQUITY' ? num(price.marketCap) : null,
 	}
+	// A result that says nothing the app can use (no category, mix, sectors, holdings, or stock facts) is not data.
+	const hasContent =
+		profile.category !== null ||
+		profile.mix !== null ||
+		Object.keys(profile.sectors).length > 0 ||
+		profile.holdings.length > 0 ||
+		profile.sector !== null ||
+		profile.country !== null ||
+		profile.marketCap !== null
+	return hasContent ? profile : null
 }
 
 function cookieFrom(response: Response): string {
@@ -162,7 +177,7 @@ async function fetchSummary(symbol: string): Promise<SummaryOutcome> {
 				throw new MarketApiError(
 					res.status === 429 ? 'Yahoo API rate limit exceeded. Try again later.' : `Yahoo refused the request: ${res.status}`,
 					res.status === 429 ? 429 : 502,
-					retryAfter ? parseInt(retryAfter, 10) : undefined,
+					retryAfter && Number.isFinite(parseInt(retryAfter, 10)) ? parseInt(retryAfter, 10) : undefined,
 				)
 			}
 			session = null

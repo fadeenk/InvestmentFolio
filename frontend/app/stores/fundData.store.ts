@@ -70,7 +70,8 @@ export const useFundDataStore = defineStore('fundData', () => {
         const payload = vault.payload
         if (!payload) break
         const need = wantedSymbols(payload).filter((symbol) => {
-          if (attempted.has(symbol) || unlisted.has(symbol)) return false
+          // "Read all again" asks again for a symbol that Yahoo did not list before.
+          if (attempted.has(symbol) || (!all && unlisted.has(symbol))) return false
           const saved = payload.fundData[symbol]
           return all || !saved || isFundDataStale(saved)
         })
@@ -84,7 +85,7 @@ export const useFundDataStore = defineStore('fundData', () => {
         }
       }
 
-      if (vault.fileHandle) {
+      if (vault.fileHandle && summary.updated > 0) {
         await vault.saveVault().catch(() => {
           // _writeBuffer already set lastError and cleared a stale handle
         })
@@ -122,13 +123,16 @@ export const useFundDataStore = defineStore('fundData', () => {
 
     const data: FundResponse = body
     const fetchedAt = new Date().toISOString()
-    vault.mutatePayload((p) => {
-      for (const [symbol, profile] of Object.entries(data.profiles)) {
-        const key = normalizeSymbol(symbol)
-        p.fundData[key] = { ...profile, symbol: key, fetchedAt }
-        summary.updated++
-      }
-    })
+    // Change the payload only when there is something to save, so a failed read does not mark the file as changed.
+    if (Object.keys(data.profiles).length > 0) {
+      vault.mutatePayload((p) => {
+        for (const [symbol, profile] of Object.entries(data.profiles)) {
+          const key = normalizeSymbol(symbol)
+          p.fundData[key] = { ...profile, symbol: key, fetchedAt }
+          summary.updated++
+        }
+      })
+    }
     for (const symbol of data.notFound) {
       unlisted.add(normalizeSymbol(symbol))
       summary.notFound.push(symbol)
@@ -143,6 +147,7 @@ export const useFundDataStore = defineStore('fundData', () => {
     const key = normalizeSymbol(symbol)
     if (!key) throw new Error('Symbol is required.')
     const mix = override.mix
+    if (mix && ![mix.stock, mix.bond, mix.cash].every((n) => Number.isFinite(n) && n >= 0)) throw new Error('Each part of a mix must be a number of 0 or more.')
     if (mix && !(mix.stock + mix.bond + mix.cash > 0)) throw new Error('A mix needs at least one part above 0.')
     if (override.proxy !== undefined) {
       const proxy = normalizeSymbol(override.proxy)
@@ -150,7 +155,8 @@ export const useFundDataStore = defineStore('fundData', () => {
     }
     const clean: FundOverride = {}
     if (override.assetClass) clean.assetClass = override.assetClass
-    if (mix) clean.mix = { stock: mix.stock, bond: mix.bond, cash: mix.cash }
+    // A whole class wins over a mix, so a mix beside it would never count.
+    if (mix && !override.assetClass) clean.mix = { stock: mix.stock, bond: mix.bond, cash: mix.cash }
     if (override.region) clean.region = override.region
     if (override.size) clean.size = override.size
     if (override.proxy && override.proxy.trim() !== '') clean.proxy = normalizeSymbol(override.proxy)

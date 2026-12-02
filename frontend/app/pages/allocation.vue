@@ -113,11 +113,14 @@ const summaryLine = computed(() => {
         data-testid="needs-class"
       >
         <p class="text-sm text-(--ui-text)">{{ formatCurrency(breakdowns.unclassifiedValue) }} has no class yet.</p>
-        <p class="mt-1 text-xs text-(--ui-text-muted)">
+        <p v-if="needsClass.length > 0" class="mt-1 text-xs text-(--ui-text-muted)">
           Press "Refresh fund data", or edit these holdings below:
           <span v-for="(fund, i) in needsClass" :key="fund.symbol" class="font-[var(--font-mono)] text-(--ui-text)">
             {{ i > 0 ? ', ' : '' }}{{ fund.symbol }}
           </span>
+        </p>
+        <p v-else class="mt-1 text-xs text-(--ui-text-muted)">
+          This is the value of investment accounts that have no positions. Import the positions, or the value stays unclassified.
         </p>
       </div>
 

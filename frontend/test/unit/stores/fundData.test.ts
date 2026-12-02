@@ -156,6 +156,24 @@ describe('fund data store: refresh', () => {
     expect(funds.lastError).toBeNull()
   })
 
+  it('does not mark the file as changed when nothing was read', async () => {
+    const { vault, funds } = setup()
+
+    await funds.refreshFundData(false, fakeFetch({ status: 500 }))
+
+    expect(vault.isDirty).toBe(false)
+  })
+
+  it('asks again for a symbol that Yahoo did not list when the user reads everything again', async () => {
+    const { funds } = setup()
+    const log: string[][] = []
+
+    await funds.refreshFundData(false, fakeFetch({ missing: ['SPXX'] }, log))
+    await funds.refreshFundData(true, fakeFetch({ profiles: [SPXX] }, log))
+
+    expect(log).toEqual([['SPXX'], ['SPXX']])
+  })
+
   it('reads the data of a stand-in ticker for a holding with no ticker', async () => {
     const { vault, funds } = setup([position('brk', 'Sample HSA Fund', 1000, AssetType.MutualFund)])
     vault.payload!.fundOverrides['SAMPLE HSA FUND'] = { proxy: 'SPXX' }
@@ -196,9 +214,18 @@ describe('fund data store: overrides', () => {
     expect(vault.payload!.fundOverrides).toEqual({})
   })
 
+  it('keeps only the class when an override has both a class and a mix', () => {
+    const { vault, funds } = setup()
+
+    funds.setOverride('ONEX', { assetClass: AllocationClass.Cash, mix: { stock: 0.5, bond: 0.5, cash: 0 } })
+
+    expect(vault.payload!.fundOverrides).toEqual({ ONEX: { assetClass: AllocationClass.Cash } })
+  })
+
   it('refuses a mix with nothing in it, a holding that uses itself, and an empty symbol', () => {
     const { funds } = setup()
 
+    expect(() => funds.setOverride('ONEX', { mix: { stock: -1, bond: 2, cash: 0 } })).toThrow('0 or more')
     expect(() => funds.setOverride('ONEX', { mix: { stock: 0, bond: 0, cash: 0 } })).toThrow('mix')
     expect(() => funds.setOverride('ONEX', { proxy: 'onex' })).toThrow('own data')
     expect(() => funds.setOverride('  ', { region: Region.Us })).toThrow('Symbol')

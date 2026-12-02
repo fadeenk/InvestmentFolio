@@ -452,6 +452,7 @@ Each row shows the amount and its percent of the total.
 
 - **Worker route:** `GET /api/market/fund?symbols=A,B` (at most 10, upper-case letters, digits, `.`, `-`, `^`, `=`). The Worker opens a Yahoo session (cookie from `fc.yahoo.com`, then a crumb from `getcrumb`), keeps both in memory for 30 minutes, and reads `quoteSummary` with the modules `quoteType,price,assetProfile,fundProfile,topHoldings`. A rejected crumb or a rate limit opens a new session and tries again (3 tries). The Worker keeps no user data. It answers `{ profiles, notFound, failed }`.
 - **FundProfile:** `symbol`, `name`, `quoteType` (`ETF`, `MUTUALFUND`, `EQUITY`, `OTHER`), `category` (Yahoo's category name), `mix` (stock, bond, cash, other; fractions of the fund; preferred shares and convertibles count as bonds), `sectors` (the 11 sectors; fractions of the stock part), `holdings` (the top 10: symbol, name, weight) and, for a single stock, `sector`, `country` and `marketCap`.
+- **Odd answers.** A negative part in Yahoo's mix counts as 0. A result with no category, mix, sectors, holdings or stock facts counts as not listed.
 - **Saved for 30 days.** The app saves each profile in `fundData` with `fetchedAt`. A profile older than 30 days is stale. The user presses "Refresh fund data" on the page; the app does not fetch by itself.
 - **What is fetched.** The symbols of the open Positions of the counted investment accounts (not crypto, not cash equivalents, not a name with spaces) whose profile is missing or stale. Then, for each fund of funds (13.5) with at most 8 holdings, the holdings that have no fresh profile. This repeats up to 3 levels.
 - **When Yahoo fails.** A symbol that Yahoo does not list is remembered in the session and reported. A failure (rate limit, network) keeps the saved profile. The page shows the date of the oldest profile it uses, and a notice when a refresh failed.
@@ -482,7 +483,7 @@ Each row shows the amount and its percent of the total.
 - `proxy`: a public ticker whose data this holding uses (for a fund that has no ticker). The Position keeps its own value.
 - `lookThrough`: `true` or `false` forces or stops the fund-of-funds rule.
 
-`assetClass` and `mix` also stop look-through. The "Funds" table on the page lists each holding with its data date and a short summary, and a row opens an editor. "Clear" removes the override.
+`assetClass` and `mix` also stop look-through. When both are set, the class wins and the app keeps only the class. A holding with a class set by the user is not read from Yahoo. The "Funds" table on the page lists each holding with its data date and a short summary, and a row opens an editor. "Clear" removes the override.
 
 ### 13.7 The page
 

@@ -303,6 +303,34 @@ describe('buildBreakdowns: user overrides and the Funds table', () => {
   })
 })
 
+describe('buildBreakdowns: overrides and old data', () => {
+  it('does not count the age of Yahoo data for a holding the user put in one class', () => {
+    const input = sample({
+      fundOverrides: { SPXX: { assetClass: AllocationClass.Bonds } },
+      fundData: profiles([{ ...SPXX, fetchedAt: '2026-01-01T00:00:00.000Z' }, BNDX]),
+    })
+    const b = buildBreakdowns(input, { today: TODAY })
+
+    expect(b.funds.find((f) => f.symbol === 'SPXX')).toMatchObject({ status: 'override', fetchedAt: null, name: 'Sample US Index' })
+    expect(b.oldestFundData).toBe(BNDX.fetchedAt)
+  })
+
+  it('leaves an asset with a Share of 0 out of every breakdown', () => {
+    const input = sample()
+    input.assets.push(account({ id: 'zero', displayName: 'Sample zero share', sharePct: 0, currentBalance: 900 }))
+    const b = buildBreakdowns(input, { today: TODAY })
+
+    expect(b.total).toBe(3180)
+    expect(b.held.flatMap((g) => g.accounts).some((a) => a.label === 'Sample zero share')).toBe(false)
+  })
+
+  it('still reads the data of a holding that has only a mix set by the user', () => {
+    const input = sample({ fundOverrides: { SPXX: { mix: { stock: 0.5, bond: 0.5, cash: 0 } }, BNDX: { assetClass: AllocationClass.Cash } } })
+
+    expect(holdingSymbols(input)).toEqual(['SPXX'])
+  })
+})
+
 describe('isFundDataStale', () => {
   it('is stale after 30 days', () => {
     expect(isFundDataStale({ fetchedAt: '2026-11-01T00:00:00.000Z' }, TODAY)).toBe(false) // 30 days

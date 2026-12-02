@@ -131,10 +131,26 @@ describe('normalizeSummary', () => {
 		})
 	})
 
-	it('gives a null mix when Yahoo gives none, and null for an empty result', () => {
-		expect(normalizeSummary('VTEST', { quoteType: { quoteType: 'MUTUALFUND' }, topHoldings: {} })!.mix).toBeNull()
+	it('gives a null mix when Yahoo gives none but the result has a category', () => {
+		const profile = normalizeSummary('VTEST', { quoteType: { quoteType: 'MUTUALFUND' }, fundProfile: { categoryName: 'Large Blend' }, topHoldings: {} })
+
+		expect(profile?.mix).toBeNull()
+		expect(profile?.category).toBe('Large Blend')
+	})
+
+	it('gives null for an empty result and for one with nothing the app can use', () => {
 		expect(normalizeSummary('VTEST', {})).toBeNull()
 		expect(normalizeSummary('VTEST', null)).toBeNull()
+		expect(normalizeSummary('VTEST', { quoteType: { quoteType: 'MUTUALFUND' }, topHoldings: {} })).toBeNull()
+	})
+
+	it('keeps a mix part at 0 when Yahoo reports a small negative one', () => {
+		const profile = normalizeSummary('VTEST', {
+			quoteType: { quoteType: 'ETF' },
+			topHoldings: { stockPosition: raw(1.02), bondPosition: raw(0), cashPosition: raw(-0.02), otherPosition: raw(0) },
+		})
+
+		expect(profile?.mix).toEqual({ stock: 1.02, bond: 0, cash: 0, other: 0 })
 	})
 
 	it('keeps at most 10 holdings', () => {

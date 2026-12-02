@@ -192,7 +192,7 @@ export function compose(symbol: string, ctx: FundContext, fallback: AssetType | 
 
   const dataKey = ov?.proxy ? normalizeSymbol(ov.proxy) : key
   const profile = ctx.profiles[dataKey] ?? null
-  if (profile?.quoteType === 'EQUITY') return stockComposition(profile, ov)
+  if (profile?.quoteType === 'EQUITY' && !ov?.mix) return stockComposition(profile, ov)
 
   const own = ownComposition(profile, ov, fallback)
   if (!profile || depth >= MAX_DEPTH || !lookThroughOn(profile, ov)) return own

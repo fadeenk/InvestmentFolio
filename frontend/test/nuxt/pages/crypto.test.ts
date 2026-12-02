@@ -250,6 +250,7 @@ describe('crypto transfers', () => {
     wrapper?.unmount()
     wrapper = undefined
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('lists a matched transfer with both wallets', () => {
@@ -262,7 +263,7 @@ describe('crypto transfers', () => {
   })
 
   it('unlinks a pair after the user confirms', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
     wrapper = mount(CryptoTransfers, { global: { stubs } })
 
     await wrapper
@@ -276,7 +277,7 @@ describe('crypto transfers', () => {
   })
 
   it('keeps the pair when the user does not confirm', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false))
     wrapper = mount(CryptoTransfers, { global: { stubs } })
 
     await wrapper

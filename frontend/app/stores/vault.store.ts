@@ -92,7 +92,6 @@ export const useVaultStore = defineStore('vault', () => {
       _sessionSalt.value = salt
       const { payload: upgradedPayload, migrated } = normalizePayload(decryptedPayload)
       upgradedPayload.closedLots ??= []
-      upgradedPayload.googleSheetsClientId ??= ''
       if (upgradedPayload.closedLots.length === 0 && upgradedPayload.taxLots.some((l) => !l.isOpen)) {
         backfillClosedLots(upgradedPayload)
       }

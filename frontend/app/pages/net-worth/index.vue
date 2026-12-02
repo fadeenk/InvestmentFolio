@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useMetalsStore } from '~/stores/metals.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
+import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
@@ -8,6 +10,8 @@ import type { AssetLine } from '~/utils/netWorth'
 
 const vault = useVaultStore()
 const store = useNetWorthStore()
+const metals = useMetalsStore()
+const ui = useUiStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 const snapshot = computed(() => store.snapshot)
@@ -22,6 +26,38 @@ const openDebts = computed(() => snapshot.value.debts.filter((l) => !l.isClosed)
 const closedAssets = computed(() => snapshot.value.assets.filter((l) => l.isClosed))
 const closedDebts = computed(() => snapshot.value.debts.filter((l) => l.isClosed))
 const isEmpty = computed(() => snapshot.value.assets.length === 0 && snapshot.value.debts.length === 0)
+
+type ViewMode = 'market' | 'after-tax'
+const viewMode = ref<ViewMode>('market')
+const isAfterTax = computed(() => viewMode.value === 'after-tax' && store.afterTax !== null)
+const afterTax = computed(() => store.afterTax)
+const afterTaxRows = computed(() => (afterTax.value?.rows ?? []).filter((r) => !r.belowTotal))
+const shown = computed(() => {
+  const result = afterTax.value
+  if (isAfterTax.value && result) {
+    return { netWorth: result.afterTaxNetWorth, investable: result.afterTaxInvestable, assetTotal: result.afterTaxAssetTotal }
+  }
+  return { netWorth: snapshot.value.netWorth, investable: snapshot.value.investable, assetTotal: snapshot.value.assetTotal }
+})
+
+// Metal prices are read when the page opens (once a day), and on demand.
+watch(
+  isUnlocked,
+  (unlocked) => {
+    if (unlocked) void metals.refreshIfDue()
+  },
+  { immediate: true },
+)
+const newestMetalClose = computed(() => {
+  const dates = metals.held.map((m) => metals.newestClose(m)).filter((d): d is string => d !== null)
+  return dates.length === 0 ? null : dates.reduce((min, d) => (d < min ? d : min))
+})
+
+const metalStatus = computed(() =>
+  newestMetalClose.value
+    ? `Gold and silver prices from Yahoo, newest close ${ui.formatDate(newestMetalClose.value)}.`
+    : 'Gold and silver prices from Yahoo: none saved yet.',
+)
 
 const formOpen = ref(false)
 const formMode = ref<'asset' | 'debt'>('asset')
@@ -48,13 +84,32 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null): void {
     <template v-else>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <NetWorthSummary
-          :net-worth="snapshot.netWorth"
-          :investable="snapshot.investable"
-          :asset-total="snapshot.assetTotal"
+          :net-worth="shown.netWorth"
+          :investable="shown.investable"
+          :asset-total="shown.assetTotal"
           :debt-total="snapshot.debtTotal"
           :below-total="snapshot.belowTotal"
+          :after-tax="isAfterTax"
         />
         <div class="flex flex-wrap gap-2">
+          <div role="group" aria-label="Value view" class="flex gap-1">
+            <UButton
+              label="Market value"
+              size="xs"
+              color="neutral"
+              :variant="viewMode === 'market' ? 'solid' : 'outline'"
+              :aria-pressed="viewMode === 'market'"
+              @click="viewMode = 'market'"
+            />
+            <UButton
+              label="After tax"
+              size="xs"
+              color="neutral"
+              :variant="viewMode === 'after-tax' ? 'solid' : 'outline'"
+              :aria-pressed="viewMode === 'after-tax'"
+              @click="viewMode = 'after-tax'"
+            />
+          </div>
           <UButton label="Update balances" icon="i-lucide-refresh-cw" size="xs" color="primary" to="/net-worth/update" />
           <UButton label="Add asset" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="openForm('asset')" />
           <UButton label="Add debt" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="openForm('debt')" />
@@ -69,9 +124,25 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null): void {
         </p>
       </div>
 
+      <NetWorthReminders v-if="store.reminders.length > 0" :reminders="store.reminders" />
+
+      <div v-if="metals.held.length > 0" data-testid="metal-prices" class="flex flex-wrap items-center gap-3 text-xs text-(--ui-text-muted)">
+        <span>{{ metalStatus }}</span>
+        <UButton label="Refresh metal prices" size="xs" color="neutral" variant="outline" :loading="metals.isRefreshing" @click="metals.refreshPrices()" />
+        <span v-if="metals.lastError" role="alert" class="text-[var(--color-signal-red)]">{{ metals.lastError }}</span>
+      </div>
+
       <NetWorthChart :points="store.series" />
 
-      <NetWorthAssetsTable title="Assets" :lines="countedAssets" empty-text="No assets counted yet." @edit="openForm('asset', $event)" />
+      <NetWorthAfterTaxTable
+        v-if="isAfterTax && afterTax"
+        title="Assets after tax and sale costs"
+        :rows="afterTaxRows"
+        :asset-total="afterTax.assetTotal"
+        :total-tax="afterTax.totalTax"
+        :after-tax-total="afterTax.afterTaxAssetTotal"
+      />
+      <NetWorthAssetsTable v-else title="Assets" :lines="countedAssets" empty-text="No assets counted yet." @edit="openForm('asset', $event)" />
 
       <NetWorthDebtsTable v-if="openDebts.length > 0" title="Debts" :lines="openDebts" @edit="openForm('debt', $event)" />
 

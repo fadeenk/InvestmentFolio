@@ -155,7 +155,7 @@ describe('vault store', () => {
       await store.createVault('test-passphrase')
 
       expect(store.payload).not.toBeNull()
-      expect(store.payload!.schemaVersion).toBe(4)
+      expect(store.payload!.schemaVersion).toBe(5)
       expect(store.payload!.assets).toEqual([])
       expect(store.payload!.owners).toHaveLength(1)
       expect(store.payload!.owners[0]!.name).toBe('Me')
@@ -205,7 +205,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 4,
+        schemaVersion: 5,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -219,7 +219,8 @@ describe('vault store', () => {
         dividends: [],
         priceHistory: {},
         lastSyncSummary: null,
-        googleSheetsClientId: '',
+        afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+        reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
         exchangeConnections: [],
         worthlessCoins: [],
         fundData: {},
@@ -279,7 +280,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 4,
+        schemaVersion: 5,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -293,7 +294,8 @@ describe('vault store', () => {
         dividends: [],
         priceHistory: {},
         lastSyncSummary: null,
-        googleSheetsClientId: '',
+        afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+        reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
         exchangeConnections: [],
         worthlessCoins: [],
         fundData: {},
@@ -330,7 +332,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 4,
+        schemaVersion: 5,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -344,7 +346,8 @@ describe('vault store', () => {
         dividends: [],
         priceHistory: {},
         lastSyncSummary: null,
-        googleSheetsClientId: '',
+        afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+        reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
         exchangeConnections: [],
         worthlessCoins: [],
         fundData: {},
@@ -399,7 +402,7 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 4,
+        schemaVersion: 5,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -413,7 +416,8 @@ describe('vault store', () => {
         dividends: [],
         priceHistory: {},
         lastSyncSummary: null,
-        googleSheetsClientId: '',
+        afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+        reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
         exchangeConnections: [],
         worthlessCoins: [],
         fundData: {},
@@ -498,7 +502,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'buildVaultBuffer').mockReturnValue(new ArrayBuffer(118))
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 4,
+        schemaVersion: 5,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -512,7 +516,8 @@ describe('vault store', () => {
         dividends: [],
         priceHistory: {},
         lastSyncSummary: null,
-        googleSheetsClientId: '',
+        afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+        reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
         exchangeConnections: [],
         worthlessCoins: [],
         fundData: {},
@@ -582,7 +587,7 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 4,
+        schemaVersion: 5,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -596,7 +601,8 @@ describe('vault store', () => {
         dividends: [],
         priceHistory: {},
         lastSyncSummary: null,
-        googleSheetsClientId: '',
+        afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+        reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
         exchangeConnections: [],
         worthlessCoins: [],
         fundData: {},
@@ -752,7 +758,8 @@ describe('vault store', () => {
         dividends: [],
         priceHistory: {},
         lastSyncSummary: null,
-        googleSheetsClientId: '',
+        afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+        reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
         exchangeConnections: [],
         worthlessCoins: [],
         fundData: {},
@@ -787,7 +794,7 @@ describe('vault store', () => {
 
       await store.openVault(handle, 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(4)
+      expect(store.payload!.schemaVersion).toBe(5)
       expect(store.payload!.owners).toHaveLength(1)
       expect(store.accounts.map((a) => a.id)).toEqual(['acc-1', 'acc-2'])
       expect(write).toHaveBeenCalledTimes(1)
@@ -800,12 +807,12 @@ describe('vault store', () => {
 
       await store.openVault(makeMockFile(), 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(4)
+      expect(store.payload!.schemaVersion).toBe(5)
       expect(store.fileHandle).toBeNull()
       expect(store.isDirty).toBe(true)
     })
 
-    it('upgrades a schemaVersion 2 file to 4 and saves it at once', async () => {
+    it('upgrades a schemaVersion 2 file to 5 and saves it at once', async () => {
       const store = useVaultStore()
       mockDecrypt({ ...makeV1Payload(), schemaVersion: 2, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
       const write = vi.fn().mockResolvedValue(undefined)
@@ -816,15 +823,15 @@ describe('vault store', () => {
 
       await store.openVault(handle, 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(4)
+      expect(store.payload!.schemaVersion).toBe(5)
       expect(store.payload!.exchangeConnections).toEqual([])
       expect(write).toHaveBeenCalledTimes(1)
       expect(store.isDirty).toBe(false)
     })
 
-    it('does not save a file that is already schemaVersion 4', async () => {
+    it('does not save a file that is already schemaVersion 5', async () => {
       const store = useVaultStore()
-      mockDecrypt({ ...makeV1Payload(), schemaVersion: 4, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
+      mockDecrypt({ ...makeV1Payload(), schemaVersion: 5, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
       const write = vi.fn().mockResolvedValue(undefined)
       const handle = {
         ...makeMockFileSystemFileHandle(),
@@ -835,6 +842,31 @@ describe('vault store', () => {
 
       expect(write).not.toHaveBeenCalled()
       expect(store.isDirty).toBe(false)
+    })
+
+    it('opens a schemaVersion 4 file that holds a Google Sheets client ID, drops the field and saves it at once', async () => {
+      const store = useVaultStore()
+      mockDecrypt({
+        ...makeV1Payload(),
+        schemaVersion: 4,
+        accounts: undefined,
+        owners: [{ id: 'o1', name: 'Me' }],
+        assets: [],
+        googleSheetsClientId: 'sample-client-id.apps.example',
+      })
+      const write = vi.fn().mockResolvedValue(undefined)
+      const handle = {
+        ...makeMockFileSystemFileHandle(),
+        createWritable: vi.fn().mockResolvedValue({ write, close: vi.fn().mockResolvedValue(undefined) }),
+      } as unknown as FileSystemFileHandle
+
+      await store.openVault(handle, 'passphrase')
+
+      expect(store.status).toBe(VaultStatus.UNLOCKED)
+      expect(store.payload!.schemaVersion).toBe(5)
+      expect(store.payload).not.toHaveProperty('googleSheetsClientId')
+      expect(store.payload!.afterTaxSettings.propertySaleCostPct).toBe(8)
+      expect(write).toHaveBeenCalledTimes(1)
     })
 
     it('keeps the file marked as changed, and downloads nothing, when the file handle cannot be written', async () => {
@@ -851,7 +883,7 @@ describe('vault store', () => {
         await store.openVault(handle, 'passphrase')
 
         expect(store.status).toBe(VaultStatus.UNLOCKED)
-        expect(store.payload!.schemaVersion).toBe(4)
+        expect(store.payload!.schemaVersion).toBe(5)
         expect(store.isDirty).toBe(true)
         expect(createObjectURL).not.toHaveBeenCalled()
         expect(store.fileHandle).not.toBeNull()
@@ -860,9 +892,9 @@ describe('vault store', () => {
       }
     })
 
-    it('opens a minimal schemaVersion 4 file that a script wrote', async () => {
+    it('opens a minimal schemaVersion 5 file that a script wrote', async () => {
       const store = useVaultStore()
-      mockDecrypt({ schemaVersion: 4, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
+      mockDecrypt({ schemaVersion: 5, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
 
       await store.openVault(makeMockFile(), 'passphrase')
 

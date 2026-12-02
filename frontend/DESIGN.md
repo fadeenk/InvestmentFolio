@@ -196,7 +196,7 @@ Each component leads with its feel — restrained and precise, with confident so
 - **Shape:** Squared corners (rounded-sm, 2px).
 - **Primary:** Emerald fill (`accent`), white text, `px-3 py-2` at `size="sm"`, `size="xs"` for inline table actions. UButton `color="primary"`.
 - **Hover / Focus:** Fill shifts to `accent-hover`; active to `accent-active`. No shadow, no lift.
-- **Secondary / Ghost / Tertiary:** `color="neutral"` ghost for Cancel / Forget / theme toggle; outline for Different file / Sync to Sheets. Muted text, hairline border on outline only.
+- **Secondary / Ghost / Tertiary:** `color="neutral"` ghost for Cancel / Forget / theme toggle; outline for Different file / Refresh prices. Muted text, hairline border on outline only.
 
 ### Chips (if used)
 

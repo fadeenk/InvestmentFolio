@@ -1,12 +1,16 @@
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import { useVaultStore } from './vault.store'
-import { AccountType, ValuationMode } from '@/types/enums'
-import type { Asset, Debt, OtherAsset, Owner, VaultPayload } from '@/types/vault'
+import { AccountType, AssetKind, Metal, ValuationMode, WeightUnit } from '@/types/enums'
+import type { AfterTaxSettings, Asset, Debt, MetalHolding, OtherAsset, Owner, ReminderDays, VaultPayload } from '@/types/vault'
+import { buildAfterTax } from '@/utils/afterTax'
+import type { AfterTaxResult } from '@/utils/afterTax'
 import { defaultInvestable, isAccountAsset, isBelowTotalKind } from '@/utils/assetKinds'
 import { randomUUID } from '@/utils/crypto'
 import { buildNetWorth, buildNetWorthSeries, buildUpdateRows, latestValuation, buildValuationIndex, todayISO } from '@/utils/netWorth'
 import type { NetWorthInput, NetWorthPoint, NetWorthSnapshot, UpdateRow } from '@/utils/netWorth'
+import { REMINDER_KINDS, buildReminders } from '@/utils/reminders'
+import type { Reminder } from '@/utils/reminders'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const DEBT_NEGATIVE_MESSAGE = 'A debt balance cannot be negative.'
@@ -23,6 +27,10 @@ export interface NewOtherAssetInput {
   /** First typed value, saved as a Valuation. */
   initialValue?: number
   initialDate?: string
+  /** Precious metals only: a weight makes the Asset calculated. */
+  metal?: MetalHolding
+  /** Private investments only: the after-tax discount (0 to 100). */
+  discountPct?: number
 }
 
 export interface NewDebtInput {
@@ -35,7 +43,12 @@ export interface NewDebtInput {
   initialDate?: string
 }
 
-export type AssetUpdates = Partial<Pick<Asset, 'displayName' | 'ownerId' | 'sharePct' | 'investable' | 'valuationMode' | 'notes'>>
+export type AssetUpdates = Partial<Pick<Asset, 'displayName' | 'ownerId' | 'sharePct' | 'investable' | 'valuationMode' | 'notes'>> & {
+  /** Precious metals only. A holding makes the Asset calculated; `null` removes it and the Asset is typed again. */
+  metal?: MetalHolding | null
+  /** Private investments only (0 to 100). */
+  discountPct?: number
+}
 export type DebtUpdates = Partial<Pick<Debt, 'displayName' | 'ownerId' | 'sharePct' | 'linkedAssetId' | 'notes'>>
 
 export interface BalanceEntry {
@@ -43,8 +56,26 @@ export interface BalanceEntry {
   value: number
 }
 
+function stripUndefined<T extends object>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>
+}
+
 function assertShare(sharePct: number): void {
   if (!Number.isFinite(sharePct) || sharePct < 0 || sharePct > 100) throw new Error('Share must be between 0 and 100.')
+}
+
+const METALS: readonly string[] = Object.values(Metal)
+const UNITS: readonly string[] = Object.values(WeightUnit)
+
+function assertPercent(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0 || value > 100) throw new Error(`${label} must be between 0 and 100.`)
+}
+
+function assertMetalHolding(holding: MetalHolding): void {
+  if (!METALS.includes(holding.metal)) throw new Error('Choose gold or silver.')
+  if (!UNITS.includes(holding.unit)) throw new Error('Choose troy ounces or grams.')
+  if (!Number.isFinite(holding.weight) || !(holding.weight > 0)) throw new Error('Weight must be above 0.')
+  if (!Number.isFinite(holding.purityPct) || !(holding.purityPct > 0) || holding.purityPct > 100) throw new Error('Purity must be above 0 and at most 100.')
 }
 
 function assertDate(date: string): void {
@@ -90,7 +121,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
 
   const input = computed<NetWorthInput>(() => {
     const p = vault.payload
-    return p ? { owners: p.owners, assets: p.assets, debts: p.debts, valuations: p.valuations } : EMPTY_INPUT
+    return p ? { owners: p.owners, assets: p.assets, debts: p.debts, valuations: p.valuations, priceHistory: p.priceHistory } : EMPTY_INPUT
   })
 
   const owners = computed<Owner[]>(() => vault.payload?.owners ?? [])
@@ -104,6 +135,22 @@ export const useNetWorthStore = defineStore('netWorth', () => {
 
   const updateRows = computed<UpdateRow[]>(() => buildUpdateRows(input.value, todayISO()))
 
+  const afterTaxSettings = computed<AfterTaxSettings | null>(() => vault.payload?.afterTaxSettings ?? null)
+  const reminderDays = computed<ReminderDays | null>(() => vault.payload?.reminderDays ?? null)
+
+  /** Every open Asset after tax and sale costs, and the after-tax totals. */
+  const afterTax = computed<AfterTaxResult | null>(() => {
+    const p = vault.payload
+    if (!p) return null
+    return buildAfterTax(snapshot.value, p, p.afterTaxSettings, todayISO())
+  })
+
+  /** Typed values that are old. */
+  const reminders = computed<Reminder[]>(() => {
+    const p = vault.payload
+    return p ? buildReminders(p, p.reminderDays, todayISO()) : []
+  })
+
   // ── Assets ─────────────────────────────────────────────────────────────────
 
   function addAsset(data: NewOtherAssetInput): string {
@@ -112,6 +159,14 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     if (data.sharePct !== undefined) assertShare(data.sharePct)
     if (data.initialDate !== undefined) assertValuationDate(data.initialDate)
     if (data.initialValue !== undefined && !Number.isFinite(data.initialValue)) throw new Error('Value must be a number.')
+    if (data.metal !== undefined) {
+      if (data.kind !== AssetKind.PreciousMetals) throw new Error('Only precious metals have a weight.')
+      assertMetalHolding(data.metal)
+    }
+    if (data.discountPct !== undefined) {
+      if (data.kind !== AssetKind.PrivateInvestment) throw new Error('Only private investments have a discount.')
+      assertPercent(data.discountPct, 'Discount')
+    }
 
     vault.mutatePayload((p) => {
       const ownerId = data.ownerId ?? p.owners[0]?.id ?? ''
@@ -123,11 +178,13 @@ export const useNetWorthStore = defineStore('netWorth', () => {
         ownerId,
         sharePct: data.sharePct ?? 100,
         investable: isBelowTotalKind(data.kind) ? false : (data.investable ?? defaultInvestable(data.kind)),
-        valuationMode: ValuationMode.Typed,
+        valuationMode: data.metal ? ValuationMode.Calculated : ValuationMode.Typed,
         currency: 'USD',
         closedOn: null,
         notes: data.notes ?? '',
       }
+      if (data.metal) asset.metal = { ...data.metal }
+      if (data.discountPct !== undefined) asset.discountPct = data.discountPct
       p.assets.push(asset)
       if (data.initialValue !== undefined) upsertValuation(p, id, data.initialDate ?? todayISO(), data.initialValue)
     })
@@ -137,15 +194,32 @@ export const useNetWorthStore = defineStore('netWorth', () => {
   function updateAsset(id: string, input: AssetUpdates): void {
     const updates = input.displayName !== undefined ? { ...input, displayName: assertName(input.displayName) } : input
     if (updates.sharePct !== undefined) assertShare(updates.sharePct)
+    if (updates.metal) assertMetalHolding(updates.metal)
+    if (updates.discountPct !== undefined) assertPercent(updates.discountPct, 'Discount')
     vault.mutatePayload((p) => {
       const asset = p.assets.find((a) => a.id === id)
       if (!asset) throw new Error('Asset not found.')
       if (updates.ownerId !== undefined) assertOwner(p, updates.ownerId)
-      const { valuationMode, investable: investableFlag, ...rest } = updates
+      const { valuationMode, investable: investableFlag, metal, discountPct, ...rest } = updates
       Object.assign(asset, rest)
       if (investableFlag !== undefined) asset.investable = isBelowTotalKind(asset.kind) ? false : investableFlag
-      // Only account kinds can be calculated.
+      // Only account kinds can be calculated from Positions.
       if (valuationMode !== undefined && isAccountAsset(asset)) asset.valuationMode = valuationMode
+      if (metal !== undefined) {
+        if (asset.kind !== AssetKind.PreciousMetals || isAccountAsset(asset)) throw new Error('Only precious metals have a weight.')
+        // A weight makes the Asset calculated from the metal price; without one it is typed.
+        if (metal === null) {
+          delete asset.metal
+          asset.valuationMode = ValuationMode.Typed
+        } else {
+          asset.metal = { ...metal }
+          asset.valuationMode = ValuationMode.Calculated
+        }
+      }
+      if (discountPct !== undefined) {
+        if (asset.kind !== AssetKind.PrivateInvestment || isAccountAsset(asset)) throw new Error('Only private investments have a discount.')
+        asset.discountPct = discountPct
+      }
     })
   }
 
@@ -254,6 +328,27 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     })
   }
 
+  // ── After-tax rates and reminders ──────────────────────────────────────────
+
+  function setAfterTaxSettings(updates: Partial<AfterTaxSettings>): void {
+    for (const value of Object.values(updates)) {
+      if (value !== undefined) assertPercent(value, 'A rate')
+    }
+    vault.mutatePayload((p) => {
+      p.afterTaxSettings = { ...p.afterTaxSettings, ...stripUndefined(updates) }
+    })
+  }
+
+  function setReminderDays(updates: Partial<ReminderDays>): void {
+    for (const [kind, days] of Object.entries(updates)) {
+      if (!(REMINDER_KINDS as readonly string[]).includes(kind)) throw new Error('This kind has no reminder.')
+      if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > 3650)) throw new Error('Days must be a whole number from 0 to 3650.')
+    }
+    vault.mutatePayload((p) => {
+      p.reminderDays = { ...p.reminderDays, ...stripUndefined(updates) }
+    })
+  }
+
   // ── Owners ─────────────────────────────────────────────────────────────────
 
   function addOwner(name: string): string {
@@ -300,6 +395,12 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     investable,
     series,
     updateRows,
+    afterTaxSettings,
+    reminderDays,
+    afterTax,
+    reminders,
+    setAfterTaxSettings,
+    setReminderDays,
     addAsset,
     updateAsset,
     setAssetClosed,

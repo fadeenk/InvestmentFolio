@@ -56,7 +56,7 @@ export function cryptoTx(partial: Partial<Transaction> & Pick<Transaction, 'acco
 
 export function cryptoPayload(overrides: Partial<VaultPayload> = {}): VaultPayload {
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     createdAt: '2023-01-01T00:00:00.000Z',
     lastSyncedAt: null,
     owners: [{ id: 'o1', name: 'Me' }],
@@ -70,7 +70,8 @@ export function cryptoPayload(overrides: Partial<VaultPayload> = {}): VaultPaylo
     dividends: [],
     priceHistory: {},
     lastSyncSummary: null,
-    googleSheetsClientId: '',
+    afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+    reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
     exchangeConnections: [],
     worthlessCoins: [],
     fundData: {},

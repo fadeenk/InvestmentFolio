@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { maskAccountNumber } from '~/utils/accounts'
 import { useDataStore } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
+import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange } from '~/types/enums'
 import type { Account } from '~/types/vault'
+import { downloadTextFile } from '~/utils/download'
+import { buildItemsCsv, buildValuationsCsv } from '~/utils/exportCsv'
+import { todayISO } from '~/utils/netWorth'
 
 const vaultStore = useVaultStore()
 const syncStore = useSyncStore()
 const dataStore = useDataStore()
 const marketStore = useMarketStore()
+const netWorthStore = useNetWorthStore()
 
 const editAccountId = ref<string | null>(null)
 
@@ -23,9 +28,6 @@ const editForm = ref({
   costBasisMethod: CostBasisMethod.FIFO,
   initialBalance: 0,
 })
-
-const googleSheetsClientId = ref('')
-const googleSheetsClientIdSaved = ref(false)
 
 const passphraseForm = ref({
   current: '',
@@ -57,29 +59,6 @@ const displayPreferences = computed(() => {
       defaultTimeRange: TimeRange.YTD,
     }
   )
-})
-
-watch(
-  () => vaultStore.payload?.googleSheetsClientId,
-  (val) => {
-    googleSheetsClientId.value = val ?? ''
-  },
-  { immediate: true },
-)
-
-function saveGoogleSheetsClientId(): void {
-  vaultStore.mutatePayload((p) => {
-    p.googleSheetsClientId = googleSheetsClientId.value
-  })
-  googleSheetsClientIdSaved.value = true
-  setTimeout(() => {
-    googleSheetsClientIdSaved.value = false
-  }, 2000)
-}
-
-const origin = computed(() => {
-  if (import.meta.client) return window.location.origin
-  return ''
 })
 
 const importStatusLabel = computed(() => {
@@ -202,6 +181,17 @@ function exportVaultJson(): void {
   anchor.download = `ifolio-vault-${new Date().toISOString().slice(0, 10)}.json`
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+function exportItemsCsv(): void {
+  if (!vaultStore.payload) return
+  const csv = buildItemsCsv(netWorthStore.snapshot, netWorthStore.afterTax)
+  downloadTextFile(`ifolio-net-worth-${todayISO()}.csv`, csv, 'text/csv')
+}
+
+function exportValuationsCsv(): void {
+  if (!vaultStore.payload) return
+  downloadTextFile(`ifolio-valuations-${todayISO()}.csv`, buildValuationsCsv(vaultStore.payload), 'text/csv')
 }
 
 function onImportFileChange(event: Event): void {
@@ -500,33 +490,7 @@ async function changePassphrase(): Promise<void> {
 
     <SettingsOwners />
 
-    <!-- Google Sheets sync section -->
-    <section>
-      <h2 class="text-2xs mb-3 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Google Sheets sync</h2>
-      <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-        <p class="mb-3 text-xs text-(--ui-text-muted)">
-          Paste your Google OAuth Client ID to enable syncing portfolio balances to the Google Sheet.
-          <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" class="text-(--ui-primary) underline"
-            >Create one in Google Cloud Console</a
-          >
-          (Web application type, authorised JavaScript origin: <code class="text-2xs rounded-sm bg-(--ui-bg) px-1 py-0.5">{{ origin }}</code
-          >).
-        </p>
-        <div class="flex flex-wrap items-center gap-3">
-          <UInput
-            v-model="googleSheetsClientId"
-            placeholder="Paste your Google OAuth Client ID"
-            aria-label="Google OAuth client ID"
-            size="xs"
-            variant="outline"
-            color="neutral"
-            class="min-w-0 flex-1"
-          />
-          <UButton label="Save" size="xs" color="primary" :disabled="!googleSheetsClientId" @click="saveGoogleSheetsClientId" />
-        </div>
-        <p v-if="googleSheetsClientIdSaved" class="mt-2 text-xs text-[var(--color-accent-text)]">Saved to vault</p>
-      </div>
-    </section>
+    <SettingsAfterTax />
 
     <!-- Vault management section -->
     <section>
@@ -611,6 +575,8 @@ async function changePassphrase(): Promise<void> {
           @click="confirmRebuildLedger"
         />
         <UButton label="Export vault JSON" size="xs" color="neutral" variant="outline" @click="exportVaultJson" />
+        <UButton label="Export net worth CSV" size="xs" color="neutral" variant="outline" @click="exportItemsCsv" />
+        <UButton label="Export valuations CSV" size="xs" color="neutral" variant="outline" @click="exportValuationsCsv" />
         <UButton label="Delete vault data" size="xs" color="error" variant="outline" @click="clearVaultData" />
       </div>
     </section>

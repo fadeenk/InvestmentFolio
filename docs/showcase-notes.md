@@ -113,12 +113,6 @@ A privacy-first, offline-capable personal investment portfolio tracker. All fina
 - Deduplication by external ID
 - Tags imported records with `importSource: CSV_IMPORT`
 
-### 🔄 Google Sheets Sync
-
-- OAuth 2.0 via Google Identity Services
-- Automatically writes account balances to a configurable Google Sheet
-- Maps 4 named accounts to spreadsheet rows by year
-
 ### 🧮 Ledger Engine (Core Logic)
 
 - Pure function `recalculateDerivedDataFromTransactions()` in ~315 lines
@@ -171,7 +165,7 @@ ifolio/
 │   │   ├── stores/              # 6 Pinia stores
 │   │   ├── types/               # enums.ts, vault.ts, index.ts
 │   │   ├── utils/               # vault.ts, ledger.ts, csv.ts, crypto.ts, format.ts, worker.ts, accounts.ts
-│   │   ├── composables/         # useVaultLanding, useGoogleSheetsSync
+│   │   ├── composables/         # useVaultLanding
 │   │   ├── plugins/             # apexcharts.client, dark-mode
 │   │   └── assets/css/          # Tailwind + Nuxt UI + custom theme vars
 │   ├── test/                    # 22 test files (unit + nuxt component)
@@ -224,7 +218,7 @@ ifolio/
 
 - PWA: installable with Service Worker, market data caching, update prompt
 - CI/CD: GitHub Actions for lint → typecheck → test → deploy (GitHub Pages + Workers)
-- Google Sheets sync for portfolio value export
+- JSON and CSV export of the vault
 - Responsive: sidebar desktop + bottom tab mobile
 - Dark mode with system preference
 

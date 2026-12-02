@@ -94,7 +94,7 @@ function yearOf(date: string): number {
 }
 
 /** Long term means held more than one year: the sale date is after the first anniversary of the purchase date (29 February counts as 1 March). */
-function isLongTerm(acquiredDate: string, soldDate: string): boolean {
+export function isLongTerm(acquiredDate: string, soldDate: string): boolean {
   const [year, month, day] = acquiredDate.slice(0, 10).split('-').map(Number)
   const anniversary = new Date(Date.UTC((year ?? 1970) + 1, (month ?? 1) - 1, day ?? 1)).toISOString().slice(0, 10)
   return soldDate.slice(0, 10) > anniversary

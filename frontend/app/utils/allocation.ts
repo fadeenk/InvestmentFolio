@@ -28,7 +28,8 @@ import {
 import { buildNetWorth, daysBetween, todayISO } from '@/utils/netWorth'
 
 /** The part of the payload that the breakdowns need. */
-export type AllocationInput = Pick<VaultPayload, 'owners' | 'assets' | 'debts' | 'valuations' | 'positions' | 'fundData' | 'fundOverrides'>
+export type AllocationInput = Pick<VaultPayload, 'owners' | 'assets' | 'debts' | 'valuations' | 'positions' | 'fundData' | 'fundOverrides'> &
+  Partial<Pick<VaultPayload, 'priceHistory'>>
 
 export interface AllocationOptions {
   /** Count only Assets with the investable flag on. */

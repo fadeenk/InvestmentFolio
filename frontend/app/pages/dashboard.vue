@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useDataStore, cutoffDate } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { useGoogleSheetsSync } from '~/composables/useGoogleSheetsSync'
 import { TimeRange, TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
 import type { PortfolioSummary } from '~/types/vault'
@@ -11,38 +10,6 @@ import type { PortfolioSummary } from '~/types/vault'
 const vault = useVaultStore()
 const dataStore = useDataStore()
 const marketStore = useMarketStore()
-
-const { state, error, sync, reset } = useGoogleSheetsSync()
-const sheetsError = ref<string | null>(null)
-const sheetsSuccess = ref(false)
-
-const hasGoogleClientId = computed(() => !!vault.payload?.googleSheetsClientId)
-
-const syncLabel = computed(() => {
-  switch (state.value) {
-    case 'authenticating':
-      return 'Authenticating...'
-    case 'loading':
-      return 'Syncing...'
-    default:
-      return 'Sync to Sheets'
-  }
-})
-
-async function syncToSheets(): Promise<void> {
-  sheetsError.value = null
-  sheetsSuccess.value = false
-  reset()
-  await sync()
-  if (state.value === 'error') {
-    sheetsError.value = error.value
-  } else if (state.value === 'success') {
-    sheetsSuccess.value = true
-    setTimeout(() => {
-      sheetsSuccess.value = false
-    }, 3000)
-  }
-}
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED)
 const allAccounts = computed(() => vault.accounts)
@@ -190,25 +157,6 @@ function selectRange(range: TimeRange): void {
 <template>
   <div class="mx-auto w-full max-w-7xl space-y-6 px-4 py-4">
     <h1 class="sr-only">Dashboard</h1>
-    <div class="flex items-center justify-between">
-      <UButton
-        v-if="hasGoogleClientId && isUnlocked"
-        :label="syncLabel"
-        size="xs"
-        color="primary"
-        variant="outline"
-        :loading="state === 'authenticating' || state === 'loading'"
-        :disabled="state === 'authenticating' || state === 'loading'"
-        @click="syncToSheets"
-      />
-    </div>
-
-    <!-- Sync status indicators -->
-    <div v-if="sheetsError || sheetsSuccess" class="flex items-center gap-2">
-      <span v-if="sheetsError" class="text-xs font-[var(--font-mono)] text-[var(--color-signal-red)]" role="alert">{{ sheetsError }}</span>
-      <span v-if="sheetsSuccess" class="text-xs font-[var(--font-mono)] text-[var(--color-accent-text)]" role="status">Synced!</span>
-    </div>
-
     <template v-if="!isUnlocked">
       <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-4 py-4">
         <p class="text-sm text-(--ui-text-muted)">Unlock your vault to view account and position data.</p>

@@ -10,8 +10,8 @@
     },
     {
       "css": ".ds-btn-outline { background: transparent; color: var(--color-accent, #059669); border: 1px solid var(--color-border-visible, #d1d5db); border-radius: 2px; padding: 8px 12px; font-family: var(--font-sans, 'Public Sans', sans-serif); font-size: 14px; font-weight: 600; cursor: pointer; transition: background 150ms ease, border-color 150ms ease; } .ds-btn-outline:hover { background: color-mix(in srgb, var(--color-accent, #059669) 10%, transparent); border-color: var(--color-accent, #059669); } .ds-btn-outline:focus-visible { outline: 2px solid var(--color-accent, #059669); outline-offset: 2px; }",
-      "description": "Quiet secondary for Sync to Sheets and Different file.",
-      "html": "<button class=\"ds-btn-outline\">Sync to Sheets</button>",
+      "description": "Quiet secondary for Refresh prices and Different file.",
+      "html": "<button class=\"ds-btn-outline\">Refresh prices</button>",
       "kind": "button",
       "name": "Outline Button",
       "refersTo": "button-outline"

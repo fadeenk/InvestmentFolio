@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { AccountType, AllocationClass, AssetKind, AssetType, Bank, Liquidity, Region, Sector, TaxTreatment, ValuationMode } from '~/types/enums'
+import {
+  AccountType,
+  AllocationClass,
+  AssetKind,
+  AssetType,
+  Bank,
+  Liquidity,
+  Metal,
+  Region,
+  Sector,
+  TaxTreatment,
+  ValuationMode,
+  WeightUnit,
+} from '~/types/enums'
 import { buildBreakdowns, holdingSymbols, isFundDataStale, looksLikeTicker, wantedSymbols } from '~/utils/allocation'
 import type { AllocationInput, BreakdownRow } from '~/utils/allocation'
 import { TODAY, account, otherAsset, position, profile, profiles, valuation } from '../../helpers/allocation'
@@ -62,6 +75,22 @@ function sample(overrides: Partial<AllocationInput> = {}): AllocationInput {
 function values(rows: BreakdownRow[]): Record<string, number> {
   return Object.fromEntries(rows.map((r) => [r.key, r.value]))
 }
+
+describe('buildBreakdowns: a precious-metals Asset with a weight', () => {
+  it('counts it at the saved metal price, as the Net worth page does', () => {
+    const base = sample()
+    const assets = base.assets.map((a) =>
+      a.id === 'bar'
+        ? { ...a, valuationMode: ValuationMode.Calculated, metal: { metal: Metal.Gold, weight: 1, unit: WeightUnit.TroyOunce, purityPct: 100 } }
+        : a,
+    ) as AllocationInput['assets']
+    const b = buildBreakdowns({ ...base, assets, priceHistory: { 'GC=F': [{ date: '2026-11-30', close: 150 }] } }, { today: TODAY })
+
+    // The typed value of the bar was 100; the price makes it 150.
+    expect(values(b.assetClass)[AllocationClass.Commodities]).toBe(150)
+    expect(b.total).toBe(3230)
+  })
+})
 
 describe('buildBreakdowns: asset class', () => {
   const b = buildBreakdowns(sample(), { today: TODAY })

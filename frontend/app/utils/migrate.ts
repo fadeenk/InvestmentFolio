@@ -1,12 +1,14 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // utils/migrate.ts
 //
-// Turns a decrypted payload into the current shape (schemaVersion 4).
+// Turns a decrypted payload into the current shape (schemaVersion 5).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
 //   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
 //   • v3 files: gain the fund fields (fundData, fundOverrides).
-//   • v4 files (also those written by a load script): missing fields get
+//   • v4 files: gain the after-tax rates and the reminder ages, and lose the
+//     Google Sheets client ID.
+//   • v5 files (also those written by a load script): missing fields get
 //     defaults and records that point at nothing are dropped.
 // The payload is changed in place so fields this module does not know survive.
 //
@@ -16,14 +18,43 @@
 // new required field needs a schemaVersion bump.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { AccountType, AssetKind, Bank, CompanySize, CostBasisMethod, DateFormat, Region, Sector, Theme, TimeRange, ValuationMode } from '@/types/enums'
-import type { Asset, Debt, ExchangeConnection, FundHolding, FundOverride, FundProfile, Owner, Valuation, VaultPayload } from '@/types/vault'
+import {
+  AccountType,
+  AssetKind,
+  Bank,
+  CompanySize,
+  CostBasisMethod,
+  DateFormat,
+  Metal,
+  Region,
+  Sector,
+  Theme,
+  TimeRange,
+  ValuationMode,
+  WeightUnit,
+} from '@/types/enums'
+import type {
+  AfterTaxSettings,
+  Asset,
+  Debt,
+  ExchangeConnection,
+  FundHolding,
+  FundOverride,
+  FundProfile,
+  MetalHolding,
+  Owner,
+  ReminderDays,
+  Valuation,
+  VaultPayload,
+} from '@/types/vault'
+import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/afterTax'
 import { defaultInvestable, defaultValuationMode, isAccountKind, kindForAccountType } from '@/utils/assetKinds'
 import { randomUUID } from '@/utils/crypto'
 import { OVERRIDE_CLASSES } from '@/utils/fundTables'
 import { localDate, todayISO } from '@/utils/netWorth'
+import { DEFAULT_REMINDER_DAYS, REMINDER_KINDS } from '@/utils/reminders'
 
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -65,6 +96,8 @@ function isOneOf<T extends string>(values: readonly T[], value: unknown): value 
 }
 
 const ALL_KINDS = Object.values(AssetKind)
+const ALL_METALS = Object.values(Metal)
+const ALL_UNITS = Object.values(WeightUnit)
 const ALL_MODES = Object.values(ValuationMode)
 
 /** The account type as written in the file; an old name is mapped, an unknown name is kept. */
@@ -96,7 +129,8 @@ export function createEmptyPayload(): VaultPayload {
     dividends: [],
     priceHistory: {},
     lastSyncSummary: null,
-    googleSheetsClientId: '',
+    afterTaxSettings: { ...DEFAULT_AFTER_TAX_SETTINGS },
+    reminderDays: { ...DEFAULT_REMINDER_DAYS },
     exchangeConnections: [],
     worthlessCoins: [],
     fundData: {},
@@ -114,6 +148,40 @@ export function createEmptyPayload(): VaultPayload {
       lastSavedAt: null,
     },
   }
+}
+
+/** A metal holding with a known metal and unit, a weight above 0 and a purity above 0 and at most 100; otherwise undefined. */
+function asMetalHolding(value: unknown): MetalHolding | undefined {
+  if (!isRecord(value) || !isOneOf(ALL_METALS, value.metal) || !isOneOf(ALL_UNITS, value.unit)) return undefined
+  const weight = value.weight
+  const purityPct = value.purityPct
+  if (typeof weight !== 'number' || !Number.isFinite(weight) || !(weight > 0)) return undefined
+  if (typeof purityPct !== 'number' || !Number.isFinite(purityPct) || !(purityPct > 0) || purityPct > 100) return undefined
+  return { metal: value.metal, weight, unit: value.unit, purityPct }
+}
+
+function asPercent(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : fallback
+}
+
+function normalizeAfterTaxSettings(value: unknown): AfterTaxSettings {
+  const raw = isRecord(value) ? value : {}
+  return {
+    longTermRatePct: asPercent(raw.longTermRatePct, DEFAULT_AFTER_TAX_SETTINGS.longTermRatePct),
+    shortTermRatePct: asPercent(raw.shortTermRatePct, DEFAULT_AFTER_TAX_SETTINGS.shortTermRatePct),
+    incomeRatePct: asPercent(raw.incomeRatePct, DEFAULT_AFTER_TAX_SETTINGS.incomeRatePct),
+    propertySaleCostPct: asPercent(raw.propertySaleCostPct, DEFAULT_AFTER_TAX_SETTINGS.propertySaleCostPct),
+  }
+}
+
+function normalizeReminderDays(value: unknown): ReminderDays {
+  const raw = isRecord(value) ? value : {}
+  const days = { ...DEFAULT_REMINDER_DAYS }
+  for (const kind of REMINDER_KINDS) {
+    const n = raw[kind]
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 3650) days[kind] = n
+  }
+  return days
 }
 
 function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: string, fallbackDate: string): Asset {
@@ -146,7 +214,16 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
   }
 
   if (!isAccountKind(kind)) {
-    return base as unknown as Asset
+    // A precious-metals Asset with a weight is calculated from the metal price; every other non-account Asset is typed.
+    const metal = kind === AssetKind.PreciousMetals ? asMetalHolding(raw.metal) : undefined
+    const other: Loose = { ...base, valuationMode: metal ? ValuationMode.Calculated : ValuationMode.Typed }
+    delete other.metal
+    delete other.discountPct
+    if (metal) other.metal = metal
+    if (kind === AssetKind.PrivateInvestment && typeof raw.discountPct === 'number' && Number.isFinite(raw.discountPct)) {
+      other.discountPct = Math.min(100, Math.max(0, raw.discountPct))
+    }
+    return other as unknown as Asset
   }
 
   return {
@@ -309,7 +386,10 @@ function fillTopLevelDefaults(p: Loose): void {
   if (typeof p.createdAt !== 'string') p.createdAt = defaults.createdAt
   if (p.lastSyncedAt === undefined) p.lastSyncedAt = null
   if (p.lastSyncSummary === undefined) p.lastSyncSummary = null
-  if (typeof p.googleSheetsClientId !== 'string') p.googleSheetsClientId = ''
+  // The Google Sheets push is gone; an older file may still hold its client ID.
+  delete p.googleSheetsClientId
+  p.afterTaxSettings = normalizeAfterTaxSettings(p.afterTaxSettings)
+  p.reminderDays = normalizeReminderDays(p.reminderDays)
   for (const key of ['transactions', 'positions', 'taxLots', 'closedLots', 'dividends'] as const) {
     if (!Array.isArray(p[key])) p[key] = []
   }

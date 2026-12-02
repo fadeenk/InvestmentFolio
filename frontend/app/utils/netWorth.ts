@@ -9,9 +9,10 @@
 import { ValuationMode } from '@/types/enums'
 import type { Asset, Debt, Owner, Valuation, VaultPayload } from '@/types/vault'
 import { ASSET_KIND_LABELS, KIND_ORDER, isAccountAsset, isBelowTotalKind } from '@/utils/assetKinds'
+import { firstMetalCloseDate, metalOf, metalValueOn } from '@/utils/metals'
 
 /** The part of the payload that net worth needs. */
-export type NetWorthInput = Pick<VaultPayload, 'owners' | 'assets' | 'debts' | 'valuations'>
+export type NetWorthInput = Pick<VaultPayload, 'owners' | 'assets' | 'debts' | 'valuations'> & Partial<Pick<VaultPayload, 'priceHistory'>>
 
 export type ValuationIndex = Map<string, Valuation[]>
 
@@ -83,8 +84,19 @@ interface ValueResult {
 
 const NO_VALUE: ValueResult = { value: 0, asOf: null }
 
-export function assetValueOn(asset: Asset, date: string, index: ValuationIndex, today: string): ValueResult {
+/** A date after every close, so a lookup finds the newest one. */
+const NEWEST_CLOSE = '9999-12-31'
+
+export function assetValueOn(asset: Asset, date: string, index: ValuationIndex, today: string, priceHistory?: VaultPayload['priceHistory']): ValueResult {
   if (isClosedOn(asset, date)) return NO_VALUE
+
+  // A precious-metals Asset with a weight is priced from the saved metal prices; before the first price it falls back to typed Valuations.
+  // For today it uses the newest saved close, even one dated tomorrow: Yahoo dates a futures session in UTC.
+  const holding = asset.valuationMode === ValuationMode.Calculated ? metalOf(asset) : undefined
+  if (holding) {
+    const priced = metalValueOn(holding, date >= today ? NEWEST_CLOSE : date, priceHistory)
+    if (priced) return { value: priced.value, asOf: priced.asOf > today ? today : priced.asOf }
+  }
 
   if (asset.valuationMode === ValuationMode.Calculated && isAccountAsset(asset)) {
     if (date >= today) {
@@ -168,7 +180,7 @@ function totalsOn(input: NetWorthInput, index: ValuationIndex, date: string, tod
   let investable = 0
   let belowTotal = 0
   for (const asset of input.assets) {
-    const { value } = assetValueOn(asset, date, index, today)
+    const { value } = assetValueOn(asset, date, index, today, input.priceHistory)
     const counted = countedValue(value, asset.sharePct)
     if (isBelowTotalKind(asset.kind)) {
       belowTotal += counted
@@ -213,7 +225,7 @@ export function buildNetWorth(input: NetWorthInput, date: string, today: string 
   })
 
   const assetLines: AssetLine[] = input.assets.map((asset) => {
-    const { value, asOf } = assetValueOn(asset, date, index, today)
+    const { value, asOf } = assetValueOn(asset, date, index, today, input.priceHistory)
     const counted = countedValue(value, asset.sharePct)
     const linked = debtLines.filter((d) => d.debt.linkedAssetId === asset.id)
     return {
@@ -246,6 +258,9 @@ export function earliestDataDate(input: NetWorthInput): string | null {
   for (const asset of input.assets) {
     const first = isAccountAsset(asset) && asset.valuationMode === ValuationMode.Calculated ? asset.balanceHistory?.[0]?.date : undefined
     if (first) dates.push(first)
+    const holding = asset.valuationMode === ValuationMode.Calculated ? metalOf(asset) : undefined
+    const firstClose = holding ? firstMetalCloseDate(input.priceHistory, holding.metal) : null
+    if (firstClose) dates.push(firstClose)
   }
   if (dates.length === 0) return null
   return dates.reduce((min, d) => (d < min ? d : min))

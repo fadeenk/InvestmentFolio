@@ -12,9 +12,11 @@ import type {
   CryptoIncomeType,
   DateFormat,
   ImportSource,
+  Metal,
   Theme,
   TimeRange,
   ValuationMode,
+  WeightUnit,
 } from './enums'
 /**
  * Top-level decrypted JSON payload stored inside the .foli vault file.
@@ -54,8 +56,10 @@ export interface VaultPayload {
   priceHistory: Record<string, PricePoint[]>
   metadata: VaultMetadata
   lastSyncSummary: SyncSummary | null
-  /** Google OAuth client ID for syncing balances to Google Sheets. */
-  googleSheetsClientId: string
+  /** Rates for the after-tax view. */
+  afterTaxSettings: AfterTaxSettings
+  /** Days after which a typed value is old, for each kind that has a reminder. 0 turns the reminder off. */
+  reminderDays: ReminderDays
   /** Read-only exchange and wallet keys for Sync. They live only in this encrypted file (ADR 0002). */
   exchangeConnections: ExchangeConnection[]
   /** Coins (upper-case tickers) the user marked worthless. Their Positions are worth 0. */
@@ -64,6 +68,34 @@ export interface VaultPayload {
   fundData: Record<string, FundProfile>
   /** What the user changed for one holding (upper-case symbol or name → override). */
   fundOverrides: Record<string, FundOverride>
+}
+
+/** The rates of the after-tax view. All are percentages from 0 to 100. */
+export interface AfterTaxSettings {
+  /** Tax on gains of lots held for more than a year. */
+  longTermRatePct: number
+  /** Tax on gains of lots held for a year or less. */
+  shortTermRatePct: number
+  /** Income tax on the whole balance of a traditional 401k or IRA. */
+  incomeRatePct: number
+  /** Selling costs of a property, as a percent of its value. */
+  propertySaleCostPct: number
+}
+
+/** The kinds that have a typed value and an old-value reminder. */
+export type ReminderKind = AssetKind.Property | AssetKind.Vehicle | AssetKind.PrivateInvestment | AssetKind.LentOut
+
+/** Days after which a typed value is old. 0 turns the reminder off. */
+export type ReminderDays = Record<ReminderKind, number>
+
+/** Weight and purity of a precious-metals Asset. With a weight, the app prices the Asset from Yahoo. */
+export interface MetalHolding {
+  metal: Metal
+  /** In `unit`. Above 0. */
+  weight: number
+  unit: WeightUnit
+  /** Percent of pure metal (24 karat is 100, 14 karat is 58.5). Above 0, at most 100. */
+  purityPct: number
 }
 
 /** Share of a fund in stock, bonds, cash and other. Fractions of the fund (0 to 1). */
@@ -202,6 +234,10 @@ export interface AssetBase {
 /** An Asset of any kind other than the account kinds (property, vehicle, metals, private investment, money lent out, unvested stock). */
 export interface OtherAsset extends AssetBase {
   kind: Exclude<AssetKind, AccountKind>
+  /** Precious metals only. While set, the value is calculated from the metal price. */
+  metal?: MetalHolding
+  /** Private investments only: the after-tax discount of this item (0 to 100). */
+  discountPct?: number
 }
 
 /** Anything the user owes. Its balance owed is kept as Valuations (positive numbers). */

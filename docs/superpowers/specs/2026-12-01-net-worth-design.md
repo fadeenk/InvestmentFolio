@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phases 1 and 2 are merged. Phase 4 is built on branch `ifolio-net-worth/phase-4` (sections 13 and 14). Phase 3 moved to a later Task. Phases 5 and 6 are design only.
+Status: phases 1 and 2 are merged. Phase 4 is built (sections 13 and 14). Phase 5 is built on branch `ifolio-net-worth/phase-5` (sections 15 and 16). Phase 3 moved to a later Task. Phase 6 is design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Two decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md) and [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md).
 
@@ -174,7 +174,7 @@ Each phase is one PR, and iFolio keeps working after each one.
 3. **Phase 2 (built, section 11):** crypto transaction rules, Coinbase and Etherscan sync, crypto tax report. Then load 2: the crypto tax tracker's `tracker.csv`.
 4. **Phase 3:** a Vestwell importer.
 5. **Phase 4 (built, section 13):** breakdowns and look-inside-funds data.
-6. **Phase 5:** after-tax view, metal prices, old-value reminders, CSV export. Remove the Google Sheets push.
+6. **Phase 5 (built, section 15):** after-tax view, metal prices, old-value reminders, CSV export. Remove the Google Sheets push.
 7. **Phase 6:** switch over.
 
 ### Phase 1 build
@@ -213,7 +213,7 @@ Target-date and mixed funds split across classes by their stock/bond/cash mix.
 
 ## 8. After the switch (phases 5 and 6)
 
-The "push to Google Sheets" button is removed. It writes to a personal sheet whose ID is in this public repo's code. JSON export stays, and CSV export is added.
+The "push to Google Sheets" button is removed (built in phase 5, section 15.6). It wrote to a personal sheet whose ID was in this public repo's code. JSON export stays, and CSV export is added (section 15.5).
 
 ## 9. Not in this plan
 
@@ -504,3 +504,84 @@ Chosen as minor and reversible, from the brief and this spec:
 - Fund data is fetched only when the user presses the button.
 - The Worker reads one symbol at a time with a 250 ms pause, so Yahoo does not rate-limit it. A request holds at most 10 symbols.
 - The overrides are keyed by symbol, so they work for a holding saved by name.
+
+## 15. Phase 5: after-tax view, metals, reminders, CSV
+
+Phase 5 adds the after-tax view, priced precious metals, old-value reminders and CSV export, and removes the Google Sheets push. The vocabulary is in [GLOSSARY.md](../../../GLOSSARY.md).
+
+### 15.1 Types and file format (schemaVersion 5)
+
+A new required field needs a `schemaVersion` bump, so the payload goes from `4` to `5`. A v4 file is upgraded on open and saved at once. An older build refuses a v5 file.
+
+- `afterTaxSettings`: `{ longTermRatePct, shortTermRatePct, incomeRatePct, propertySaleCostPct }`. Percentages from 0 to 100. Defaults: 15, 24, 22 and 8. The user sets them once per file.
+- `reminderDays`: days after which a typed value is old, for each of `property`, `vehicle`, `private-investment` and `lent-out`. Defaults: 90, 180, 180 and 90. `0` turns the reminder off for that kind.
+- `googleSheetsClientId` is removed from the payload type. The migration deletes it when it finds it, on every open.
+- An Asset of the kind `precious-metals` may have `metal`: `{ metal: 'gold' | 'silver', weight, unit: 'troy-oz' | 'gram', purityPct }`. Its value mode is `calculated` while `metal` is set and `typed` without it.
+- An Asset of the kind `private-investment` may have `discountPct` (0 to 100, default 0): the after-tax discount of that item.
+- New enums in `types/enums.ts`: `Metal` (`gold`, `silver`) and `WeightUnit` (`troy-oz`, `gram`).
+- The migration adds `afterTaxSettings` and `reminderDays` with defaults. It replaces a rate or an age that is not a number in range with the default. It drops a `metal` value with an unknown metal or unit, or a weight or purity that is not above 0. It forces `typed` on a non-account Asset that has no valid `metal`. It changes no record.
+
+### 15.2 After-tax view
+
+`utils/afterTax.ts` takes the Net worth snapshot, the Positions, the tax lots and `afterTaxSettings` and returns one row for each Asset plus totals. The app still saves only the market value. The view is a toggle on the Net worth page ("Market value" or "After tax").
+
+Each row shows the counted value (value × Share), the tax or cost, the after-tax value and a short basis label. Share applies to every amount.
+
+| Asset                                                          | After-tax value                                                                                              |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Cash account                                                   | Market value. No tax.                                                                                        |
+| Investment account of type brokerage (or an unknown type)      | Market value minus tax on the unrealized gain of its open tax lots.                                          |
+| Crypto account                                                 | Market value minus tax on the unrealized gain of its open tax lots (the crypto rules of 11.4, so LIFO lots). |
+| Investment account of type traditional IRA or traditional 401k | Market value × (1 − income tax rate), on the whole balance.                                                  |
+| Investment account of type Roth IRA, Roth 401k or HSA          | Market value. No tax.                                                                                        |
+| Property                                                       | Market value × (1 − sale cost %).                                                                            |
+| Private investment                                             | Market value × (1 − the item's discount %).                                                                  |
+| Vehicle, precious metals, money lent out, unvested stock       | Market value. No tax and no cost.                                                                            |
+
+- **Gain from tax lots.** For each open lot (`isOpen`, remaining quantity above 0): value = remaining quantity × the price of the Position of that account and symbol (the lot's own `currentValue` when there is no Position), cost = `adjustedCostBasis`, gain = value − cost. A lot is long term when it was held for 366 days or more (stock rule) or for more than one year (crypto rule, as in the report). The gains of each term are summed for one Asset. A net loss in one term offsets a gain in the other. Tax = long-term gain × long-term rate + short-term gain × short-term rate, never below 0 (a net loss gives no refund). Losses do not carry across Assets.
+- **Value with no lot.** The tax comes from the lots only. Cash in the account, and the value of a typed account that has no lots, carry no tax. An account of a taxable type with no open lots shows the label "No tax lots".
+- **Totals.** The after-tax total of Assets, the after-tax Net worth (Debts are not reduced) and the after-tax Investable assets. Assets shown under the total are listed with their market value and count in no total.
+- The history chart stays in market value.
+
+### 15.3 Precious metals
+
+- The user enters weight, unit and purity (a percent: 24 karat is 100, 14 karat is 58.5, a 999 silver bar is 99.9) on the form of a precious-metals Asset. The value is `weight in troy ounces × purity ÷ 100 × price per ounce`. A gram is 1/31.1034768 troy ounce.
+- Prices come from Yahoo through the Worker path that the stock prices use (`/api/market/history`): `GC=F` for gold and `SI=F` for silver. Both are futures prices in USD per troy ounce. The app saves them in `priceHistory` as `{ date, close }`.
+- **Refresh.** The Net worth page asks for new prices when it opens, at most once a day and only when the file has a metal holding. The button "Refresh metal prices" does it on demand. A first fetch reads one year of history, a later fetch one month. A failed fetch keeps the saved prices and shows a notice.
+- **History.** The value on a past date uses the newest saved close on or before that date. A date before the first saved close uses the typed Valuations, as a calculated account does.
+- **Today.** The value of today uses the newest saved close, even one dated tomorrow, because Yahoo dates a futures session in UTC. The page shows that close as dated today.
+- **Live check, 2026-12-01** (the Worker run locally, Yahoo live): `GET /api/market/history?symbol=GC%3DF&range=1mo` and the same for `SI%3DF` each gave 22 daily candles. The newest candle, dated 2026-12-02 in UTC, closed at 3598.90 for gold and 42.615 for silver. `GET /api/market/quotes?symbols=GC%3DF,SI%3DF` gave the same prices (previous close 3627.70 and 43.273).
+- An Asset with no weight stays typed. Setting a weight changes the value mode to `calculated`, and clearing it returns to `typed`. A calculated metals Asset is not on the Update balances screen.
+- The Allocation page treats metals as before (13.2).
+
+### 15.4 Old-value reminders
+
+`utils/reminders.ts` lists every open, typed Asset of the kinds property, vehicle, private investment and money lent out whose newest Valuation is older than the days in `reminderDays`, or that has no Valuation. The Net worth page shows the list with a link to Update balances, and the Update balances screen marks each row that is due. A Debt has no reminder.
+
+### 15.5 CSV export
+
+The Settings page has two CSV buttons beside the JSON export. Both leave out account numbers and exchange keys. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not read it as a formula.
+
+- **Net worth CSV:** one row for each Asset and Debt, with kind, name, owner, Share, investable flag, market value, counted value, after-tax counted value (Assets), date of the value, closed date and notes.
+- **Valuations CSV:** one row for each Valuation with the date, item name, kind and value.
+
+### 15.6 Removing the Google Sheets push
+
+The "Sync to Sheets" button, its composable, the settings section for the client ID, the Google Identity type file and the spreadsheet ID are removed. A file that still holds `googleSheetsClientId` opens: the migration deletes the field (15.1).
+
+## 16. Phase 5 decisions
+
+Chosen as minor and reversible, from the brief and this spec:
+
+- Default rates: 15% long term, 24% short term, 22% income tax. They are US-style guesses for a first run. The user sets their own per file.
+- The default startup discount is 0%, not 20%. The first user's old sheet already priced startups at 80%, and Load 1 kept those values, so a default discount would cut them twice. The user sets a discount per item once the typed value is a market value.
+- Vehicles and jewelry carry no after-tax cost, because Load 1 kept the car at 0.9 of its value.
+- The property sale cost defaults to 8% (from the brief). Load 1 stored real estate at market value, so this does not cut twice.
+- Reminder ages: property 90 days, vehicle 180 (from the brief), private investment 180, money lent out 90. They are set per file and per kind.
+- Metals use the futures symbols `GC=F` and `SI=F`. Yahoo's chart route reads them like any other symbol. Purity is a percent, so karat and fineness both work.
+- Metals gains are not taxed in the after-tax view (collectibles rates differ), and a metals Asset keeps no cost basis.
+- Losses offset gains inside one Asset only. Across Assets the app does not net them, so the estimate can be high for a user with losses in another account.
+- The view applies the rates to unrealized gains only. It does not model the tax bracket, state tax, the net investment income tax or the step-up at death.
+- The tax of a stock lot uses the Position price, because the stored `currentValue` of a stock lot is computed at the purchase price.
+- The metals refresh runs when the Net worth page opens, once a day, and only for a file that holds a metal. It sends only the two commodity symbols to the Worker.
+- The CSV export covers items and Valuations, not transactions. The JSON export stays the full export.

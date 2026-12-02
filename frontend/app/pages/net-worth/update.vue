@@ -13,6 +13,8 @@ const ui = useUiStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 const rows = computed(() => store.updateRows)
+/** Assets whose newest value is older than the limit of their kind. */
+const dueIds = computed(() => new Set(store.reminders.map((r) => r.assetId)))
 
 const date = ref(todayISO())
 /** Typed text per row key. A blank row means "no change". */
@@ -111,6 +113,9 @@ function save(): void {
                 <td class="px-3 py-2 text-right font-[var(--font-mono)] text-(--ui-text)">{{ row.lastValue === null ? '' : formatCurrency(row.lastValue) }}</td>
                 <td class="px-3 py-2 text-(--ui-text-muted)">
                   {{ ageLabel(row.ageDays) }}<template v-if="row.lastDate"> ({{ ui.formatDate(row.lastDate) }})</template>
+                  <span v-if="row.type === 'asset' && dueIds.has(row.id)" data-testid="due-badge" class="ml-1 font-semibold text-[var(--color-signal-red)]"
+                    >Due</span
+                  >
                 </td>
                 <td class="px-3 py-2 text-right">
                   <UInput

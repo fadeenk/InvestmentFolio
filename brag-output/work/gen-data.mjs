@@ -330,7 +330,6 @@ const payload = {
     deduplicatedCount: 0,
     errors: [],
   },
-  googleSheetsClientId: '',
   metadata: {
     displayPreferences: {
       theme: 'dark',

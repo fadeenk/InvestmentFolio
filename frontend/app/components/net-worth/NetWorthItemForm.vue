@@ -2,8 +2,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AssetKind, ValuationMode } from '~/types/enums'
-import { ASSET_KIND_LABELS, OTHER_KINDS, defaultInvestable, isAccountKind, isBelowTotalKind } from '~/utils/assetKinds'
+import { AssetKind, Metal, ValuationMode, WeightUnit } from '~/types/enums'
+import type { MetalHolding } from '~/types/vault'
+import { ASSET_KIND_LABELS, OTHER_KINDS, defaultInvestable, isAccountAsset, isAccountKind, isBelowTotalKind } from '~/utils/assetKinds'
+import { METAL_LABELS, WEIGHT_UNIT_LABELS, metalOf } from '~/utils/metals'
 import { todayISO } from '~/utils/netWorth'
 
 const props = defineProps<{
@@ -33,6 +35,13 @@ const form = reactive({
   initialDate: todayISO(),
   closed: false,
   closedOn: todayISO(),
+  /** Precious metals: typed text. A blank weight means the value is typed, not calculated. */
+  metal: Metal.Gold as Metal,
+  metalWeight: '',
+  metalUnit: WeightUnit.TroyOunce as WeightUnit,
+  metalPurity: '100',
+  /** Private investments: typed text. Blank means 0. */
+  discountPct: '',
 })
 const error = ref<string | null>(null)
 
@@ -50,6 +59,8 @@ const modeItems = [
   { label: 'Calculated from positions and prices', value: ValuationMode.Calculated },
   { label: 'Typed by me', value: ValuationMode.Typed },
 ]
+const metalItems = Object.values(Metal).map((m) => ({ label: METAL_LABELS[m], value: m as Metal }))
+const unitItems = Object.values(WeightUnit).map((u) => ({ label: WEIGHT_UNIT_LABELS[u], value: u as WeightUnit }))
 const linkItems = computed(() => [
   { label: 'None', value: null as string | null },
   ...(vault.payload?.assets ?? [])
@@ -75,6 +86,12 @@ function reset(): void {
   const closedOn = asset?.closedOn ?? debt?.closedOn ?? null
   form.closed = closedOn !== null
   form.closedOn = closedOn ?? todayISO()
+  const holding = asset ? metalOf(asset) : undefined
+  form.metal = holding?.metal ?? Metal.Gold
+  form.metalWeight = holding ? String(holding.weight) : ''
+  form.metalUnit = holding?.unit ?? WeightUnit.TroyOunce
+  form.metalPurity = holding ? String(holding.purityPct) : '100'
+  form.discountPct = asset && !isAccountAsset(asset) && asset.discountPct ? String(asset.discountPct) : ''
 }
 
 watch(
@@ -105,6 +122,22 @@ function firstValue(): number | undefined {
   return text === '' ? Number.NaN : Number(text)
 }
 
+function textNumber(text: string): number {
+  const stripped = text.replace(/[,\s]/g, '')
+  return stripped === '' ? Number.NaN : Number(stripped)
+}
+
+/** The weight and purity typed in the form; null when the weight is blank (the value stays typed). */
+function typedHolding(): MetalHolding | null {
+  if (form.metalWeight.trim() === '') return null
+  return { metal: form.metal, weight: textNumber(form.metalWeight), unit: form.metalUnit, purityPct: textNumber(form.metalPurity) }
+}
+
+/** The discount typed in the form; blank is 0. */
+function typedDiscount(): number {
+  return form.discountPct.trim() === '' ? 0 : textNumber(form.discountPct)
+}
+
 function submit(): void {
   error.value = null
   try {
@@ -120,6 +153,8 @@ function submit(): void {
           investable: form.investable,
           valuationMode: form.valuationMode,
           notes: form.notes,
+          ...(form.kind === AssetKind.PreciousMetals ? { metal: typedHolding() } : {}),
+          ...(form.kind === AssetKind.PrivateInvestment ? { discountPct: typedDiscount() } : {}),
         })
         store.setAssetClosed(id, form.closed ? form.closedOn : null)
       } else {
@@ -132,6 +167,8 @@ function submit(): void {
           notes: form.notes,
           initialValue: firstValue(),
           initialDate: form.initialDate,
+          metal: form.kind === AssetKind.PreciousMetals ? (typedHolding() ?? undefined) : undefined,
+          discountPct: form.kind === AssetKind.PrivateInvestment ? typedDiscount() : undefined,
         })
       }
     } else if (editedDebt.value) {
@@ -216,6 +253,35 @@ function remove(): void {
 
         <UFormField v-if="mode === 'debt'" label="Paid for" help="Link a loan to its asset to see equity.">
           <USelect v-model="form.linkedAssetId" :items="linkItems" aria-label="Linked asset" class="w-full" />
+        </UFormField>
+
+        <fieldset v-if="mode === 'asset' && form.kind === AssetKind.PreciousMetals" class="space-y-3 rounded-sm border border-(--ui-border) p-3">
+          <legend class="text-2xs px-1 tracking-wide text-(--ui-text-muted) uppercase">Price by weight</legend>
+          <p class="text-xs text-(--ui-text-muted)">
+            Enter a weight and the app prices this item every day from Yahoo. Leave the weight blank to type the value yourself.
+          </p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <UFormField label="Metal">
+              <USelect v-model="form.metal" :items="metalItems" aria-label="Metal" class="w-full" />
+            </UFormField>
+            <UFormField label="Unit">
+              <USelect v-model="form.metalUnit" :items="unitItems" aria-label="Weight unit" class="w-full" />
+            </UFormField>
+            <UFormField label="Weight">
+              <UInput v-model="form.metalWeight" inputmode="decimal" placeholder="Optional" aria-label="Metal weight" class="w-full" />
+            </UFormField>
+            <UFormField label="Purity %" help="24 karat is 100. 14 karat is 58.5. A 999 bar is 99.9.">
+              <UInput v-model="form.metalPurity" inputmode="decimal" aria-label="Metal purity percent" class="w-full" />
+            </UFormField>
+          </div>
+        </fieldset>
+
+        <UFormField
+          v-if="mode === 'asset' && form.kind === AssetKind.PrivateInvestment"
+          label="After-tax discount %"
+          help="Taken off this item in the after-tax view. Leave blank when the value already includes a discount."
+        >
+          <UInput v-model="form.discountPct" inputmode="decimal" placeholder="0" aria-label="After-tax discount percent" class="w-full" />
         </UFormField>
 
         <div v-if="!isEdit" class="grid gap-4 sm:grid-cols-2">

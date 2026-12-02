@@ -4,14 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '~/pages/settings.vue'
 import { useVaultStore } from '~/stores/vault.store'
 import { useDataStore } from '~/stores/data.store'
-import { CostBasisMethod, DateFormat, Theme, TimeRange } from '~/types/enums'
+import { useNetWorthStore } from '~/stores/netWorth.store'
+import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Theme, TimeRange } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
 
 function createPayload(): VaultPayload {
   const now = new Date().toISOString()
 
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     createdAt: now,
     lastSyncedAt: null,
     owners: [{ id: 'owner-me', name: 'Me' }],
@@ -25,7 +26,8 @@ function createPayload(): VaultPayload {
     dividends: [],
     priceHistory: {},
     lastSyncSummary: null,
-    googleSheetsClientId: '',
+    afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
+    reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
     exchangeConnections: [],
     worthlessCoins: [],
     fundData: {},
@@ -199,5 +201,159 @@ describe('settings page', () => {
     await button!.trigger('click')
 
     expect(rebuildCalled).toBe(true)
+  })
+
+  it('no longer offers the Google Sheets push', () => {
+    const text = mountPage().text()
+
+    expect(text).not.toContain('Google Sheets')
+    expect(text).not.toContain('OAuth')
+    expect(text).not.toContain('Client ID')
+  })
+})
+
+/** Catch what the page downloads. `names` holds the file name of each click on a download link. */
+function captureDownloads() {
+  const blobs: Blob[] = []
+  const names: string[] = []
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+  URL.createObjectURL = (value: Blob | MediaSource) => {
+    blobs.push(value as Blob)
+    return 'blob:test'
+  }
+  URL.revokeObjectURL = () => {}
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    names.push(this.download)
+  })
+  return {
+    blobs,
+    names,
+    restore() {
+      URL.createObjectURL = original.create
+      URL.revokeObjectURL = original.revoke
+    },
+  }
+}
+
+describe('settings page: CSV export', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const vault = useVaultStore()
+    vault.payload = createPayload()
+    vault.status = VaultStatus.UNLOCKED
+    const store = useNetWorthStore()
+    store.addAsset({ kind: AssetKind.Property, displayName: 'Sample house', initialValue: 400000, initialDate: '2025-01-01' })
+    useDataStore().addAccount({
+      bank: Bank.OTHER,
+      type: AccountType.BROKERAGE,
+      displayName: 'Sample brokerage',
+      accountNumber: '123456789',
+      initialBalance: 0,
+    })
+  })
+
+  it('downloads the items as a CSV file that has no account number', async () => {
+    const downloads = captureDownloads()
+    const wrapper = mountPage()
+    try {
+      await wrapper
+        .findAll('button')
+        .find((item) => item.text() === 'Export net worth CSV')!
+        .trigger('click')
+    } finally {
+      downloads.restore()
+    }
+
+    expect(downloads.names).toHaveLength(1)
+    expect(downloads.names[0]).toMatch(/^ifolio-net-worth-\d{4}-\d{2}-\d{2}\.csv$/)
+    expect(downloads.blobs[0]!.type).toBe('text/csv')
+    const text = await downloads.blobs[0]!.text()
+    expect(text.startsWith('Type,Kind,Name,Owner,Share %')).toBe(true)
+    expect(text).toContain('Asset,Property,Sample house,Me,100,No,Yes,400000,400000,368000,2025-01-01,,')
+    expect(text).toContain('Sample brokerage')
+    expect(text).not.toContain('123456789')
+  })
+
+  it('downloads the Valuations as a CSV file', async () => {
+    const downloads = captureDownloads()
+    const wrapper = mountPage()
+    try {
+      await wrapper
+        .findAll('button')
+        .find((item) => item.text() === 'Export valuations CSV')!
+        .trigger('click')
+    } finally {
+      downloads.restore()
+    }
+
+    expect(downloads.names[0]).toMatch(/^ifolio-valuations-\d{4}-\d{2}-\d{2}\.csv$/)
+    const text = await downloads.blobs[0]!.text()
+    expect(text).toBe('Date,Type,Kind,Name,Value,Note\r\n2025-01-01,Asset,Property,Sample house,400000,\r\n')
+  })
+})
+
+describe('settings page: after-tax rates and reminders', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const vault = useVaultStore()
+    vault.payload = createPayload()
+    vault.status = VaultStatus.UNLOCKED
+  })
+
+  it('shows the rates of the file', () => {
+    const wrapper = mountPage()
+
+    expect(wrapper.text()).toContain('After-tax rates and reminders')
+    expect((wrapper.find('input[aria-label="Long-term gains rate"]').element as HTMLInputElement).value).toBe('15')
+    expect((wrapper.find('input[aria-label="Short-term gains rate"]').element as HTMLInputElement).value).toBe('24')
+    expect((wrapper.find('input[aria-label="Income tax rate"]').element as HTMLInputElement).value).toBe('22')
+    expect((wrapper.find('input[aria-label="Property sale cost"]').element as HTMLInputElement).value).toBe('8')
+    expect((wrapper.find('input[aria-label="Property reminder days"]').element as HTMLInputElement).value).toBe('90')
+    expect((wrapper.find('input[aria-label="Vehicle reminder days"]').element as HTMLInputElement).value).toBe('180')
+  })
+
+  it('saves new rates and reminder ages in the file', async () => {
+    const vault = useVaultStore()
+    const wrapper = mountPage()
+
+    await wrapper.find('input[aria-label="Long-term gains rate"]').setValue('20')
+    await wrapper.find('input[aria-label="Property sale cost"]').setValue('6.5')
+    await wrapper.find('input[aria-label="Property reminder days"]').setValue('45')
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === 'Save rates and reminders')!
+      .trigger('click')
+
+    expect(vault.payload!.afterTaxSettings).toEqual({ longTermRatePct: 20, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 6.5 })
+    expect(vault.payload!.reminderDays.property).toBe(45)
+    expect(wrapper.text()).toContain('Saved')
+  })
+
+  it('shows an error and changes nothing for a rate above 100', async () => {
+    const vault = useVaultStore()
+    const wrapper = mountPage()
+
+    await wrapper.find('input[aria-label="Short-term gains rate"]').setValue('120')
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === 'Save rates and reminders')!
+      .trigger('click')
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('between 0 and 100')
+    expect(vault.payload!.afterTaxSettings.shortTermRatePct).toBe(24)
+  })
+
+  it('shows an error for a reminder age that is not a whole number', async () => {
+    const vault = useVaultStore()
+    const wrapper = mountPage()
+
+    await wrapper.find('input[aria-label="Vehicle reminder days"]').setValue('1.5')
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === 'Save rates and reminders')!
+      .trigger('click')
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('whole number')
+    expect(vault.payload!.reminderDays.vehicle).toBe(180)
   })
 })

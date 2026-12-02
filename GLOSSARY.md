@@ -68,6 +68,20 @@ _Avoid_: Custom data, correction
 Value that has no asset class yet, because the holding has no fund data and no override. The page lists these holdings.
 _Avoid_: Unknown (the stock details use "Unknown" for a missing region, size or sector)
 
+## After tax, metals and reminders
+
+**After-tax view**:
+A second view of the counted Assets, after tax and sale costs. It is an estimate from the rates in the file. The file keeps the market value.
+_Avoid_: Net-of-tax value, liquidation value
+
+**Old-value reminder**:
+A notice that the newest typed value of a property, vehicle, private investment or money lent out is older than the days set for its kind.
+_Avoid_: Stale value, alert
+
+**Metal holding**:
+The weight, unit and purity of a precious-metals Asset. With a weight, the app prices the Asset from the Yahoo gold or silver price instead of a typed value.
+_Avoid_: Bullion record
+
 ## Crypto
 
 **Crypto account**:

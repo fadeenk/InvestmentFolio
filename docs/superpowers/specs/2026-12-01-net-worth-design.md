@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phase 1 built on branch `ifolio-net-worth/phase-1`. Phases 2 to 6 are design only.
+Status: phase 1 is merged. Phase 2 is built on branch `ifolio-net-worth/phase-2` (sections 11 and 12). Phases 3 to 6 are design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Two decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md) and [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md).
 
@@ -171,7 +171,7 @@ Each phase is one PR, and iFolio keeps working after each one.
 
 1. **Phase 1 (built):** Asset, Debt, Valuation, Owner, Share, the two totals, the Update balances screen, a net-worth history line chart, the migration, this spec, the glossary and the 2 ADRs.
 2. **Load 1 (later, outside the repo):** a throwaway script writes the sheet history and the current items into a new `.iFolio` file, using the rules in section 4.
-3. **Phase 2:** crypto transaction rules, Coinbase and Etherscan sync, crypto tax report. Then load 2: the crypto tax tracker's `tracker.csv`.
+3. **Phase 2 (built, section 11):** crypto transaction rules, Coinbase and Etherscan sync, crypto tax report. Then load 2: the crypto tax tracker's `tracker.csv`.
 4. **Phase 3:** a Vestwell importer.
 5. **Phase 4:** breakdowns and look-inside-funds data.
 6. **Phase 5:** after-tax view, metal prices, old-value reminders, CSV export. Remove the Google Sheets push.
@@ -235,8 +235,152 @@ Settled with the project owner:
 Chosen as minor and reversible:
 
 - Precious metals and private investments are investable by default. Home, vehicle, money lent out and unvested stock are not.
-- The Net worth page adds non-account kinds. Investment and cash accounts are still added in Settings (they need a bank, type and account number). The Settings form picks the kind from the account type: cash for "CASH ONLY", investment for every other type. Crypto accounts arrive in phase 2.
+- The Net worth page adds non-account kinds. Investment and cash accounts are still added in Settings (they need a bank, type and account number). The Settings form picks the kind from the account type: cash for "CASH ONLY", investment for every other type. Crypto accounts are added on the Crypto page (phase 2).
 - A typed cash account keeps its Dashboard balance (`currentBalance` and `cashBalance`) equal to its newest Valuation. Price refreshes and ledger rebuilds do not change the balance of a typed account.
 - A migrated cash account becomes typed, so transactions imported into it no longer change its net-worth value.
 - Update balances applies one date to the whole save. A blank row means "no change".
 - The history chart samples at most about 120 points and covers the span from the first dated value to today.
+
+## 11. Phase 2: crypto
+
+Phase 2 adds the crypto rules, the Coinbase and Etherscan sync, and the crypto tax report. The vocabulary is in [GLOSSARY.md](../../../GLOSSARY.md).
+
+### 11.1 Types and file format (schemaVersion 3)
+
+A new enum value or a new required field needs a `schemaVersion` bump, so the payload goes from `2` to `3`. A v2 file is upgraded on open and saved at once, like the v1 upgrade. An older build refuses a v3 file ("saved by a newer version").
+
+- `TransactionType` gains `Staking`, `Earn`, `Airdrop` and `Mining` (crypto income).
+- `ImportSource` gains `COINBASE_SYNC` and `ETHERSCAN_SYNC`.
+- `Transaction` gains the optional `linkId`: the two legs of a coin-for-coin trade, or the two legs of a transfer between the user's own wallets, share one `linkId`.
+- `IncomeRecord.incomeType` may now be one of the four crypto income types.
+- The payload gains `exchangeConnections` (keys and addresses for Sync) and `worthlessCoins` (upper-case tickers). Both start empty.
+- `ExchangeConnection` is a Coinbase key (`keyName`, `privateKey`) or an Etherscan address (`apiKey`, `address`, `chainId`, `lastBlock`). Each points at the crypto Asset that holds its records and keeps `lastSyncedAt`. A connection whose Asset is gone is dropped on open. A connection with an unknown provider stops the open.
+
+The migration only adds the two payload fields. It changes no record.
+
+### 11.2 Crypto Assets
+
+Each exchange or wallet is one Asset of the `crypto` kind, calculated from its Positions. The Crypto page adds one (name and Owner). A closed one keeps its history and shows as closed (the Net worth page closes it). The USD that bought the coins is not kept in the Asset: a crypto Asset is worth its Positions only, and its `cashBalance` is 0. Fiat deposits and withdrawals are not records.
+
+### 11.3 Crypto record convention
+
+Records of a crypto account use `symbol` (coin ticker, upper case), `quantity` (coins, always positive: the type gives the direction), `price` (USD per coin at that moment) and `fees` (USD). The module `utils/cryptoLedger.ts` reads them; the stock ledger skips crypto accounts.
+
+| Type                                   | Meaning                                                     |
+| -------------------------------------- | ----------------------------------------------------------- |
+| `Buy`                                  | Coins acquired for USD. Cost = quantity × price + fees.     |
+| `Sell`                                 | Coins disposed for USD. Proceeds = quantity × price − fees. |
+| `TRANSFER_OUT`, `TRANSFER_IN`          | Coins moving between wallets (see 11.4).                    |
+| `Staking`, `Earn`, `Airdrop`, `Mining` | Income (see 11.4).                                          |
+
+Other types on a crypto account are ignored.
+
+### 11.4 Rules
+
+- **Coin-for-coin trade.** Two records with one `linkId`: a `Sell` of the coin given and a `Buy` of the coin received, both at the USD value of the trade. The sale realizes gain or loss; the purchase opens a lot with that USD value as cost. A fee goes on the `Buy` leg, so it adds to the new lot's cost.
+- **Transfer between own wallets.** A `TRANSFER_OUT` and a `TRANSFER_IN` with one `linkId`. The engine takes the lots from the source wallet (LIFO) and opens the same lots in the destination wallet with the original purchase date and cost. There is no gain. The coins that the network fee took (out quantity minus in quantity) are sold at the price on the out record, so a fee is a small disposal. A transfer in is never treated as earlier than its transfer out.
+- **A transfer with no partner.** A `TRANSFER_OUT` with no matching in-record leaves the user's wallets: its lots go and nothing is realized (as in the tracker). A `TRANSFER_IN` with no partner is a purchase at its price.
+- **Pairing.** Sync pairs the legs by itself (`autoLinkTransfers`): same coin, different wallets, the in leg arrives from 1 hour before to 3 days after the out leg, and its quantity is between 90% and 100% of the out quantity. Each leg pairs once, with the closest in time. A load script writes its own `linkId` values.
+- **Income.** `Staking`, `Earn`, `Airdrop` and `Mining` records are income at quantity × price (the USD value that day). Each one writes an `IncomeRecord` (tax year from the record date) and opens a lot whose cost is that income.
+- **Tax lots.** Lots are kept per wallet and per coin and sold newest first (LIFO). The rule is fixed for crypto accounts (the per-account cost basis setting does not apply). Rev. Proc. 2024-28 asks for per-wallet cost from 2025.
+- **Closed lots.** Every sale writes one `ClosedLot` for each lot it uses, also when the lot is only partly used. (The stock ledger writes one only when a lot is used up; that is left as it is.) Holding period: 366 days or more is long term, as in the stock ledger. The tax year is the year in the record's date text, which is the taxpayer's local date.
+- **Not enough lots.** A sale or transfer that needs more coins than the lots hold counts the missing coins with cost 0, bought on the day of the record. The Crypto page lists these records under "Check these records".
+- **Wash sales.** Crypto is left out. Every crypto lot has `isWashSale` false and `markWashSale` refuses a crypto lot.
+
+### 11.5 Positions, prices and values
+
+- A Position is the open quantity of one coin in one wallet. Its price comes from `utils/cryptoPrices.ts`.
+- **Price source.** Yahoo daily closes (`BTC-USD`) are saved in `priceHistory` as `{ date, close }`. A coin that Yahoo does not list uses the `price` of the user's own Buy, Sell and income records. When both exist, the newer one wins. A coin with no price at all uses its average cost.
+- **Price is old.** When the newest price is more than 7 days old, the coin keeps that price and the Crypto page shows "price is old" with its date and source.
+- **Worthless.** The user can mark a coin worthless on the Crypto page. Its price is 0 from then on, its cost stays, and the mark can be removed. Past dates keep their old prices.
+- **Value and history.** A crypto Asset's `currentBalance` is the sum of its Positions. `balanceHistory` is holdings × price on the date: one point a week, one a day for the last 30 days, and today's balance as the last point. The Net worth page reads it as it reads any calculated Asset.
+- The stock price refresh (`refreshMarketData`) skips crypto accounts, so a ticker such as `BTC` never goes to Yahoo as a stock.
+
+### 11.6 Sync
+
+Sync runs when the user presses Sync on the Crypto page. It needs the file unlocked and the Worker URL.
+
+1. For each connection, read the records (11.7 and 11.8) and build transactions.
+2. Skip every record whose `externalId` is already in the file. Ids are `coinbase:<id>` and `etherscan:<kind>:<hash>…`.
+3. Add the new transactions, pair transfers, rebuild lots and Positions, and save when the file has a writable handle.
+4. Fetch Yahoo prices for every coin in a crypto account (an Etherscan connection fetches them first, to value its records).
+5. A failing connection does not stop the others. The page shows what each one added, skipped and failed.
+
+Keys live only in the encrypted file (ADR 0002). The Sync summary is saved in `lastSyncSummary`.
+
+### 11.7 Coinbase
+
+The key is a Coinbase CDP key with "view" permission. The browser signs an ES256 JWT for each request (`sub` and `kid` = the key name, `iss` = `cdp`, `exp` = `nbf` + 120 seconds, `uri` = `GET api.coinbase.com<path>`) and posts it to the Worker. It reads `/v2/accounts` and `/v2/accounts/{id}/transactions`, newest first, 100 a page by cursor (`starting_after`). Paging an account stops at a page whose records are all in the file. The key may be a SEC1 `EC PRIVATE KEY` or a PKCS8 `PRIVATE KEY` in PEM form.
+
+| Coinbase type                                                                                          | iFolio record                                       |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| `buy`, `sell`, `advanced_trade_fill`, `trade`                                                          | `Buy` if the amount is positive, else `Sell`        |
+| `trade` (coin for coin)                                                                                | the same, and both legs share `coinbase-trade:<id>` |
+| `send`, `exchange_deposit`, `exchange_withdrawal`, `pro_deposit`, `pro_withdrawal`, `vault_withdrawal` | `TRANSFER_IN` or `TRANSFER_OUT` by the sign         |
+| `staking_reward`, `inflation_reward`                                                                   | `Staking`                                           |
+| `earn_payout`, `interest`                                                                              | `Earn`                                              |
+
+The USD value is the record's `native_amount`. Coinbase rounds it to cents, so a small reward would get a price of 0 or one that is far off. An income record therefore takes the Yahoo price of the day when Yahoo has one, and any other record takes it when its own price is 0 (`applyMarketPrices`). A record with no price at all is saved with price 0 and counted on the page.
+
+Coinbase lists staked ETH as `ETH2`. Both count as ETH, so `staking_transfer` and `retail_eth2_deprecation` (moves between them) are not records and are skipped.
+
+A record that is not completed, not in USD, empty or of another type is skipped and counted by reason on the Crypto page. A live check against a real account (3,713 records in 90 Coinbase accounts) showed these types with no rule: `fiat_deposit`, `fiat_withdrawal` (USD is not kept), `staking_transfer`, `retail_eth2_deprecation` (see above), and `asset_migration`, `tx` and `transfer`. The last three are skipped until the user decides what they are.
+
+### 11.8 Etherscan
+
+One connection is one address, read with Etherscan API v2 (`chainid`, `module=account`, `action` = `txlist`, `txlistinternal`, `tokentx`), 1,000 records a page, from the last block that was synced. The Worker builds the Etherscan URL, so no address or key is in a URL.
+
+- Normal transaction in: `TRANSFER_IN` of ETH. Out: `TRANSFER_OUT` of the value plus the gas fee. A transaction that moves no ETH (a contract call, or a failed one) is a `Sell` of the gas fee, "Network fee".
+- Internal transaction to the address: `TRANSFER_IN` of ETH.
+- Token transfer: `TRANSFER_IN` or `TRANSFER_OUT` of the token, with its own decimals.
+- USD value: the Yahoo price of the coin on the day. A record with no price is saved with price 0 and counted on the page.
+
+### 11.9 Worker pass-through
+
+- `POST /api/proxy/coinbase`, body `{ path, query }`, header `Authorization: Bearer <jwt>`. Only the paths `/v2/accounts` and `/v2/accounts/<id>/transactions` and the query keys `limit` and `starting_after` pass. The Worker sends a `GET` to Coinbase.
+- `POST /api/proxy/etherscan`, body `{ chainid, module, action, address, startblock, endblock, page, offset, sort }`, header `X-Etherscan-Key`. Only the three actions and a well-formed address pass. The Worker adds the key to the Etherscan URL.
+- Both answer with the upstream status and body. The Worker keeps no key, token, request or response and logs none. CORS allows the extra header.
+
+### 11.10 Crypto tax report
+
+`utils/cryptoReport.ts` builds the report for one tax year from `closedLots` and `dividends` of crypto accounts.
+
+- **Sales (like form 8949):** one row for each lot sold: description (quantity and coin), date acquired, date sold, proceeds, cost basis, gain or loss, term, wallet. Totals for short term, long term and all. A CSV download has the form's columns.
+- **Income (like the 1099 totals):** the sum for each income type and the total.
+- The page is `/crypto/tax`. The year list holds every year with a crypto sale or income.
+
+### 11.11 Load 2 (outside the repo)
+
+A one-time script loads `tracker.csv` into the file with these rules. The CSV has 8 `Type` values, 9 `Exchange` values, 10 `Account` values and one `Wallet` value.
+
+| Tracker type                                | iFolio                                                                                                                  |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Trade                                       | a `Sell` of the sold coin and a `Buy` of the bought coin, one `linkId`, at the two fiat values; a fee goes on the `Buy` |
+| Withdraw and Deposit with one Transfer-Code | a `TRANSFER_OUT` and a `TRANSFER_IN`, one `linkId`; out quantity = withdrawn amount plus a fee in the same coin         |
+| Deposit with no Transfer-Code               | a `Buy` at the fiat value                                                                                               |
+| Withdraw with no Transfer-Code              | an unpaired `TRANSFER_OUT`                                                                                              |
+| Dividend                                    | `Staking`, or `Earn` when the comment says Earn, at the fiat value                                                      |
+| Airdrop, Mining                             | `Airdrop`, `Mining`                                                                                                     |
+| Expense                                     | a `Sell` at the fiat value                                                                                              |
+| Lost                                        | a `Sell` at its fiat value                                                                                              |
+
+Each `Exchange` becomes one crypto Asset (the `Account` values are sub-accounts of it and go to the same Asset). Exchanges that no longer exist get `closedOn`. The `Wallet` column has one value and is ignored. A `Transfer-Code` on other types is ignored. The script writes `price` as fiat value ÷ quantity.
+
+## 12. Phase 2 decisions
+
+Chosen as minor and reversible, from the brief and this spec:
+
+- Crypto lots are always LIFO. The cost basis setting of an account does not change them.
+- A crypto Asset holds no USD cash. Fiat deposits and withdrawals are not records.
+- Network-fee coins in a transfer are sold at the out price. An unpaired transfer out realizes nothing. An unpaired transfer in is a purchase.
+- Sync pairs transfers by amount and time (1 hour before to 3 days after, 90% to 100% of the amount).
+- Missing lots count at cost 0 and show as a warning.
+- Every partial sale writes a `ClosedLot` (the stock ledger keeps its own behavior).
+- A trade fee goes on the purchase leg.
+- The Worker proxy takes `POST` bodies, so no address or key is in a URL. The Etherscan key travels in the `X-Etherscan-Key` header.
+- Yahoo prices are saved as `{ date, close }` only. "Price is old" starts after 7 days.
+- The balance history of a crypto Asset is weekly, then daily for the last 30 days.
+- The Crypto page (`/crypto`) holds Sync, prices, coins, accounts and connections. The report is `/crypto/tax`.
+- Unmapped Coinbase types are skipped and counted, not guessed (`asset_migration`, `tx` and `transfer` showed up in a live check).
+- Staked ETH (`ETH2`) counts as ETH.
+- Income records take the Yahoo price of the day when there is one, because Coinbase rounds USD values to cents.

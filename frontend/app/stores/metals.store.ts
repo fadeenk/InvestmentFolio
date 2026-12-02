@@ -42,6 +42,7 @@ export const useMetalsStore = defineStore('metals', () => {
         state.value = 'idle'
       }
     },
+    { flush: 'sync' },
   )
 
   const isRefreshing = computed(() => state.value === 'syncing')
@@ -108,6 +109,9 @@ export const useMetalsStore = defineStore('metals', () => {
         }
       }
 
+      // A read for a file that was locked or replaced says nothing about the file that is open now.
+      if (vault.payload !== payload) return failed.length === 0
+
       if (failed.length > 0) {
         const saveFailed = failed.includes('save')
         const metalsFailed = failed.filter((f) => f !== 'save')
@@ -129,7 +133,7 @@ export const useMetalsStore = defineStore('metals', () => {
 
   /** Read the prices of held metals that have none or an old one. Asks at most once a day for each metal. */
   async function refreshIfDue(fetchImpl: typeof fetch = fetch): Promise<void> {
-    if (!vault.payload) return
+    if (!vault.payload || isRefreshing.value) return
     const today = todayISO()
     const due = held.value.filter((metal) => {
       if (lastAutoAttempt.get(metal) === today) return false

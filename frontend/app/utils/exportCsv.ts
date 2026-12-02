@@ -75,7 +75,7 @@ export function buildItemsCsv(snapshot: NetWorthSnapshot, afterTax: AfterTaxResu
       line.ownerName,
       debt.sharePct,
       false,
-      true,
+      !line.isClosed,
       line.value,
       line.counted,
       null,

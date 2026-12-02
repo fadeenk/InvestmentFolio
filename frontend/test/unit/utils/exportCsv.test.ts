@@ -149,6 +149,13 @@ describe('buildItemsCsv', () => {
     expect(lines(csvFor(sample()))).toContain('Debt,Debt,Sample mortgage,Me,100,No,Yes,300000,300000,,2025-06-01,,')
   })
 
+  it('marks a closed Debt as not in the total', () => {
+    const input = sample()
+    input.debts.push({ id: 'old', displayName: 'Sample paid-off loan', ownerId: 'o1', sharePct: 100, linkedAssetId: null, closedOn: '2025-03-01', notes: '' })
+
+    expect(lines(csvFor(input))).toContain('Debt,Debt,Sample paid-off loan,Me,100,No,No,0,0,,,2025-03-01,')
+  })
+
   it('leaves out account numbers', () => {
     expect(csvFor(sample())).not.toContain('123456789')
   })

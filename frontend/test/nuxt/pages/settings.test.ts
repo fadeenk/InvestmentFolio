@@ -11,7 +11,7 @@ function createPayload(): VaultPayload {
   const now = new Date().toISOString()
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt: now,
     lastSyncedAt: null,
     owners: [{ id: 'owner-me', name: 'Me' }],
@@ -26,6 +26,8 @@ function createPayload(): VaultPayload {
     priceHistory: {},
     lastSyncSummary: null,
     googleSheetsClientId: '',
+    exchangeConnections: [],
+    worthlessCoins: [],
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,
@@ -120,6 +122,66 @@ describe('settings page', () => {
 
     expect(changeSpy).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('New passphrase and confirmation do not match.')
+  })
+
+  it('leaves the exchange keys out of the JSON export', async () => {
+    const vault = useVaultStore()
+    vault.payload!.exchangeConnections = [
+      {
+        id: 'x1',
+        provider: 'etherscan',
+        accountId: 'c1',
+        lastSyncedAt: null,
+        startDate: null,
+        apiKey: 'madeupkey-for-export-test',
+        address: `0x${'a'.repeat(40)}`,
+        chainId: 1,
+        lastBlock: 0,
+      },
+    ]
+    let blob: Blob | undefined
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+    URL.createObjectURL = (value: Blob | MediaSource) => {
+      blob = value as Blob
+      return 'blob:test'
+    }
+    URL.revokeObjectURL = () => {}
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const wrapper = mountPage()
+    try {
+      await wrapper
+        .findAll('button')
+        .find((item) => item.text() === 'Export vault JSON')!
+        .trigger('click')
+    } finally {
+      URL.createObjectURL = original.create
+      URL.revokeObjectURL = original.revoke
+    }
+
+    const text = await blob!.text()
+    expect(text).not.toContain('madeupkey-for-export-test')
+    expect(JSON.parse(text).exchangeConnections).toEqual([])
+    expect(vault.payload!.exchangeConnections).toHaveLength(1)
+  })
+
+  it('deletes the exchange keys with the rest of the vault data', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+    const vault = useVaultStore()
+    vault.payload!.exchangeConnections = [
+      { id: 'x1', provider: 'coinbase', accountId: 'c1', lastSyncedAt: null, startDate: null, keyName: 'organizations/o/apiKeys/k', privateKey: 'PEM' },
+    ]
+    vault.payload!.worthlessCoins = ['ABC']
+
+    const wrapper = mountPage()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === 'Delete vault data')!
+      .trigger('click')
+
+    expect(vault.payload!.exchangeConnections).toEqual([])
+    expect(vault.payload!.worthlessCoins).toEqual([])
+    expect(vault.payload!.closedLots).toEqual([])
   })
 
   it('triggers rebuildLedger on confirmation', async () => {

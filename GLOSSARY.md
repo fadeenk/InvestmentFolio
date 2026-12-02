@@ -43,5 +43,26 @@ The quantity of one security or coin that one account holds, with its price and 
 _Avoid_: Holding, lot
 
 **Tax lot**:
-One purchase of a Position, kept with its date and cost so the app can work out gain or loss on a sale.
+One purchase of a Position, kept with its date and cost so the app can work out gain or loss on a sale. Crypto lots are kept per wallet and sold newest first (LIFO).
 _Avoid_: Cost basis record, batch
+
+## Crypto
+
+**Crypto account**:
+An Asset of the crypto kind: one exchange or one wallet. Its value is its Positions at coin prices.
+_Avoid_: Wallet (a wallet is one kind of crypto account), portfolio
+
+**Transfer**:
+Coins that move between two of the user's own crypto accounts. A Transfer moves the tax lots and their cost and has no gain or loss.
+_Avoid_: Withdrawal, deposit (these are the two legs of a Transfer)
+
+**Crypto income**:
+Staking, earn, airdrop and mining rewards. Each is income at its USD value that day, and each starts a tax lot with that value as cost.
+_Avoid_: Dividend (stock income)
+
+**Sync**:
+The action that reads new records from Coinbase and Etherscan with the keys saved in the file. Records already in the file are skipped.
+_Avoid_: Import (an import reads a file the user picks)
+
+**Price is old**:
+A coin whose newest price is more than 7 days old. The app keeps that price and shows the label.

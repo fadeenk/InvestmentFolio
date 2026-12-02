@@ -21,7 +21,7 @@ import { TermType } from '@/types/vault'
 import { randomUUID } from '@/utils/crypto'
 import { recalculateDerivedDataFromTransactions } from '@/utils/ledger'
 import { generateBalanceHistories, useMarketStore } from '@/stores/market.store'
-import { accountsOf } from '@/utils/accounts'
+import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
 import { todayISO } from '@/utils/netWorth'
 
@@ -704,6 +704,7 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.mutatePayload((p) => {
       const lot = p.taxLots.find((l) => l.id === lotId)
       if (!lot) throw new Error(`Lot ${lotId} not found`)
+      if (cryptoAccountIds(p).has(lot.accountId)) throw new Error('Crypto is left out of the wash-sale check')
       lot.isWashSale = true
       lot.washSaleDisallowedLoss = disallowedLoss
       lot.adjustedCostBasis = lot.costBasis + disallowedLoss

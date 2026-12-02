@@ -5,6 +5,7 @@ import type {
   TransactionType,
   AssetType,
   CostBasisMethod,
+  CryptoIncomeType,
   DateFormat,
   ImportSource,
   Theme,
@@ -51,7 +52,48 @@ export interface VaultPayload {
   lastSyncSummary: SyncSummary | null
   /** Google OAuth client ID for syncing balances to Google Sheets. */
   googleSheetsClientId: string
+  /** Read-only exchange and wallet keys for Sync. They live only in this encrypted file (ADR 0002). */
+  exchangeConnections: ExchangeConnection[]
+  /** Coins (upper-case tickers) the user marked worthless. Their Positions are worth 0. */
+  worthlessCoins: string[]
 }
+
+export type ExchangeProvider = 'coinbase' | 'etherscan'
+
+interface ExchangeConnectionBase {
+  id: string
+  /** The crypto Asset that holds the records this connection syncs. */
+  accountId: string
+  /** ISO 8601 timestamp of the last successful Sync; null before the first one. */
+  lastSyncedAt: string | null
+  /**
+   * First date (YYYY-MM-DD) that Sync keeps. Records before it are ignored. Set it to the day after the
+   * last record of a history that a script loaded, so Sync does not add that history again. Null keeps all.
+   */
+  startDate: string | null
+}
+
+/** A Coinbase API key (the CDP "view" kind). The browser signs each request with the private key. */
+export interface CoinbaseConnection extends ExchangeConnectionBase {
+  provider: 'coinbase'
+  /** The key name, for example `organizations/.../apiKeys/...`. */
+  keyName: string
+  /** PEM text of the EC private key. */
+  privateKey: string
+}
+
+/** One Ethereum address read through Etherscan. */
+export interface EtherscanConnection extends ExchangeConnectionBase {
+  provider: 'etherscan'
+  apiKey: string
+  address: string
+  /** Chain id for Etherscan API v2 (1 is Ethereum mainnet). */
+  chainId: number
+  /** Highest block already synced; the next Sync starts here. 0 before the first one. */
+  lastBlock: number
+}
+
+export type ExchangeConnection = CoinbaseConnection | EtherscanConnection
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Vault metadata & user preferences
@@ -172,6 +214,11 @@ export interface Transaction {
   /** Optional free-text note added by the user. */
   notes: string | null
   /**
+   * Pairs the two legs of a coin-for-coin trade (a Sell and a Buy) or of a transfer between the
+   * user's own wallets (a TRANSFER_OUT and a TRANSFER_IN). Crypto accounts only.
+   */
+  linkId?: string | null
+  /**
    * For SELL transactions: IDs of the tax lots this sale was matched against.
    * Populated after lot matching is run.
    */
@@ -267,7 +314,7 @@ export interface IncomeRecord {
    * Granular income sub-type. Mirrors a subset of TransactionType values
    * relevant to income.
    */
-  incomeType: TransactionType.Dividend | TransactionType.Interest
+  incomeType: TransactionType.Dividend | TransactionType.Interest | CryptoIncomeType
   amount: number
   taxYear: number
 }

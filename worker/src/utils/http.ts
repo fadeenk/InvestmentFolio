@@ -23,7 +23,7 @@ export function redirectResponse(location: string, status = 302): Response {
 }
 
 const CORS_ALLOWED_METHODS = 'GET,POST,OPTIONS'
-const CORS_ALLOWED_HEADERS = 'Content-Type,Authorization'
+const CORS_ALLOWED_HEADERS = 'Content-Type,Authorization,X-Etherscan-Key'
 
 function resolveCorsOrigin(request: Request, frontendOrigin: string): string {
 	const requestOrigin = request.headers.get('Origin')

@@ -97,10 +97,10 @@ describe('normalizePayload: v1 to v2', () => {
   })
 })
 
-describe('normalizePayload: v2 written by a script', () => {
+describe('normalizePayload: current version written by a script', () => {
   it('does not report a migration and fills defaults', () => {
     const { payload, migrated } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house' }],
       debts: [{ id: 'd1', displayName: 'Sample mortgage', linkedAssetId: 'a1' }],
@@ -122,7 +122,7 @@ describe('normalizePayload: v2 written by a script', () => {
 
   it('fills the account fields an account-kind asset needs', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Investment, displayName: 'Sample fund' }],
     })
@@ -140,7 +140,7 @@ describe('normalizePayload: v2 written by a script', () => {
 
   it('keeps history items that end on a date', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sold house', closedOn: '2024-06-30' }],
       valuations: [{ id: 'v1', itemId: 'a1', date: '2024-01-01', value: 300000 }],
@@ -152,7 +152,7 @@ describe('normalizePayload: v2 written by a script', () => {
 
   it('drops Valuations that point at nothing or have bad dates or values', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Vehicle, displayName: 'Sample car' }],
       valuations: [
@@ -168,7 +168,7 @@ describe('normalizePayload: v2 written by a script', () => {
 
   it('keeps the last Valuation when an item has two on one date', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Vehicle, displayName: 'Sample car' }],
       valuations: [
@@ -183,7 +183,7 @@ describe('normalizePayload: v2 written by a script', () => {
 
   it('moves an item with an unknown owner to the first owner and clamps the share', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house', ownerId: 'gone', sharePct: 150 }],
     })
@@ -193,7 +193,7 @@ describe('normalizePayload: v2 written by a script', () => {
 
   it('removes a link to an asset that does not exist', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [],
       debts: [{ id: 'd1', displayName: 'Sample loan', linkedAssetId: 'missing' }],
@@ -203,7 +203,7 @@ describe('normalizePayload: v2 written by a script', () => {
   })
 
   it('adds the owner Me when the list is empty', () => {
-    const { payload } = normalizePayload({ schemaVersion: 2, owners: [] })
+    const { payload } = normalizePayload({ schemaVersion: 3, owners: [] })
 
     expect(payload.owners).toHaveLength(1)
     expect(payload.owners[0]!.name).toBe('Me')
@@ -244,9 +244,9 @@ describe('normalizePayload: values it does not know', () => {
   })
 
   it('refuses a file with an asset kind or a value mode it does not know', () => {
-    const withKind = { schemaVersion: 2, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'timeshare', displayName: 'Sample' }] }
+    const withKind = { schemaVersion: 3, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'timeshare', displayName: 'Sample' }] }
     const withMode = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Vehicle, valuationMode: 'estimated', displayName: 'Sample' }],
     }
@@ -269,7 +269,7 @@ describe('normalizePayload: values it does not know', () => {
 describe('normalizePayload: a minimal file from a load script', () => {
   it('fills every top-level field so the app can open it', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house' }],
     })
@@ -289,7 +289,7 @@ describe('normalizePayload: a minimal file from a load script', () => {
 
   it('keeps the metadata fields it finds', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 2,
+      schemaVersion: 3,
       metadata: { displayPreferences: { theme: 'dark' }, costBasisMethodByAccount: { a1: 'LIFO' }, lastSavedAt: '2025-01-01T00:00:00.000Z', extra: 1 },
     })
 
@@ -298,5 +298,97 @@ describe('normalizePayload: a minimal file from a load script', () => {
     expect(payload.metadata.costBasisMethodByAccount).toEqual({ a1: 'LIFO' })
     expect(payload.metadata.lastSavedAt).toBe('2025-01-01T00:00:00.000Z')
     expect((payload.metadata as unknown as Record<string, unknown>).extra).toBe(1)
+  })
+})
+
+describe('normalizePayload: v2 to v3', () => {
+  it('reports a migration and adds the crypto fields', () => {
+    const { payload, migrated } = normalizePayload({
+      schemaVersion: 2,
+      owners: [{ id: 'o1', name: 'Me' }],
+      assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house' }],
+    })
+
+    expect(migrated).toBe(true)
+    expect(payload.schemaVersion).toBe(3)
+    expect(payload.exchangeConnections).toEqual([])
+    expect(payload.worthlessCoins).toEqual([])
+    expect(payload.assets).toHaveLength(1)
+  })
+
+  it('does not treat a v2 file as a v1 file (no accounts are read, no Owner is added)', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 2,
+      owners: [{ id: 'o9', name: 'Joint' }],
+      accounts: [{ id: 'ignored', displayName: 'Not an asset' }],
+    })
+
+    expect(payload.owners.map((o) => o.id)).toEqual(['o9'])
+    expect(payload.assets).toEqual([])
+  })
+})
+
+describe('normalizePayload: crypto fields', () => {
+  const base = { schemaVersion: 3, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'c1', kind: AssetKind.Crypto, displayName: 'Sample exchange' }] }
+
+  it('makes a crypto account calculated by default', () => {
+    const { payload } = normalizePayload(base)
+
+    expect(payload.assets[0]).toMatchObject({ kind: AssetKind.Crypto, valuationMode: ValuationMode.Calculated })
+  })
+
+  it('keeps a connection and fills its missing fields', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      exchangeConnections: [
+        { id: 'x1', provider: 'coinbase', accountId: 'c1', keyName: 'organizations/o/apiKeys/k', privateKey: 'PEM' },
+        { id: 'x2', provider: 'etherscan', accountId: 'c1', apiKey: 'key', address: '0x0' },
+      ],
+    })
+
+    expect(payload.exchangeConnections[0]).toMatchObject({ provider: 'coinbase', keyName: 'organizations/o/apiKeys/k', lastSyncedAt: null, startDate: null })
+    expect(payload.exchangeConnections[1]).toMatchObject({ provider: 'etherscan', chainId: 1, lastBlock: 0, lastSyncedAt: null, startDate: null })
+  })
+
+  it('keeps a start date and drops one that is not a date', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      exchangeConnections: [
+        { id: 'x1', provider: 'coinbase', accountId: 'c1', keyName: 'k', privateKey: 'p', startDate: '2026-11-26' },
+        { id: 'x2', provider: 'coinbase', accountId: 'c1', keyName: 'k', privateKey: 'p', startDate: 'yesterday' },
+      ],
+    })
+
+    expect(payload.exchangeConnections.map((c) => c.startDate)).toEqual(['2026-11-26', null])
+  })
+
+  it('drops a connection that points at an account that is not a crypto account', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 3,
+      owners: [{ id: 'o1', name: 'Me' }],
+      assets: [{ id: 'p1', kind: AssetKind.Property, displayName: 'Sample house' }],
+      exchangeConnections: [{ id: 'x1', provider: 'coinbase', accountId: 'p1', keyName: 'k', privateKey: 'p' }],
+    })
+
+    expect(payload.exchangeConnections).toEqual([])
+  })
+
+  it('drops a connection whose crypto account is gone', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      exchangeConnections: [{ id: 'x1', provider: 'coinbase', accountId: 'missing', keyName: 'k', privateKey: 'p' }],
+    })
+
+    expect(payload.exchangeConnections).toEqual([])
+  })
+
+  it('refuses a connection with a provider it does not know', () => {
+    expect(() => normalizePayload({ ...base, exchangeConnections: [{ id: 'x1', provider: 'kraken', accountId: 'c1' }] })).toThrow('does not know')
+  })
+
+  it('upper-cases and de-duplicates the worthless coins', () => {
+    const { payload } = normalizePayload({ ...base, worthlessCoins: ['abc', 'ABC', 7, 'xyz'] })
+
+    expect(payload.worthlessCoins).toEqual(['ABC', 'XYZ'])
   })
 })

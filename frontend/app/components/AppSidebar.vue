@@ -9,6 +9,7 @@ const navItems = [
   { label: 'Positions', icon: 'i-lucide-bar-chart-3', to: '/positions' },
   { label: 'Transactions', icon: 'i-lucide-arrow-left-right', to: '/transactions' },
   { label: 'Income', icon: 'i-lucide-trending-up', to: '/income' },
+  { label: 'Crypto', icon: 'i-lucide-bitcoin', to: '/crypto' },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
 ]
 

@@ -2,9 +2,9 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useVaultStore } from './vault.store'
 import { getWorkerBaseUrl } from '@/utils/worker'
-import { AssetType, TransactionType, ValuationMode } from '@/types/enums'
+import { AssetKind, AssetType, TransactionType, ValuationMode } from '@/types/enums'
 import { SyncStatus } from '@/types/vault'
-import { accountsOf } from '@/utils/accounts'
+import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { transactionCashDelta } from '@/utils/ledger'
 import type { BalancePoint, Position, PricePoint, VaultPayload } from '@/types/vault'
 
@@ -58,11 +58,14 @@ export const useMarketStore = defineStore('market', () => {
     try {
       const payload = vaultStore.payload
 
-      const latestPositions = latestByAccountSymbol(payload.positions)
+      // Coin prices come from the crypto Sync, so coin tickers (BTC) must not go to Yahoo as stock symbols.
+      const cryptoIds = cryptoAccountIds(payload)
+      const latestPositions = latestByAccountSymbol(payload.positions.filter((p) => !cryptoIds.has(p.accountId)))
       const openPositions = latestPositions.filter((p) => p.quantity > 0)
 
       const symbolToAssetType = new Map<string, AssetType>()
       for (const t of payload.transactions) {
+        if (cryptoIds.has(t.accountId)) continue
         if (t.symbol && !symbolToAssetType.has(t.symbol)) {
           symbolToAssetType.set(t.symbol, t.assetType)
         }
@@ -99,12 +102,15 @@ export const useMarketStore = defineStore('market', () => {
 
       progress.value = { current: 0, total: uniqueSymbolsToFetch.length }
 
+      // The history range is sized from stock records only: crypto tickers never go to Yahoo as stock symbols.
+      const stockTransactions = payload.transactions.filter((t) => !cryptoIds.has(t.accountId))
+
       const mergedData = new Map<string, PricePoint[]>()
       for (let i = 0; i < uniqueSymbolsToFetch.length; i++) {
         const symbol = uniqueSymbolsToFetch[i]!
         const cached = payload.priceHistory[symbol] ?? []
 
-        const range = getSymbolRange(symbol, cached, payload.transactions)
+        const range = getSymbolRange(symbol, cached, stockTransactions)
 
         if (range) {
           try {
@@ -145,7 +151,7 @@ export const useMarketStore = defineStore('market', () => {
       })
 
       vaultStore.mutatePayload((p) => {
-        updatePositionPrices(p, cashEqSymbols, quotes)
+        updatePositionPrices(p, cashEqSymbols, quotes, cryptoAccountIds(p))
       })
 
       if (vaultStore.fileHandle) {
@@ -209,7 +215,8 @@ export function generateBalanceHistories(payload: VaultPayload, symbolToAssetTyp
   const endDate = new Date()
 
   // A typed account keeps the value the user typed: its balance does not come from transactions and prices.
-  for (const account of accountsOf(payload).filter((a) => a.valuationMode !== ValuationMode.Typed)) {
+  // Crypto accounts are valued by the crypto ledger, from coin prices.
+  for (const account of accountsOf(payload).filter((a) => a.valuationMode !== ValuationMode.Typed && a.kind !== AssetKind.Crypto)) {
     const accountTxs = txByAccount.get(account.id) ?? []
     const history: BalancePoint[] = []
 
@@ -265,10 +272,16 @@ export function generateBalanceHistories(payload: VaultPayload, symbolToAssetTyp
   }
 }
 
-function updatePositionPrices(payload: VaultPayload, cashEqSymbols: Set<string>, quotes?: Record<string, { price: number; previousClose: number }>): void {
+function updatePositionPrices(
+  payload: VaultPayload,
+  cashEqSymbols: Set<string>,
+  quotes?: Record<string, { price: number; previousClose: number }>,
+  skipAccountIds: ReadonlySet<string> = new Set(),
+): void {
   const latestIdx = new Map<string, number>()
   for (let i = payload.positions.length - 1; i >= 0; i--) {
     const p = payload.positions[i]!
+    if (skipAccountIds.has(p.accountId)) continue
     const key = `${p.accountId}::${p.symbol}`
     if (!latestIdx.has(key)) latestIdx.set(key, i)
   }

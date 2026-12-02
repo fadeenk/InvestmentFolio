@@ -1,10 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // utils/migrate.ts
 //
-// Turns a decrypted payload into the current shape (schemaVersion 2).
+// Turns a decrypted payload into the current shape (schemaVersion 3).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
-//   • v2 files (also those written by a load script): missing fields get
+//   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
+//   • v3 files (also those written by a load script): missing fields get
 //     defaults and records that point at nothing are dropped.
 // The payload is changed in place so fields this module does not know survive.
 //
@@ -15,12 +16,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, ValuationMode } from '@/types/enums'
-import type { Asset, Debt, Owner, Valuation, VaultPayload } from '@/types/vault'
+import type { Asset, Debt, ExchangeConnection, Owner, Valuation, VaultPayload } from '@/types/vault'
 import { defaultInvestable, defaultValuationMode, isAccountKind, kindForAccountType } from '@/utils/assetKinds'
 import { randomUUID } from '@/utils/crypto'
 import { localDate, todayISO } from '@/utils/netWorth'
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -94,6 +95,8 @@ export function createEmptyPayload(): VaultPayload {
     priceHistory: {},
     lastSyncSummary: null,
     googleSheetsClientId: '',
+    exchangeConnections: [],
+    worthlessCoins: [],
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,
@@ -167,6 +170,32 @@ function normalizeDebt(raw: Loose, ownerIds: Set<string>, defaultOwnerId: string
   }
 }
 
+function normalizeConnection(raw: Loose, cryptoAssetIds: Set<string>): ExchangeConnection | null {
+  const accountId = asString(raw.accountId, '')
+  if (!cryptoAssetIds.has(accountId)) return null
+  const base = {
+    ...raw,
+    id: asString(raw.id, '') || randomUUID(),
+    accountId,
+    lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : null,
+    startDate: asDateOrNull(raw.startDate),
+  }
+  if (raw.provider === 'coinbase') {
+    return { ...base, provider: 'coinbase', keyName: asString(raw.keyName, ''), privateKey: asString(raw.privateKey, '') }
+  }
+  if (raw.provider === 'etherscan') {
+    return {
+      ...base,
+      provider: 'etherscan',
+      apiKey: asString(raw.apiKey, ''),
+      address: asString(raw.address, ''),
+      chainId: asNumber(raw.chainId, 1),
+      lastBlock: asNumber(raw.lastBlock, 0),
+    }
+  }
+  throw new Error(UNKNOWN_VALUE_MESSAGE)
+}
+
 function normalizeValuations(list: unknown[], itemIds: Set<string>): Valuation[] {
   // One Valuation per item and date: the last one in the list wins.
   const byKey = new Map<string, Valuation>()
@@ -192,6 +221,9 @@ function fillTopLevelDefaults(p: Loose): void {
     if (!Array.isArray(p[key])) p[key] = []
   }
   if (!isRecord(p.priceHistory)) p.priceHistory = {}
+  p.worthlessCoins = Array.isArray(p.worthlessCoins)
+    ? [...new Set(p.worthlessCoins.filter((c): c is string => typeof c === 'string').map((c) => c.toUpperCase()))]
+    : []
 
   const metadata = isRecord(p.metadata) ? p.metadata : {}
   const prefs = isRecord(metadata.displayPreferences) ? metadata.displayPreferences : {}
@@ -215,6 +247,7 @@ export function normalizePayload(input: unknown): NormalizeResult {
     throw new Error('This file was saved by a newer version of iFolio. Update iFolio to open it.')
   }
   const migrated = version < SCHEMA_VERSION
+  const fromV1 = version < 2
   const today = todayISO()
 
   fillTopLevelDefaults(p)
@@ -230,7 +263,7 @@ export function normalizePayload(input: unknown): NormalizeResult {
   const assets: Asset[] = (Array.isArray(p.assets) ? p.assets : []).filter(isRecord).map((raw) => normalizeAsset(raw, ownerIds, defaultOwnerId, fallbackDate))
   const legacyCashValuations: Valuation[] = []
 
-  if (migrated) {
+  if (fromV1) {
     const legacy = (Array.isArray(p.accounts) ? p.accounts : []).filter(isRecord)
     for (const raw of legacy) {
       const asset = normalizeAsset(raw, ownerIds, defaultOwnerId, fallbackDate)
@@ -249,8 +282,14 @@ export function normalizePayload(input: unknown): NormalizeResult {
   }
 
   const assetIds = new Set(assets.map((a) => a.id))
+  const cryptoAssetIds = new Set(assets.filter((a) => a.kind === AssetKind.Crypto).map((a) => a.id))
   const debts = (Array.isArray(p.debts) ? p.debts : []).filter(isRecord).map((raw) => normalizeDebt(raw, ownerIds, defaultOwnerId, assetIds))
   const itemIds = new Set([...assetIds, ...debts.map((d) => d.id)])
+
+  p.exchangeConnections = (Array.isArray(p.exchangeConnections) ? p.exchangeConnections : [])
+    .filter(isRecord)
+    .map((raw) => normalizeConnection(raw, cryptoAssetIds))
+    .filter((c): c is ExchangeConnection => c !== null)
 
   p.owners = owners
   p.assets = assets

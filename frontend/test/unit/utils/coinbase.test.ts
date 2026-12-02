@@ -68,6 +68,7 @@ describe('fetchCoinbaseRecords', () => {
     provider: 'coinbase',
     accountId: 'w1',
     lastSyncedAt: null,
+    startDate: null,
     keyName: KEY_NAME,
     privateKey: SEC1_PEM,
   }
@@ -116,9 +117,49 @@ describe('fetchCoinbaseRecords', () => {
 
     expect(result.records.map((r) => r.id)).toEqual(['t1', 't2', 't3', 't4'])
     expect(result.accounts).toBe(2)
-    expect(result.requests).toBe(5)
+    expect(result.requests).toBe(4)
     expect(calls.find((c) => c.path.endsWith('acc-1/transactions') && c.query.starting_after)?.query.starting_after).toBe('t2')
     for (const call of calls) expect(call.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/)
+  })
+
+  it('leaves fiat wallets out, so USD never becomes a coin', async () => {
+    const calls: Call[] = []
+    const fetchImpl = fakeWorker(
+      {
+        '/v2/accounts': () => ({
+          data: [
+            { id: 'usd-wallet', type: 'fiat', currency: { code: 'USD', type: 'fiat' } },
+            { id: 'eur-wallet', type: 'wallet', currency: { code: 'EUR', type: 'fiat' } },
+            { id: 'acc-1', type: 'wallet', currency: { code: 'BTC', type: 'crypto' } },
+          ],
+        }),
+        '/v2/accounts/acc-1/transactions': () => ({ data: [record('t1')], pagination: {} }),
+      },
+      calls,
+    )
+
+    const result = await fetchCoinbaseRecords(connection, { workerBase: 'https://worker.example', fetchImpl, delayMs: 0 }, new Set())
+
+    expect(calls.map((c) => c.path)).toEqual(['/v2/accounts', '/v2/accounts/acc-1/transactions'])
+    expect(result.accounts).toBe(1)
+    expect(result.fiatAccountsSkipped).toBe(2)
+    expect(result.records.map((r) => r.id)).toEqual(['t1'])
+  })
+
+  it('also stops at a page of records that are known or are of a type that is never saved', async () => {
+    const calls: Call[] = []
+    const skipped = { ...record('s1'), type: 'fiat_deposit' }
+    const fetchImpl = fakeWorker(
+      {
+        '/v2/accounts': () => ({ data: [{ id: 'acc-1' }] }),
+        '/v2/accounts/acc-1/transactions': () => ({ data: [skipped, record('old-1')], pagination: { next_starting_after: 'old-1' } }),
+      },
+      calls,
+    )
+
+    await fetchCoinbaseRecords(connection, { workerBase: 'https://worker.example', fetchImpl, delayMs: 0 }, new Set(['coinbase:old-1']))
+
+    expect(calls.filter((c) => c.path.endsWith('/transactions'))).toHaveLength(1)
   })
 
   it('posts to the Worker proxy and never to Coinbase directly', async () => {

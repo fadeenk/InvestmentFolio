@@ -170,10 +170,16 @@ function normalizeDebt(raw: Loose, ownerIds: Set<string>, defaultOwnerId: string
   }
 }
 
-function normalizeConnection(raw: Loose, assetIds: Set<string>): ExchangeConnection | null {
+function normalizeConnection(raw: Loose, cryptoAssetIds: Set<string>): ExchangeConnection | null {
   const accountId = asString(raw.accountId, '')
-  if (!assetIds.has(accountId)) return null
-  const base = { ...raw, id: asString(raw.id, '') || randomUUID(), accountId, lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : null }
+  if (!cryptoAssetIds.has(accountId)) return null
+  const base = {
+    ...raw,
+    id: asString(raw.id, '') || randomUUID(),
+    accountId,
+    lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : null,
+    startDate: asDateOrNull(raw.startDate),
+  }
   if (raw.provider === 'coinbase') {
     return { ...base, provider: 'coinbase', keyName: asString(raw.keyName, ''), privateKey: asString(raw.privateKey, '') }
   }
@@ -276,12 +282,13 @@ export function normalizePayload(input: unknown): NormalizeResult {
   }
 
   const assetIds = new Set(assets.map((a) => a.id))
+  const cryptoAssetIds = new Set(assets.filter((a) => a.kind === AssetKind.Crypto).map((a) => a.id))
   const debts = (Array.isArray(p.debts) ? p.debts : []).filter(isRecord).map((raw) => normalizeDebt(raw, ownerIds, defaultOwnerId, assetIds))
   const itemIds = new Set([...assetIds, ...debts.map((d) => d.id)])
 
   p.exchangeConnections = (Array.isArray(p.exchangeConnections) ? p.exchangeConnections : [])
     .filter(isRecord)
-    .map((raw) => normalizeConnection(raw, assetIds))
+    .map((raw) => normalizeConnection(raw, cryptoAssetIds))
     .filter((c): c is ExchangeConnection => c !== null)
 
   p.owners = owners

@@ -43,6 +43,6 @@ export default {
 			return withCors(request, await handleEtherscanProxy(request), env.FRONTEND_ORIGIN)
 		}
 
-		return jsonError('Not found', 404)
+		return withCors(request, jsonError('Not found', 404), env.FRONTEND_ORIGIN)
 	},
 } satisfies ExportedHandler<Env>

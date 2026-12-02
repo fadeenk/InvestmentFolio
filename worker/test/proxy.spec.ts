@@ -194,6 +194,15 @@ describe('etherscan pass-through', () => {
 	})
 })
 
+describe('unknown routes', () => {
+	it('answers 404 with CORS headers, like every other route', async () => {
+		const res = await send(new IncomingRequest('http://example.com/api/unknown', { headers: { Origin: 'http://localhost:3000' } }))
+
+		expect(res.status).toBe(404)
+		expect(res.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:3000')
+	})
+})
+
 describe('pass-through keeps nothing', () => {
 	it('does not log the request or the answer', async () => {
 		mockUpstream({ data: [{ id: 'secret-record' }] })

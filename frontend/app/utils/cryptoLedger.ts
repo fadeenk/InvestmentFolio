@@ -31,7 +31,7 @@ const EPS = 1e-10
 
 export interface LedgerWarning {
   transactionId: string
-  kind: 'missing-lots'
+  kind: 'missing-lots' | 'extra-coins'
   message: string
 }
 
@@ -93,8 +93,15 @@ function yearOf(date: string): number {
   return Number(date.slice(0, 4))
 }
 
+/** Long term means held more than one year: the sale date is after the first anniversary of the purchase date (29 February counts as 1 March). */
+function isLongTerm(acquiredDate: string, soldDate: string): boolean {
+  const [year, month, day] = acquiredDate.slice(0, 10).split('-').map(Number)
+  const anniversary = new Date(Date.UTC((year ?? 1970) + 1, (month ?? 1) - 1, day ?? 1)).toISOString().slice(0, 10)
+  return soldDate.slice(0, 10) > anniversary
+}
+
 function termFor(acquiredDate: string, soldDate: string): TermType {
-  return daysBetween(acquiredDate.slice(0, 10), soldDate.slice(0, 10)) >= 366 ? TermType.LONG_TERM : TermType.SHORT_TERM
+  return isLongTerm(acquiredDate, soldDate) ? TermType.LONG_TERM : TermType.SHORT_TERM
 }
 
 /** Order inside one moment: buys and income, then a transfer out, then its transfer in, then sales. */
@@ -330,6 +337,25 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
         continue
       }
       pendingMoves.delete(tx.linkId)
+      const extra = quantity - moving.reduce((sum, piece) => sum + piece.quantity, 0)
+      if (extra > EPS) {
+        // More coins arrived than left: the extra coins are a purchase at the price of the record.
+        warnings.push({
+          transactionId: tx.id,
+          kind: 'extra-coins',
+          message: `${tx.date.slice(0, 10)}: ${roundQty(extra)} ${symbol} arrived that did not leave the other wallet. They count as a purchase at the price of the record.`,
+        })
+        openLot({
+          id: `lot-${tx.id}-extra`,
+          accountId: tx.accountId,
+          symbol,
+          openingTransactionId: tx.id,
+          acquiredDate: tx.date,
+          acquiredMs: toTimestamp(tx.date),
+          originalQuantity: extra,
+          originalCost: extra * tx.price,
+        })
+      }
       moving.forEach((piece, index) => {
         openLot({
           id: `lot-${tx.id}-${index}`,
@@ -386,7 +412,7 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
         unrealizedGainLoss: round2(currentValue - cost),
         unrealizedGainLossPct: cost > 0 ? round2(((currentValue - cost) / cost) * 100) : 0,
         daysHeld,
-        isLongTerm: daysHeld >= 366,
+        isLongTerm: isLongTerm(lot.acquiredDate, today),
         isOpen,
         isWashSale: false,
         washSaleDisallowedLoss: 0,

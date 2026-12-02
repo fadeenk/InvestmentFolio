@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CryptoConnections from '~/components/crypto/CryptoConnections.vue'
+import CryptoTransfers from '~/components/crypto/CryptoTransfers.vue'
 import CryptoPage from '~/pages/crypto/index.vue'
 import CryptoTaxPage from '~/pages/crypto/tax.vue'
 import { useCryptoStore } from '~/stores/crypto.store'
@@ -9,7 +10,7 @@ import { useVaultStore } from '~/stores/vault.store'
 import { TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
-import { BUY, SELL, cryptoPayload, cryptoTx } from '../../helpers/crypto'
+import { BUY, IN, OUT, SELL, cryptoPayload, cryptoTx } from '../../helpers/crypto'
 
 const stubs = {
   NuxtLink: { template: '<a><slot /></a>' },
@@ -85,12 +86,15 @@ describe('crypto page', () => {
 
   it('shows "price is old" for a coin whose newest price is more than a week old', () => {
     unlock((p) => {
-      p.priceHistory['BTC-USD'] = [{ date: '2020-01-01', close: 7000 }]
+      // Newer than the own trades (2024-02-01), and far older than a week.
+      p.priceHistory['BTC-USD'] = [{ date: '2024-06-01', close: 7000 }]
     })
 
     wrapper = mount(CryptoPage, { global: { stubs } })
 
-    expect(wrapper.find('[data-testid="price-old"]').text()).toContain('price is old')
+    const note = wrapper.find('[data-testid="price-old"]').text()
+    expect(note).toContain('price is old')
+    expect(note).toContain('Yahoo')
   })
 
   it('marks a coin worthless from the table', async () => {
@@ -149,6 +153,7 @@ describe('crypto page', () => {
       ],
       transfersLinked: 1,
       unlistedCoins: ['OBSCURE'],
+      priceFailedCoins: ['SLOW'],
     }
     wrapper = mount(CryptoPage, { global: { stubs } })
 
@@ -156,6 +161,7 @@ describe('crypto page', () => {
     expect(text).toContain('4 added, 2 already in the file, skipped 3 fiat_deposit')
     expect(text).toContain('Yahoo has no price for OBSCURE')
     expect(text).toContain('1 transfer(s)')
+    expect(text).toContain('Could not read the price of SLOW')
   })
 })
 
@@ -222,6 +228,74 @@ describe('crypto tax page', () => {
   })
 })
 
+describe('crypto transfers', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const vault = useVaultStore()
+    const payload = cryptoPayload({
+      transactions: [
+        cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 100, date: '2024-01-01T12:00:00' }),
+        cryptoTx({ accountId: 'w1', type: OUT, symbol: 'BTC', quantity: 1, price: 150, date: '2024-02-01T12:00:00', linkId: 'L1' }),
+        cryptoTx({ accountId: 'w2', type: IN, symbol: 'BTC', quantity: 1, price: 150, date: '2024-02-01T12:05:00', linkId: 'L1' }),
+      ],
+    })
+    recalculateDerivedDataFromTransactions(payload)
+    vault.payload = payload
+    vault.status = VaultStatus.UNLOCKED
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+    vi.restoreAllMocks()
+  })
+
+  it('lists a matched transfer with both wallets', () => {
+    wrapper = mount(CryptoTransfers, { global: { stubs } })
+
+    const text = wrapper.find('[data-testid="transfers"]').text()
+    expect(text).toContain('1 BTC')
+    expect(text).toContain('Sample wallet w1')
+    expect(text).toContain('Sample wallet w2')
+  })
+
+  it('unlinks a pair after the user confirms', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    wrapper = mount(CryptoTransfers, { global: { stubs } })
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Unlink')!
+      .trigger('click')
+
+    const payload = useVaultStore().payload!
+    expect(payload.transactions.every((t) => !t.linkId || t.linkId.startsWith('unlinked:'))).toBe(true)
+    expect(wrapper.find('[data-testid="transfers"]').exists()).toBe(false)
+  })
+
+  it('keeps the pair when the user does not confirm', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    wrapper = mount(CryptoTransfers, { global: { stubs } })
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Unlink')!
+      .trigger('click')
+
+    expect(useVaultStore().payload!.transactions.filter((t) => t.linkId === 'L1')).toHaveLength(2)
+  })
+
+  it('shows nothing when there are no transfers', () => {
+    useVaultStore().payload!.transactions = []
+
+    wrapper = mount(CryptoTransfers, { global: { stubs } })
+
+    expect(wrapper.find('[data-testid="transfers"]').exists()).toBe(false)
+  })
+})
+
 describe('crypto connections', () => {
   let wrapper: ReturnType<typeof mount> | undefined
 
@@ -251,9 +325,11 @@ describe('crypto connections', () => {
 
     await wrapper.find('input[aria-label="Coinbase API key name"]').setValue('organizations/o/apiKeys/key-1')
     await wrapper.find('textarea[aria-label="Coinbase private key"]').setValue('-----BEGIN EC PRIVATE KEY-----\nMADEUP\n-----END EC PRIVATE KEY-----')
+    await wrapper.find('input[aria-label="Start date"]').setValue('2026-11-26')
     await wrapper.find('form').trigger('submit')
 
     expect(vault.payload!.exchangeConnections).toHaveLength(1)
+    expect(vault.payload!.exchangeConnections[0]).toMatchObject({ startDate: '2026-11-26' })
     expect(wrapper.text()).toContain('Coinbase key key-1')
     expect(wrapper.text()).not.toContain('MADEUP')
   })

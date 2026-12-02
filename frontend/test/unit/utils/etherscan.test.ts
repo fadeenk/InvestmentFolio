@@ -11,6 +11,7 @@ const connection: EtherscanConnection = {
   provider: 'etherscan',
   accountId: 'w1',
   lastSyncedAt: null,
+  startDate: null,
   apiKey: 'madeupkey123',
   address: ADDRESS,
   chainId: 1,

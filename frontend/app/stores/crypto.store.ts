@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useVaultStore } from './vault.store'
-import { AccountType, AssetKind, Bank, ValuationMode } from '@/types/enums'
-import type { Account, CoinbaseConnection, EtherscanConnection, ExchangeConnection, PricePoint, VaultPayload } from '@/types/vault'
+import { AccountType, AssetKind, Bank, TransactionType, ValuationMode } from '@/types/enums'
+import type { Account, CoinbaseConnection, EtherscanConnection, ExchangeConnection, PricePoint, Transaction, VaultPayload } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { fetchCoinbaseRecords } from '@/utils/coinbase'
 import { computeCryptoLedger } from '@/utils/cryptoLedger'
@@ -12,12 +12,13 @@ import type { PriceInfo } from '@/utils/cryptoPrices'
 import { buildCryptoReport, cryptoTaxYears } from '@/utils/cryptoReport'
 import type { CryptoTaxReport } from '@/utils/cryptoReport'
 import { applyMarketPrices, autoLinkTransfers, buildCoinbaseTransactions, buildEtherscanTransactions, needsMarketPrice } from '@/utils/cryptoTransactions'
-import type { NewCryptoTransaction } from '@/utils/cryptoTransactions'
+import { toLocalDateTime } from '@/utils/cryptoTransactions'
+import type { EtherscanInternalTx, EtherscanNormalTx, EtherscanTokenTx, NewCryptoTransaction } from '@/utils/cryptoTransactions'
 import { randomUUID } from '@/utils/crypto'
 import { fetchEtherscanRecords } from '@/utils/etherscan'
 import type { ProxyContext } from '@/utils/exchangeProxy'
 import { recalculateDerivedDataFromTransactions } from '@/utils/ledger'
-import { daysBetween, todayISO } from '@/utils/netWorth'
+import { addDays, daysBetween, todayISO } from '@/utils/netWorth'
 import { getWorkerBaseUrl } from '@/utils/worker'
 
 export type CryptoSyncState = 'idle' | 'syncing' | 'done' | 'error'
@@ -42,8 +43,20 @@ export interface CryptoSyncResult {
   completedAt: string
   connections: ConnectionResult[]
   transfersLinked: number
-  /** Coins whose price Yahoo could not give. They use the prices of the own trades. */
+  /** Coins that Yahoo does not list. They use the prices of the own trades. */
   unlistedCoins: string[]
+  /** Coins whose price could not be read this time (a rate limit or a network error). A new Sync tries again. */
+  priceFailedCoins: string[]
+}
+
+/** Two linked transfer legs, as the Crypto page lists them. */
+export interface TransferPair {
+  linkId: string
+  date: string
+  symbol: string
+  quantity: number
+  fromName: string
+  toName: string
 }
 
 export interface CoinRow {
@@ -58,6 +71,7 @@ export interface NewCoinbaseConnection {
   accountId: string
   keyName: string
   privateKey: string
+  startDate?: string | null
 }
 
 export interface NewEtherscanConnection {
@@ -65,9 +79,41 @@ export interface NewEtherscanConnection {
   apiKey: string
   address: string
   chainId?: number
+  startDate?: string | null
 }
 
 const ETHEREUM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** An empty text means "no start date". */
+function parseStartDate(value: string | null | undefined): string | null {
+  const text = (value ?? '').trim()
+  if (!text) return null
+  if (!ISO_DATE.test(text)) throw new Error('The start date must look like YYYY-MM-DD.')
+  return text
+}
+
+/** Earliest date (YYYY-MM-DD) of each coin among the records. */
+function earliestByCoin(entries: Iterable<{ coin: string; date: string }>): Map<string, string> {
+  const earliest = new Map<string, string>()
+  for (const { coin, date } of entries) {
+    const day = date.slice(0, 10)
+    const key = coin.toUpperCase()
+    if (!earliest.has(key) || day < earliest.get(key)!) earliest.set(key, day)
+  }
+  return earliest
+}
+
+function secondsToDate(timeStamp: string): string {
+  return toLocalDateTime(new Date(Number(timeStamp) * 1000)).slice(0, 10)
+}
+
+function etherscanEarliest(records: { normal: EtherscanNormalTx[]; internal: EtherscanInternalTx[]; tokens: EtherscanTokenTx[] }): Map<string, string> {
+  const entries: Array<{ coin: string; date: string }> = []
+  for (const tx of [...records.normal, ...records.internal]) entries.push({ coin: 'ETH', date: secondsToDate(tx.timeStamp) })
+  for (const tx of records.tokens) if (tx.tokenSymbol) entries.push({ coin: tx.tokenSymbol, date: secondsToDate(tx.timeStamp) })
+  return earliestByCoin(entries)
+}
 
 function requireText(value: string, message: string): string {
   const trimmed = value.trim()
@@ -129,6 +175,35 @@ export const useCryptoStore = defineStore('crypto', () => {
     return [...bySymbol.values()].sort((a, b) => b.marketValue - a.marketValue)
   })
 
+  const transferPairs = computed<TransferPair[]>(() => {
+    const p = vault.payload
+    if (!p) return []
+    const ids = cryptoAccountIds(p)
+    const names = new Map(p.assets.map((a) => [a.id, a.displayName]))
+    const legs = new Map<string, { out?: Transaction; in?: Transaction }>()
+    for (const tx of p.transactions) {
+      if (!tx.linkId || !ids.has(tx.accountId)) continue
+      if (tx.type !== TransactionType.TRANSFER_OUT && tx.type !== TransactionType.TRANSFER_IN) continue
+      const pair = legs.get(tx.linkId) ?? {}
+      if (tx.type === TransactionType.TRANSFER_OUT) pair.out ??= tx
+      else pair.in ??= tx
+      legs.set(tx.linkId, pair)
+    }
+    const pairs: TransferPair[] = []
+    for (const [linkId, pair] of legs) {
+      if (!pair.out || !pair.in) continue
+      pairs.push({
+        linkId,
+        date: pair.out.date.slice(0, 10),
+        symbol: pair.out.symbol.toUpperCase(),
+        quantity: Math.abs(pair.out.quantity ?? 0),
+        fromName: names.get(pair.out.accountId) ?? 'Unknown',
+        toName: names.get(pair.in.accountId) ?? 'Unknown',
+      })
+    }
+    return pairs.sort((a, b) => b.date.localeCompare(a.date))
+  })
+
   const warnings = computed<LedgerWarning[]>(() => (vault.payload ? computeCryptoLedger(vault.payload).warnings : []))
   const taxYears = computed<number[]>(() => (vault.payload ? cryptoTaxYears(vault.payload) : []))
 
@@ -174,10 +249,11 @@ export const useCryptoStore = defineStore('crypto', () => {
   function addCoinbaseConnection(input: NewCoinbaseConnection): string {
     const keyName = requireText(input.keyName, 'The key name is required.')
     const privateKey = requireText(input.privateKey, 'The private key is required.')
+    const startDate = parseStartDate(input.startDate)
     const id = randomUUID()
     vault.mutatePayload((p) => {
       assertCryptoAccount(p, input.accountId)
-      const connection: CoinbaseConnection = { id, provider: 'coinbase', accountId: input.accountId, lastSyncedAt: null, keyName, privateKey }
+      const connection: CoinbaseConnection = { id, provider: 'coinbase', accountId: input.accountId, lastSyncedAt: null, startDate, keyName, privateKey }
       p.exchangeConnections.push(connection)
     })
     return id
@@ -187,6 +263,7 @@ export const useCryptoStore = defineStore('crypto', () => {
     const apiKey = requireText(input.apiKey, 'The Etherscan API key is required.')
     const address = requireText(input.address, 'The address is required.')
     if (!ETHEREUM_ADDRESS.test(address)) throw new Error('The address must look like 0x followed by 40 hex characters.')
+    const startDate = parseStartDate(input.startDate)
     const id = randomUUID()
     vault.mutatePayload((p) => {
       assertCryptoAccount(p, input.accountId)
@@ -195,6 +272,7 @@ export const useCryptoStore = defineStore('crypto', () => {
         provider: 'etherscan',
         accountId: input.accountId,
         lastSyncedAt: null,
+        startDate,
         apiKey,
         address,
         chainId: input.chainId ?? 1,
@@ -231,44 +309,54 @@ export const useCryptoStore = defineStore('crypto', () => {
   }
 
   /**
-   * Fetch Yahoo daily prices for the coins and save them in priceHistory. A coin that Yahoo
-   * does not list is skipped: it keeps using the prices of the own trades. Returns the skipped coins.
+   * Fetch Yahoo daily prices for the coins and save them in priceHistory.
+   * `since` gives the earliest date that records of a coin need (records not yet in the file); a coin whose
+   * saved prices start later than that is fetched again with a range that reaches back far enough.
+   * `unlisted` holds the coins that Yahoo does not list: they keep using the prices of the own trades.
+   * `failed` holds the coins that could not be read this time (a rate limit, a network error).
    */
-  async function fetchPrices(symbols: readonly string[], fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  async function fetchPrices(
+    symbols: readonly string[],
+    fetchImpl: typeof fetch = fetch,
+    since?: ReadonlyMap<string, string>,
+  ): Promise<{ unlisted: string[]; failed: string[] }> {
     const p0 = vault.payload
-    if (!p0 || symbols.length === 0) return []
+    if (!p0 || symbols.length === 0) return { unlisted: [], failed: [] }
     const base = getWorkerBaseUrl()
     if (!base) throw new Error('Worker URL not configured')
 
     const today = todayISO()
     const ids = cryptoAccountIds(p0)
-    const earliest = new Map<string, string>()
-    for (const tx of p0.transactions) {
-      if (!ids.has(tx.accountId) || !tx.symbol) continue
-      const coin = tx.symbol.toUpperCase()
-      const date = tx.date.slice(0, 10)
-      if (!earliest.has(coin) || date < earliest.get(coin)!) earliest.set(coin, date)
-    }
+    const earliest = earliestByCoin(p0.transactions.filter((tx) => ids.has(tx.accountId) && tx.symbol).map((tx) => ({ coin: tx.symbol, date: tx.date })))
 
     const fetched = new Map<string, PricePoint[]>()
     const unlisted: string[] = []
+    const failed: string[] = []
     for (const coin of symbols) {
       const symbol = yahooSymbolFor(coin)
       const cached = p0.priceHistory[symbol] ?? []
       const latest = cached[cached.length - 1]?.date
-      if (latest && daysBetween(latest, today) <= 1) continue
+      const needFrom = [since?.get(coin), earliest.get(coin)].filter((d): d is string => d !== undefined).sort()[0] ?? today
+      // Saved prices cover the records when they start within a week of the earliest record (a coin may be listed later).
+      const covers = cached.length > 0 && cached[0]!.date <= addDays(needFrom, 7)
+      const isFresh = latest !== undefined && daysBetween(latest, today) <= 1
+      if (isFresh && (since === undefined || covers)) continue
 
-      const since = earliest.get(coin) ?? today
-      const range = latest && daysBetween(latest, today) <= 25 ? '1mo' : historyRangeFor(daysBetween(since, today) + 7)
+      const needsHistory = latest === undefined || daysBetween(latest, today) > 25 || (since !== undefined && !covers)
+      const range = needsHistory ? historyRangeFor(daysBetween(needFrom, today) + 7) : '1mo'
       try {
         const res = await fetchImpl(`${base}/api/market/history?symbol=${encodeURIComponent(symbol)}&range=${range}`)
+        if (res.status === 404) {
+          unlisted.push(coin)
+          continue
+        }
         if (!res.ok) throw new Error(`History fetch failed: ${res.status}`)
         const body = (await res.json()) as { candles?: Array<{ date: string; close: number }> }
         const points = (body.candles ?? []).filter((c) => typeof c.close === 'number' && c.close > 0).map((c) => ({ date: c.date, close: c.close }))
-        if (points.length === 0) throw new Error('No prices')
-        fetched.set(symbol, points)
+        if (points.length === 0) unlisted.push(coin)
+        else fetched.set(symbol, points)
       } catch {
-        unlisted.push(coin)
+        failed.push(coin)
       }
     }
 
@@ -277,7 +365,11 @@ export const useCryptoStore = defineStore('crypto', () => {
         for (const [symbol, points] of fetched) p.priceHistory[symbol] = mergePoints(p.priceHistory[symbol] ?? [], points)
       })
     }
-    return unlisted
+    return { unlisted, failed }
+  }
+
+  function failedPricesText(failed: readonly string[]): string {
+    return `Could not read the price of ${failed.join(', ')} (a rate limit or a network error). Try again.`
   }
 
   async function refreshPrices(fetchImpl: typeof fetch = fetch): Promise<string[]> {
@@ -286,10 +378,11 @@ export const useCryptoStore = defineStore('crypto', () => {
     priceState.value = 'syncing'
     lastError.value = null
     try {
-      const unlisted = await fetchPrices(knownCoins(p), fetchImpl)
+      const { unlisted, failed } = await fetchPrices(knownCoins(p), fetchImpl)
       vault.mutatePayload((payload) => recalculateDerivedDataFromTransactions(payload))
       await saveIfPossible()
-      priceState.value = 'done'
+      if (failed.length > 0) lastError.value = failedPricesText(failed)
+      priceState.value = failed.length > 0 ? 'error' : 'done'
       return unlisted
     } catch (err) {
       lastError.value = errorText(err, 'Price refresh failed')
@@ -314,6 +407,14 @@ export const useCryptoStore = defineStore('crypto', () => {
     return ids
   }
 
+  /** Drop the records before the connection's start date and count them under `before start date`. */
+  function keepFromStartDate(incoming: NewCryptoTransaction[], startDate: string | null, skipped: Record<string, number>): NewCryptoTransaction[] {
+    if (!startDate) return incoming
+    const kept = incoming.filter((t) => t.date.slice(0, 10) >= startDate)
+    if (kept.length < incoming.length) skipped['before start date'] = incoming.length - kept.length
+    return kept
+  }
+
   /** Keep only transactions whose external ID is new, once each. */
   function onlyNew(incoming: NewCryptoTransaction[], known: ReadonlySet<string>): { fresh: NewCryptoTransaction[]; duplicates: number } {
     const seen = new Set(known)
@@ -326,7 +427,7 @@ export const useCryptoStore = defineStore('crypto', () => {
     return { fresh, duplicates: incoming.length - fresh.length }
   }
 
-  async function syncConnection(connection: ExchangeConnection, ctx: ProxyContext, unlisted: Set<string>): Promise<ConnectionResult> {
+  async function syncConnection(connection: ExchangeConnection, ctx: ProxyContext, unlisted: Set<string>, priceFailed: Set<string>): Promise<ConnectionResult> {
     const p = vault.payload!
     const accountName = p.assets.find((a) => a.id === connection.accountId)?.displayName ?? 'Unknown'
     const result: ConnectionResult = {
@@ -350,24 +451,29 @@ export const useCryptoStore = defineStore('crypto', () => {
         progress.value = `Reading ${accountName} from Coinbase…`
         const fetched = await fetchCoinbaseRecords(connection, ctx, known)
         const built = buildCoinbaseTransactions(fetched.records, connection.accountId)
-        incoming = built.transactions
+        incoming = keepFromStartDate(built.transactions, connection.startDate, built.skipped)
         result.skipped = built.skipped
         result.requests = fetched.requests
 
         // Coinbase rounds USD values to cents, so rewards and zero-value records take a Yahoo price.
-        const fresh = onlyNew(incoming, known).fresh
-        const needPrice = [...new Set(fresh.filter(needsMarketPrice).map((t) => t.symbol))]
+        const fresh = onlyNew(incoming, known).fresh.filter(needsMarketPrice)
+        const needPrice = [...new Set(fresh.map((t) => t.symbol))]
         if (needPrice.length > 0) {
           progress.value = 'Reading coin prices…'
-          for (const coin of await fetchPrices(needPrice, ctx.fetchImpl)) unlisted.add(coin)
-          result.withoutPrice = applyMarketPrices(fresh, buildPriceLookup(vault.payload!).priceOn)
+          const since = earliestByCoin(fresh.map((t) => ({ coin: t.symbol, date: t.date })))
+          const prices = await fetchPrices(needPrice, ctx.fetchImpl, since)
+          for (const coin of prices.unlisted) unlisted.add(coin)
+          for (const coin of prices.failed) priceFailed.add(coin)
+          result.withoutPrice = applyMarketPrices(fresh, buildPriceLookup(vault.payload!))
         }
       } else {
         progress.value = `Reading ${accountName} from Etherscan…`
         const fetched = await fetchEtherscanRecords(connection, ctx)
         const coinsSeen = new Set<string>(['ETH', ...fetched.tokens.map((t) => t.tokenSymbol.toUpperCase()).filter(Boolean)])
         progress.value = 'Reading coin prices…'
-        for (const coin of await fetchPrices([...coinsSeen], ctx.fetchImpl)) unlisted.add(coin)
+        const prices = await fetchPrices([...coinsSeen], ctx.fetchImpl, etherscanEarliest(fetched))
+        for (const coin of prices.unlisted) unlisted.add(coin)
+        for (const coin of prices.failed) priceFailed.add(coin)
         const lookup = buildPriceLookup(vault.payload!)
         const built = buildEtherscanTransactions({
           address: connection.address,
@@ -376,9 +482,11 @@ export const useCryptoStore = defineStore('crypto', () => {
           internal: fetched.internal,
           tokens: fetched.tokens,
           priceOn: lookup.priceOn,
+          chainId: connection.chainId,
         })
-        incoming = built.transactions
-        result.withoutPrice = built.withoutPrice
+        result.skipped = built.skipped
+        incoming = keepFromStartDate(built.transactions, connection.startDate, result.skipped)
+        result.withoutPrice = incoming.filter((t) => !(t.price > 0)).length
         result.requests = fetched.requests
         lastBlock = fetched.lastBlock
       }
@@ -423,15 +531,18 @@ export const useCryptoStore = defineStore('crypto', () => {
     const startedAt = new Date().toISOString()
     const ctx: ProxyContext = { workerBase: base, fetchImpl }
     const unlisted = new Set<string>()
+    const priceFailed = new Set<string>()
     const results: ConnectionResult[] = []
 
     try {
       for (const connection of [...connections.value]) {
-        results.push(await syncConnection(connection, ctx, unlisted))
+        results.push(await syncConnection(connection, ctx, unlisted, priceFailed))
       }
 
       progress.value = 'Reading coin prices…'
-      for (const coin of await fetchPrices(knownCoins(vault.payload!), fetchImpl)) unlisted.add(coin)
+      const prices = await fetchPrices(knownCoins(vault.payload!), fetchImpl)
+      for (const coin of prices.unlisted) unlisted.add(coin)
+      for (const coin of prices.failed) priceFailed.add(coin)
 
       progress.value = 'Rebuilding tax lots…'
       let transfersLinked = 0
@@ -451,9 +562,17 @@ export const useCryptoStore = defineStore('crypto', () => {
       })
 
       await saveIfPossible()
-      lastResult.value = { startedAt, completedAt, connections: results, transfersLinked, unlistedCoins: [...unlisted].sort() }
+      lastResult.value = {
+        startedAt,
+        completedAt,
+        connections: results,
+        transfersLinked,
+        unlistedCoins: [...unlisted].sort(),
+        priceFailedCoins: [...priceFailed].sort(),
+      }
       state.value = results.some((r) => r.error) ? 'error' : 'done'
       if (state.value === 'error') lastError.value = results.find((r) => r.error)?.error ?? 'Sync failed'
+      else if (priceFailed.size > 0) lastError.value = failedPricesText([...priceFailed].sort())
       return lastResult.value
     } catch (err) {
       lastError.value = errorText(err, 'Sync failed')
@@ -464,14 +583,17 @@ export const useCryptoStore = defineStore('crypto', () => {
     }
   }
 
-  /** Pair transfers between wallets again, for example after the user added a second wallet. */
-  function relinkTransfers(): number {
-    let linked = 0
+  /**
+   * Undo a pair of transfer legs (for example a wrong match made by Sync). Each leg then stands alone: a
+   * transfer out removes its lots with no gain, and a transfer in is a purchase. Sync does not pair them again.
+   */
+  function unlinkTransfer(linkId: string): void {
     vault.mutatePayload((p) => {
-      linked = autoLinkTransfers(p.transactions, cryptoAccountIds(p))
-      if (linked > 0) recalculateDerivedDataFromTransactions(p)
+      for (const tx of p.transactions) {
+        if (tx.linkId === linkId) tx.linkId = `unlinked:${tx.id}`
+      }
+      recalculateDerivedDataFromTransactions(p)
     })
-    return linked
   }
 
   return {
@@ -486,6 +608,7 @@ export const useCryptoStore = defineStore('crypto', () => {
     connections,
     coins,
     warnings,
+    transferPairs,
     taxYears,
     reportFor,
     addAccount,
@@ -495,6 +618,6 @@ export const useCryptoStore = defineStore('crypto', () => {
     setWorthless,
     refreshPrices,
     syncAll,
-    relinkTransfers,
+    unlinkTransfer,
   }
 })

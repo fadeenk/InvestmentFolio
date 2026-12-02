@@ -14,6 +14,14 @@ export function formatNumber(value: number): string {
   }).format(value)
 }
 
+/** A coin quantity: up to 8 decimals, so a network fee or a small balance does not show as 0. */
+export function formatQuantity(value: number): string {
+  return new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 8,
+  }).format(value)
+}
+
 export function formatPercent(value: number): string {
   return `${value.toFixed(2)}%`
 }

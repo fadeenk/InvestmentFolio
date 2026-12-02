@@ -14,7 +14,7 @@ import type { ProxyContext } from '@/utils/exchangeProxy'
 const PAGE_SIZE = 1000
 /** Etherscan serves at most 10,000 records per query window (page × offset). */
 const MAX_PAGES = 10
-const END_BLOCK = '99999999'
+const END_BLOCK = '999999999999'
 
 type ListAction = 'txlist' | 'txlistinternal' | 'tokentx'
 

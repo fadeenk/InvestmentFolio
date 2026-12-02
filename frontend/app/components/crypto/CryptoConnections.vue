@@ -9,7 +9,7 @@ const ui = useUiStore()
 
 const newAccountName = ref('')
 const provider = ref<ExchangeConnection['provider']>('coinbase')
-const form = reactive({ accountId: '', keyName: '', privateKey: '', apiKey: '', address: '' })
+const form = reactive({ accountId: '', keyName: '', privateKey: '', apiKey: '', address: '', startDate: '' })
 const error = ref<string | null>(null)
 
 const providerItems = [
@@ -39,14 +39,15 @@ function addAccount(): void {
 function addConnection(): void {
   run(() => {
     if (provider.value === 'coinbase') {
-      crypto.addCoinbaseConnection({ accountId: form.accountId, keyName: form.keyName, privateKey: form.privateKey })
+      crypto.addCoinbaseConnection({ accountId: form.accountId, keyName: form.keyName, privateKey: form.privateKey, startDate: form.startDate })
     } else {
-      crypto.addEtherscanConnection({ accountId: form.accountId, apiKey: form.apiKey, address: form.address })
+      crypto.addEtherscanConnection({ accountId: form.accountId, apiKey: form.apiKey, address: form.address, startDate: form.startDate })
     }
     form.keyName = ''
     form.privateKey = ''
     form.apiKey = ''
     form.address = ''
+    form.startDate = ''
   })
 }
 
@@ -126,20 +127,27 @@ function syncedLabel(connection: ExchangeConnection): string {
 
       <template v-if="provider === 'coinbase'">
         <UFormField label="API key name" help="Looks like organizations/…/apiKeys/…">
-          <UInput v-model="form.keyName" aria-label="Coinbase API key name" class="w-full" autocomplete="off" />
+          <UInput v-model="form.keyName" aria-label="Coinbase API key name" class="w-full" autocomplete="off" spellcheck="false" />
         </UFormField>
         <UFormField label="Private key" help="The PEM text of the key. It stays in your encrypted file.">
-          <UTextarea v-model="form.privateKey" :rows="4" aria-label="Coinbase private key" class="w-full" autocomplete="off" />
+          <UTextarea v-model="form.privateKey" :rows="4" aria-label="Coinbase private key" class="w-full" autocomplete="off" spellcheck="false" />
         </UFormField>
       </template>
       <template v-else>
         <UFormField label="Etherscan API key">
-          <UInput v-model="form.apiKey" type="password" aria-label="Etherscan API key" class="w-full" autocomplete="off" />
+          <UInput v-model="form.apiKey" type="password" aria-label="Etherscan API key" class="w-full" autocomplete="off" spellcheck="false" />
         </UFormField>
         <UFormField label="Ethereum address" help="0x followed by 40 characters. Add one connection for each address.">
-          <UInput v-model="form.address" aria-label="Ethereum address" class="w-full" autocomplete="off" />
+          <UInput v-model="form.address" aria-label="Ethereum address" class="w-full" autocomplete="off" spellcheck="false" />
         </UFormField>
       </template>
+
+      <UFormField
+        label="Start date (optional)"
+        help="Sync ignores records before this date. After you load an older history from a file, set it to the day after the last loaded record."
+      >
+        <UInput v-model="form.startDate" type="date" aria-label="Start date" class="w-full" />
+      </UFormField>
 
       <p v-if="error" role="alert" class="text-xs text-[var(--color-signal-red)]">{{ error }}</p>
       <UButton type="submit" label="Add connection" size="xs" color="primary" />

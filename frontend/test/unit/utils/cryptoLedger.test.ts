@@ -86,7 +86,32 @@ describe('crypto ledger: tax lots', () => {
     expect(result.closedLots.reduce((s, l) => s + l.realizedGainLoss, 0)).toBe(290)
   })
 
-  it('marks a lot held 366 days or more as long term', () => {
+  it('marks a lot as long term only when the sale is after the first anniversary of the purchase', () => {
+    const buy = (date: string) => cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 100, date })
+    const sell = (date: string) => cryptoTx({ accountId: 'w1', type: SELL, symbol: 'BTC', quantity: 1, price: 200, date })
+    const termOf = (acquired: string, sold: string) =>
+      computeCryptoLedger(cryptoPayload({ transactions: [buy(`${acquired}T12:00:00`), sell(`${sold}T12:00:00`)] }), TODAY).closedLots[0]!.termType
+
+    // 2024 is a leap year: 15 January 2024 to 15 January 2025 is 366 days, and is still one year.
+    expect(termOf('2024-01-15', '2025-01-15')).toBe(TermType.SHORT_TERM)
+    expect(termOf('2024-01-15', '2025-01-16')).toBe(TermType.LONG_TERM)
+    expect(termOf('2023-03-01', '2024-03-01')).toBe(TermType.SHORT_TERM)
+    expect(termOf('2023-03-01', '2024-03-02')).toBe(TermType.LONG_TERM)
+    // Bought on 29 February: the anniversary counts as 1 March.
+    expect(termOf('2024-02-29', '2025-03-01')).toBe(TermType.SHORT_TERM)
+    expect(termOf('2024-02-29', '2025-03-02')).toBe(TermType.LONG_TERM)
+  })
+
+  it('marks an open lot as long term by the same rule', () => {
+    const payload = cryptoPayload({
+      transactions: [cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 100, date: '2023-06-30T12:00:00' })],
+    })
+
+    expect(computeCryptoLedger(payload, '2024-06-30').taxLots[0]!.isLongTerm).toBe(false)
+    expect(computeCryptoLedger(payload, '2024-07-01').taxLots[0]!.isLongTerm).toBe(true)
+  })
+
+  it('marks a lot held more than a year as long term', () => {
     const payload = cryptoPayload({
       transactions: [
         cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 2, price: 100, date: '2021-01-10T12:00:00' }),
@@ -232,6 +257,25 @@ describe('crypto ledger: transfers between own wallets', () => {
 
     expect(result.closedLots).toEqual([])
     expect(position(result, 'w1', 'BTC')).toBeUndefined()
+  })
+
+  it('counts coins that arrived but did not leave the other wallet as a purchase, with a warning', () => {
+    const payload = cryptoPayload({
+      transactions: [
+        cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 10000, date: '2023-01-01T12:00:00' }),
+        cryptoTx({ accountId: 'w1', type: OUT, symbol: 'BTC', quantity: 1, price: 30000, date: '2023-03-01T12:00:00', linkId: 'move-1' }),
+        cryptoTx({ accountId: 'w2', type: IN, symbol: 'BTC', quantity: 1.2, price: 30000, date: '2023-03-01T12:05:00', linkId: 'move-1' }),
+      ],
+    })
+
+    const result = computeCryptoLedger(payload, TODAY)
+
+    // 1 BTC moved with its cost; 0.2 BTC arrived from nowhere and cost 0.2 x 30,000.
+    expect(position(result, 'w2', 'BTC')).toMatchObject({ quantity: 1.2 })
+    expect(position(result, 'w2', 'BTC')!.avgCost).toBeCloseTo((10000 + 6000) / 1.2, 4)
+    expect(result.warnings).toHaveLength(1)
+    expect(result.warnings[0]).toMatchObject({ kind: 'extra-coins' })
+    expect(result.closedLots).toEqual([])
   })
 
   it('treats a transfer in with no partner as a purchase at its price', () => {

@@ -97,6 +97,20 @@ describe('crypto tax report', () => {
     expect(csv.endsWith('\n')).toBe(true)
   })
 
+  it('writes a small quantity in plain form, never as an exponent', () => {
+    const tiny = cryptoPayload({
+      closedLots: [closed({ id: 'c1', accountId: 'w1', taxYear: 2023, soldDate: '2023-06-01T12:00:00', proceeds: 1, costBasis: 1, quantity: 0.000021 })],
+    })
+
+    const csv = soldLotsToCsv(buildCryptoReport(tiny, 2023))
+    const small = cryptoPayload({
+      closedLots: [closed({ id: 'c2', accountId: 'w1', taxYear: 2023, soldDate: '2023-06-01T12:00:00', proceeds: 1, costBasis: 1, quantity: 4.2e-7 })],
+    })
+
+    expect(csv.split('\n')[1]!.startsWith('0.000021 BTC,')).toBe(true)
+    expect(soldLotsToCsv(buildCryptoReport(small, 2023)).split('\n')[1]!.startsWith('0.00000042 BTC,')).toBe(true)
+  })
+
   it('quotes a wallet name that holds a comma', () => {
     const named = cryptoPayload({
       closedLots: [closed({ id: 'c1', accountId: 'w1', taxYear: 2023, soldDate: '2023-06-01T12:00:00', proceeds: 1, costBasis: 1 })],

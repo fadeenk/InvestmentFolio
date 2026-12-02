@@ -66,6 +66,11 @@ interface ExchangeConnectionBase {
   accountId: string
   /** ISO 8601 timestamp of the last successful Sync; null before the first one. */
   lastSyncedAt: string | null
+  /**
+   * First date (YYYY-MM-DD) that Sync keeps. Records before it are ignored. Set it to the day after the
+   * last record of a history that a script loaded, so Sync does not add that history again. Null keeps all.
+   */
+  startDate: string | null
 }
 
 /** A Coinbase API key (the CDP "view" kind). The browser signs each request with the private key. */

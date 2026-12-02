@@ -43,7 +43,7 @@ function priceNote(coin: CoinRow): string {
           <tbody>
             <tr v-for="coin in coins" :key="coin.symbol" class="border-b border-(--ui-border)/60 transition-colors hover:bg-(--ui-bg-elevated)/50">
               <td class="px-3 py-2.5 font-medium text-(--ui-text)">{{ coin.symbol }}</td>
-              <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)">{{ formatNumber(coin.quantity) }}</td>
+              <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)">{{ formatQuantity(coin.quantity) }}</td>
               <td class="px-3 py-2.5 text-right">
                 <p class="font-[var(--font-mono)] text-(--ui-text)">{{ priceLabel(coin) }}</p>
                 <p

@@ -346,8 +346,31 @@ describe('normalizePayload: crypto fields', () => {
       ],
     })
 
-    expect(payload.exchangeConnections[0]).toMatchObject({ provider: 'coinbase', keyName: 'organizations/o/apiKeys/k', lastSyncedAt: null })
-    expect(payload.exchangeConnections[1]).toMatchObject({ provider: 'etherscan', chainId: 1, lastBlock: 0, lastSyncedAt: null })
+    expect(payload.exchangeConnections[0]).toMatchObject({ provider: 'coinbase', keyName: 'organizations/o/apiKeys/k', lastSyncedAt: null, startDate: null })
+    expect(payload.exchangeConnections[1]).toMatchObject({ provider: 'etherscan', chainId: 1, lastBlock: 0, lastSyncedAt: null, startDate: null })
+  })
+
+  it('keeps a start date and drops one that is not a date', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      exchangeConnections: [
+        { id: 'x1', provider: 'coinbase', accountId: 'c1', keyName: 'k', privateKey: 'p', startDate: '2026-11-26' },
+        { id: 'x2', provider: 'coinbase', accountId: 'c1', keyName: 'k', privateKey: 'p', startDate: 'yesterday' },
+      ],
+    })
+
+    expect(payload.exchangeConnections.map((c) => c.startDate)).toEqual(['2026-11-26', null])
+  })
+
+  it('drops a connection that points at an account that is not a crypto account', () => {
+    const { payload } = normalizePayload({
+      schemaVersion: 3,
+      owners: [{ id: 'o1', name: 'Me' }],
+      assets: [{ id: 'p1', kind: AssetKind.Property, displayName: 'Sample house' }],
+      exchangeConnections: [{ id: 'x1', provider: 'coinbase', accountId: 'p1', keyName: 'k', privateKey: 'p' }],
+    })
+
+    expect(payload.exchangeConnections).toEqual([])
   })
 
   it('drops a connection whose crypto account is gone', () => {

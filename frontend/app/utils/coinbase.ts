@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { CoinbaseConnection } from '@/types/vault'
+import { isMappedCoinbaseType } from '@/utils/cryptoTransactions'
 import type { CoinbaseTransactionRecord } from '@/utils/cryptoTransactions'
 import { ExchangeApiError, errorMessage, sleep } from '@/utils/exchangeProxy'
 import type { ProxyContext } from '@/utils/exchangeProxy'
@@ -120,7 +121,14 @@ interface Page<T> {
 
 interface CoinbaseAccountRecord {
   id: string
-  currency?: { code?: string } | string
+  /** `wallet`, `vault` or `fiat`. */
+  type?: string
+  currency?: { code?: string; type?: string } | string
+}
+
+/** The fiat wallet (USD, EUR) holds money, not coins. A crypto account does not keep it. */
+function isFiatAccount(account: CoinbaseAccountRecord): boolean {
+  return account.type === 'fiat' || (typeof account.currency === 'object' && account.currency.type === 'fiat')
 }
 
 export interface CoinbaseFetchResult {
@@ -128,6 +136,8 @@ export interface CoinbaseFetchResult {
   accounts: number
   /** Requests sent, for the sync summary. */
   requests: number
+  /** Fiat wallets that were left out. */
+  fiatAccountsSkipped: number
 }
 
 async function getPage<T>(connection: CoinbaseConnection, ctx: ProxyContext, path: string, query: Record<string, string>): Promise<Page<T>> {
@@ -172,8 +182,9 @@ async function getAll<T>(
 }
 
 /**
- * Read every account of the key and the transactions of each. Transactions come newest first, so
- * paging an account stops at the first page whose records are all in `knownExternalIds`.
+ * Read every coin account of the key and the transactions of each (fiat wallets are left out). Transactions
+ * come newest first, so paging an account stops at the first page whose records are each already in
+ * `knownExternalIds` or of a type that is never saved.
  */
 export async function fetchCoinbaseRecords(
   connection: CoinbaseConnection,
@@ -183,17 +194,18 @@ export async function fetchCoinbaseRecords(
   const accounts = await getAll<CoinbaseAccountRecord>(connection, ctx, '/v2/accounts')
   let requests = accounts.requests
   const records: CoinbaseTransactionRecord[] = []
+  const coinAccounts = accounts.items.filter((account) => !isFiatAccount(account))
 
-  for (const account of accounts.items) {
+  for (const account of coinAccounts) {
     const result = await getAll<CoinbaseTransactionRecord>(
       connection,
       ctx,
       `/v2/accounts/${account.id}/transactions`,
-      (page) => page.length > 0 && page.every((r) => knownExternalIds.has(`coinbase:${r.id}`)),
+      (page) => page.length > 0 && page.every((r) => knownExternalIds.has(`coinbase:${r.id}`) || !isMappedCoinbaseType(r.type)),
     )
     requests += result.requests
     records.push(...result.items)
     await sleep(ctx.delayMs ?? 250)
   }
-  return { records, accounts: accounts.items.length, requests }
+  return { records, accounts: coinAccounts.length, requests, fiatAccountsSkipped: accounts.items.length - coinAccounts.length }
 }

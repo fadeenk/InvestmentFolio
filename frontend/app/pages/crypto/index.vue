@@ -84,6 +84,9 @@ async function refreshPrices(): Promise<void> {
         <p v-if="crypto.lastResult.transfersLinked > 0" class="mt-2 text-xs text-(--ui-text-muted)">
           {{ crypto.lastResult.transfersLinked }} transfer(s) between your own wallets were matched. They move cost and have no gain.
         </p>
+        <p v-if="crypto.lastResult.priceFailedCoins.length > 0" class="mt-2 text-xs text-[var(--color-signal-red)]">
+          Could not read the price of {{ crypto.lastResult.priceFailedCoins.join(', ') }} (a rate limit or a network error). Press Sync again.
+        </p>
         <p v-if="crypto.lastResult.unlistedCoins.length > 0" class="mt-2 text-xs text-(--ui-text-muted)">
           Yahoo has no price for {{ crypto.lastResult.unlistedCoins.join(', ') }}. They use the prices of your own trades.
         </p>
@@ -98,6 +101,8 @@ async function refreshPrices(): Promise<void> {
       </section>
 
       <CryptoCoinsTable :coins="crypto.coins" @set-worthless="crypto.setWorthless" />
+
+      <CryptoTransfers />
 
       <CryptoConnections />
     </template>

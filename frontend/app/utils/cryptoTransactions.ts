@@ -43,16 +43,26 @@ function timeOf(tx: Pick<Transaction, 'date'>): number {
 
 const INCOME_TYPES: readonly TransactionType[] = CRYPTO_INCOME_TYPES
 
+export interface MarketPrices {
+  /** The Yahoo close of the day, or 0 (see `PriceLookup.yahooOn`). */
+  yahooOn: (coin: string, date: string) => number
+  /** The newest known price on or before the date, from Yahoo or from the user's own trades, or 0. */
+  priceOn: (coin: string, date: string) => number
+}
+
 /**
- * Fill in USD prices from market prices. An exchange rounds the USD value of a record to cents, which
- * leaves a small reward at 0 or far off, so an income record takes the market price when there is one.
- * Any other record takes it only when its own price is 0. Returns how many records still have no price.
+ * Fill in USD prices. An exchange rounds the USD value of a record to cents, which leaves a small reward
+ * at 0 or far off, so an income record takes the Yahoo price of the day when there is one and otherwise
+ * keeps its own price. Any other record keeps its own price. A record whose price is 0 takes the Yahoo
+ * price of the day, then the newest known price. Returns how many records still have no price.
  */
-export function applyMarketPrices(transactions: NewCryptoTransaction[], priceOn: (coin: string, date: string) => number): number {
+export function applyMarketPrices(transactions: NewCryptoTransaction[], prices: MarketPrices): number {
   let missing = 0
   for (const tx of transactions) {
-    const market = priceOn(tx.symbol, tx.date.slice(0, 10))
-    if (market > 0 && (INCOME_TYPES.includes(tx.type) || !(tx.price > 0))) tx.price = market
+    const day = tx.date.slice(0, 10)
+    const yahoo = prices.yahooOn(tx.symbol, day)
+    if (INCOME_TYPES.includes(tx.type) && yahoo > 0) tx.price = yahoo
+    if (!(tx.price > 0)) tx.price = yahoo > 0 ? yahoo : prices.priceOn(tx.symbol, day)
     if (!(tx.price > 0)) missing++
   }
   return missing
@@ -132,14 +142,23 @@ export interface CoinbaseBuildResult {
 /** Coinbase lists staked ETH as ETH2, which is redeemable one for one. Both count as ETH, so a move between them is not a record. */
 const COIN_ALIASES: Record<string, string> = { ETH2: 'ETH' }
 
+/** Fiat money is not a coin: a crypto account holds no USD, so records in these currencies are not records. */
+const FIAT_CURRENCIES = new Set(['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'JPY', 'SGD'])
+
+// `vault_withdrawal` moves coins inside Coinbase (one crypto Asset), so it is not a record either.
 const COINBASE_TRADE_TYPES = new Set(['buy', 'sell', 'trade', 'advanced_trade_fill'])
-const COINBASE_MOVE_TYPES = new Set(['send', 'exchange_deposit', 'exchange_withdrawal', 'pro_deposit', 'pro_withdrawal', 'vault_withdrawal'])
+const COINBASE_MOVE_TYPES = new Set(['send', 'exchange_deposit', 'exchange_withdrawal', 'pro_deposit', 'pro_withdrawal'])
 const COINBASE_STAKING_TYPES = new Set(['staking_reward', 'inflation_reward'])
 const COINBASE_EARN_TYPES = new Set(['earn_payout', 'interest'])
 
 function canonicalCoin(code: string): string {
   const symbol = code.toUpperCase()
   return COIN_ALIASES[symbol] ?? symbol
+}
+
+/** Whether a Coinbase record type can become a transaction. A record of another type is never saved. */
+export function isMappedCoinbaseType(type: string): boolean {
+  return COINBASE_TRADE_TYPES.has(type) || COINBASE_MOVE_TYPES.has(type) || COINBASE_STAKING_TYPES.has(type) || COINBASE_EARN_TYPES.has(type)
 }
 
 function coinbaseType(type: string, signedAmount: number): TransactionType | null {
@@ -171,6 +190,10 @@ export function buildCoinbaseTransactions(records: readonly CoinbaseTransactionR
     }
     if (!Number.isFinite(signed) || quantity === 0) {
       skip('empty')
+      continue
+    }
+    if (FIAT_CURRENCIES.has(record.amount.currency.toUpperCase())) {
+      skip('fiat')
       continue
     }
     if (record.native_amount.currency !== 'USD') {
@@ -253,17 +276,43 @@ export interface EtherscanBuildInput {
   tokens: readonly EtherscanTokenTx[]
   /** USD price of a coin on a date (YYYY-MM-DD); 0 when unknown. */
   priceOn: (coin: string, date: string) => number
+  /** Chain id of the connection. Default 1 (Ethereum mainnet). */
+  chainId?: number
 }
 
 export interface EtherscanBuildResult {
   transactions: NewCryptoTransaction[]
   /** Transactions that have no USD price (their price is 0). */
   withoutPrice: number
+  /** Token transfers that were left out, by reason (`lookalike token`). */
+  skipped: Record<string, number>
+}
+
+/**
+ * Ethereum mainnet contracts of coins that spam tokens copy by name. A transfer whose symbol is one of
+ * these but whose contract is another is a look-alike. `ETH` has no token contract, so any token named ETH is one.
+ */
+const TRUSTED_TOKEN_CONTRACTS: Record<string, string> = {
+  ETH: '',
+  WETH: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+  USDC: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+  USDT: '0xdac17f958d2ee523a2206206994597c13d831ec7',
+  DAI: '0x6b175474e89094c44da98b954eedeac495271d0f',
+  WBTC: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599',
+}
+
+function isLookalikeToken(symbol: string, contract: string, chainId: number): boolean {
+  const trusted = TRUSTED_TOKEN_CONTRACTS[symbol.toUpperCase()]
+  if (trusted === undefined) return false
+  if (trusted === '') return true
+  // The trusted addresses are Ethereum mainnet addresses: on another chain the same symbol is not checked by address.
+  return chainId === 1 && contract.toLowerCase() !== trusted
 }
 
 export function buildEtherscanTransactions(input: EtherscanBuildInput): EtherscanBuildResult {
   const own = input.address.toLowerCase()
   const transactions: NewCryptoTransaction[] = []
+  const skipped: Record<string, number> = {}
   let withoutPrice = 0
 
   function add(externalId: string, type: TransactionType, coin: string, quantity: number, timeStamp: string, description: string): void {
@@ -312,14 +361,23 @@ export function buildEtherscanTransactions(input: EtherscanBuildInput): Ethersca
     add(`etherscan:internal:${tx.hash}:${tx.traceId}`, TransactionType.TRANSFER_IN, 'ETH', scaleDecimals(tx.value, 18), tx.timeStamp, 'Receive ETH (contract)')
   }
 
+  // Two identical transfers in one transaction get the same base id, so a counter keeps their ids apart.
+  const tokenIds = new Map<string, number>()
   for (const tx of input.tokens) {
     const from = tx.from.toLowerCase()
     const to = tx.to.toLowerCase()
     if (from === to || (from !== own && to !== own) || !tx.tokenSymbol) continue
+    if (isLookalikeToken(tx.tokenSymbol, tx.contractAddress, input.chainId ?? 1)) {
+      skipped['lookalike token'] = (skipped['lookalike token'] ?? 0) + 1
+      continue
+    }
     const quantity = scaleDecimals(tx.value, Number(tx.tokenDecimal) || 0)
     const type = to === own ? TransactionType.TRANSFER_IN : TransactionType.TRANSFER_OUT
+    const baseId = `etherscan:token:${tx.hash}:${tx.contractAddress.toLowerCase()}:${from}:${to}:${tx.value}`
+    const seen = tokenIds.get(baseId) ?? 0
+    tokenIds.set(baseId, seen + 1)
     add(
-      `etherscan:token:${tx.hash}:${tx.contractAddress.toLowerCase()}:${from}:${to}:${tx.value}`,
+      seen === 0 ? baseId : `${baseId}:${seen}`,
       type,
       tx.tokenSymbol,
       quantity,
@@ -328,5 +386,5 @@ export function buildEtherscanTransactions(input: EtherscanBuildInput): Ethersca
     )
   }
 
-  return { transactions, withoutPrice }
+  return { transactions, withoutPrice, skipped }
 }

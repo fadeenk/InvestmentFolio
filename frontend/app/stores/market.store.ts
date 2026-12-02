@@ -102,12 +102,15 @@ export const useMarketStore = defineStore('market', () => {
 
       progress.value = { current: 0, total: uniqueSymbolsToFetch.length }
 
+      // The history range is sized from stock records only: crypto tickers never go to Yahoo as stock symbols.
+      const stockTransactions = payload.transactions.filter((t) => !cryptoIds.has(t.accountId))
+
       const mergedData = new Map<string, PricePoint[]>()
       for (let i = 0; i < uniqueSymbolsToFetch.length; i++) {
         const symbol = uniqueSymbolsToFetch[i]!
         const cached = payload.priceHistory[symbol] ?? []
 
-        const range = getSymbolRange(symbol, cached, payload.transactions)
+        const range = getSymbolRange(symbol, cached, stockTransactions)
 
         if (range) {
           try {

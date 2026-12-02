@@ -5,6 +5,7 @@ import {
   autoLinkTransfers,
   buildCoinbaseTransactions,
   buildEtherscanTransactions,
+  isMappedCoinbaseType,
   needsMarketPrice,
   scaleDecimals,
   toLocalDateTime,
@@ -105,7 +106,7 @@ describe('Coinbase records', () => {
       price: 30000,
       importSource: ImportSource.COINBASE_SYNC,
     })
-    expect(transactions[0]!.date.startsWith('2024-03-10')).toBe(true)
+    expect(transactions[0]!.date.slice(0, 10)).toBe(toLocalDateTime(new Date('2024-03-10T12:00:00Z')).slice(0, 10))
     expect(transactions[1]).toMatchObject({ type: TransactionType.Sell, symbol: 'BTC', quantity: 0.25, price: 32000 })
   })
 
@@ -333,7 +334,11 @@ describe('toLocalDateTime', () => {
 })
 
 describe('market prices', () => {
-  const priceOn = (coin: string) => ({ ETH: 2000, BTC: 30000 })[coin] ?? 0
+  // Yahoo knows ETH and BTC. Own trades know ODD.
+  const prices = {
+    yahooOn: (coin: string) => ({ ETH: 2000, BTC: 30000 })[coin] ?? 0,
+    priceOn: (coin: string) => ({ ETH: 2000, BTC: 30000, ODD: 4 })[coin] ?? 0,
+  }
   const draft = (partial: Partial<Parameters<typeof needsMarketPrice>[0]> & { symbol: string; date?: string }) => ({
     externalId: null,
     accountId: 'w1',
@@ -350,34 +355,149 @@ describe('market prices', () => {
     ...partial,
   })
 
-  it('gives an income record the market price, because the exchange rounds its USD value to cents', () => {
+  it('gives an income record the Yahoo price of the day, because the exchange rounds its USD value to cents', () => {
     const staking = draft({ symbol: 'ETH', type: TransactionType.Staking, price: 5000 })
 
-    expect(applyMarketPrices([staking], priceOn)).toBe(0)
+    expect(applyMarketPrices([staking], prices)).toBe(0)
     expect(staking.price).toBe(2000)
   })
 
-  it('gives another record the market price only when its own price is 0', () => {
-    const priced = draft({ symbol: 'BTC', price: 29000 })
-    const unpriced = draft({ symbol: 'BTC', type: TransactionType.TRANSFER_IN, price: 0 })
+  it('keeps the own price of an income record when Yahoo has no price of the day, even if own trades have an older one', () => {
+    const staking = draft({ symbol: 'ODD', type: TransactionType.Staking, price: 3 })
 
-    applyMarketPrices([priced, unpriced], priceOn)
-
-    expect(priced.price).toBe(29000)
-    expect(unpriced.price).toBe(30000)
+    expect(applyMarketPrices([staking], prices)).toBe(0)
+    expect(staking.price).toBe(3)
   })
 
-  it('keeps the own price when there is no market price, and counts the records still at 0', () => {
-    const keeps = draft({ symbol: 'ODD', type: TransactionType.Staking, price: 3 })
-    const empty = draft({ symbol: 'ODD', price: 0 })
+  it('keeps the own price of a record that is not income', () => {
+    const priced = draft({ symbol: 'BTC', price: 29000 })
 
-    expect(applyMarketPrices([keeps, empty], priceOn)).toBe(1)
-    expect(keeps.price).toBe(3)
+    applyMarketPrices([priced], prices)
+
+    expect(priced.price).toBe(29000)
+  })
+
+  it('gives a record with no price the Yahoo price of the day, then the newest known price', () => {
+    const viaYahoo = draft({ symbol: 'BTC', type: TransactionType.TRANSFER_IN, price: 0 })
+    const viaTrades = draft({ symbol: 'ODD', price: 0 })
+
+    expect(applyMarketPrices([viaYahoo, viaTrades], prices)).toBe(0)
+    expect(viaYahoo.price).toBe(30000)
+    expect(viaTrades.price).toBe(4)
+  })
+
+  it('counts the records that still have no price', () => {
+    const unknown = draft({ symbol: 'NOPE', price: 0 })
+
+    expect(applyMarketPrices([unknown], prices)).toBe(1)
+    expect(unknown.price).toBe(0)
   })
 
   it('says which records need a market price', () => {
     expect(needsMarketPrice({ type: TransactionType.Earn, price: 5 })).toBe(true)
     expect(needsMarketPrice({ type: TransactionType.Buy, price: 0 })).toBe(true)
     expect(needsMarketPrice({ type: TransactionType.Sell, price: 5 })).toBe(false)
+  })
+})
+
+describe('Coinbase records: fiat and moves inside Coinbase', () => {
+  const rec = (
+    partial: Partial<CoinbaseTransactionRecord> & Pick<CoinbaseTransactionRecord, 'id' | 'type'>,
+    coin: string,
+    amount: string,
+    usd: string,
+  ): CoinbaseTransactionRecord => ({
+    status: 'completed',
+    amount: { amount, currency: coin },
+    native_amount: { amount: usd, currency: 'USD' },
+    created_at: '2024-03-10T12:00:00Z',
+    ...partial,
+  })
+
+  it('leaves out records in a fiat currency: a crypto account holds no USD', () => {
+    const { transactions, skipped } = buildCoinbaseTransactions(
+      [
+        rec({ id: 'f1', type: 'buy' }, 'USD', '-100', '-100.00'),
+        rec({ id: 'f2', type: 'advanced_trade_fill' }, 'EUR', '50', '55.00'),
+        rec({ id: 'c1', type: 'buy' }, 'BTC', '1', '100.00'),
+      ],
+      'w1',
+    )
+
+    expect(transactions.map((t) => t.externalId)).toEqual(['coinbase:c1'])
+    expect(skipped).toEqual({ fiat: 2 })
+  })
+
+  it('does not turn a vault move into a record, because the vault is inside the same crypto account', () => {
+    const { transactions, skipped } = buildCoinbaseTransactions([rec({ id: 'v1', type: 'vault_withdrawal' }, 'BTC', '1', '100.00')], 'w1')
+
+    expect(transactions).toEqual([])
+    expect(skipped).toEqual({ vault_withdrawal: 1 })
+  })
+
+  it('knows which Coinbase types can become records', () => {
+    expect(isMappedCoinbaseType('staking_reward')).toBe(true)
+    expect(isMappedCoinbaseType('send')).toBe(true)
+    expect(isMappedCoinbaseType('fiat_deposit')).toBe(false)
+    expect(isMappedCoinbaseType('vault_withdrawal')).toBe(false)
+  })
+})
+
+describe('Etherscan records: look-alike tokens and repeated transfers', () => {
+  const ADDRESS = `0x${'a'.repeat(40)}`
+  const OTHER = `0x${'b'.repeat(40)}`
+  const REAL_USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+  const FAKE = `0x${'f'.repeat(40)}`
+  const token = (partial: Partial<EtherscanTokenTx>): EtherscanTokenTx => ({
+    hash: '0xt1',
+    from: OTHER,
+    to: ADDRESS,
+    value: '1000000',
+    tokenSymbol: 'USDC',
+    tokenDecimal: '6',
+    contractAddress: REAL_USDC,
+    timeStamp: '1710072000',
+    blockNumber: '1',
+    ...partial,
+  })
+  const build = (tokens: EtherscanTokenTx[], chainId?: number) =>
+    buildEtherscanTransactions({ address: ADDRESS, accountId: 'w1', normal: [], internal: [], tokens, priceOn: () => 1, chainId })
+
+  it('keeps the real contract of a coin and leaves out a token that copies its name', () => {
+    const { transactions, skipped } = build([
+      token({}),
+      token({ hash: '0xt2', contractAddress: FAKE }),
+      token({ hash: '0xt3', tokenSymbol: 'ETH', contractAddress: FAKE }),
+    ])
+
+    expect(transactions.map((t) => t.externalId)).toEqual([`etherscan:token:0xt1:${REAL_USDC}:${OTHER}:${ADDRESS}:1000000`])
+    expect(skipped).toEqual({ 'lookalike token': 2 })
+  })
+
+  it('does not check the contract of a coin on another chain', () => {
+    const { transactions } = build([token({ contractAddress: FAKE })], 137)
+
+    expect(transactions).toHaveLength(1)
+  })
+
+  it('keeps an unknown token', () => {
+    const { transactions, skipped } = build([token({ tokenSymbol: 'ODD', contractAddress: FAKE })])
+
+    expect(transactions).toHaveLength(1)
+    expect(skipped).toEqual({})
+  })
+
+  it('gives two identical transfers in one transaction two different ids', () => {
+    const { transactions } = build([token({}), token({})])
+
+    expect(transactions).toHaveLength(2)
+    expect(new Set(transactions.map((t) => t.externalId)).size).toBe(2)
+  })
+
+  it('gives the same ids on the next read', () => {
+    const first = build([token({}), token({})]).transactions.map((t) => t.externalId)
+    const second = build([token({}), token({})]).transactions.map((t) => t.externalId)
+
+    expect(second).toEqual(first)
   })
 })

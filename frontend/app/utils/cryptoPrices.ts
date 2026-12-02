@@ -14,6 +14,9 @@ import type { VaultPayload } from '@/types/vault'
 /** A price older than this many days is shown as "price is old". */
 export const OLD_PRICE_DAYS = 7
 
+/** A Yahoo close counts as "the price of the day" when it is at most this many days older (weekends, holidays). */
+export const YAHOO_DAY_WINDOW = 3
+
 export type PriceSource = 'yahoo' | 'trades' | 'none'
 
 export interface PriceInfo {
@@ -30,6 +33,8 @@ export interface PriceInfo {
 export interface PriceLookup {
   /** The newest price on or before `date` (0 when there is none). Ignores the worthless mark. */
   priceOn: (coin: string, date: string) => number
+  /** The Yahoo close of the day: the newest Yahoo close on or before `date`, and no more than YAHOO_DAY_WINDOW days older. 0 when there is none. */
+  yahooOn: (coin: string, date: string) => number
   /** Today's price and how fresh it is. */
   info: (coin: string) => PriceInfo
 }
@@ -107,6 +112,11 @@ export function buildPriceLookup(payload: PriceInput, today: string = todayISO()
   return {
     priceOn(coin, date) {
       return newest(coin.toUpperCase(), date.slice(0, 10))?.point.price ?? 0
+    },
+    yahooOn(coin, date) {
+      const day = date.slice(0, 10)
+      const point = pointOn(yahooPoints(coin.toUpperCase()), day)
+      return point && daysBetween(point.date, day) <= YAHOO_DAY_WINDOW ? point.price : 0
     },
     info(coin) {
       const symbol = coin.toUpperCase()

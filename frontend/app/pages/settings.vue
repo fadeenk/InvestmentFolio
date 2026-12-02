@@ -193,7 +193,9 @@ function moveAccount(accountId: string, direction: -1 | 1): void {
 function exportVaultJson(): void {
   if (!vaultStore.payload) return
 
-  const blob = new Blob([JSON.stringify(vaultStore.payload, null, 2)], { type: 'application/json' })
+  // The export is a plain file, so the exchange keys stay out of it (ADR 0002: keys live only in the encrypted file).
+  const exportable = { ...vaultStore.payload, exchangeConnections: [] }
+  const blob = new Blob([JSON.stringify(exportable, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -236,7 +238,11 @@ function clearVaultData(): void {
     payload.transactions = []
     payload.taxLots = []
     payload.dividends = []
+    payload.closedLots = []
     payload.priceHistory = {}
+    payload.exchangeConnections = []
+    payload.worthlessCoins = []
+    payload.lastSyncSummary = null
     payload.lastSyncedAt = null
   })
 }

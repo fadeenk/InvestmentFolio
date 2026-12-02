@@ -129,6 +129,11 @@ export function buildCryptoReport(payload: ReportInput, year: number): CryptoTax
   }
 }
 
+/** A number in plain form (no exponent), with no trailing zeros. */
+function plainNumber(value: number): string {
+  return value.toFixed(10).replace(/\.?0+$/, '')
+}
+
 function csvCell(value: string | number): string {
   const text = String(value)
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
@@ -139,7 +144,7 @@ export function soldLotsToCsv(report: CryptoTaxReport): string {
   const header = ['Description', 'Date acquired', 'Date sold', 'Proceeds', 'Cost basis', 'Gain or loss', 'Term', 'Wallet']
   const lines = report.sold.map((row) =>
     [
-      `${row.quantity} ${row.symbol}`,
+      `${plainNumber(row.quantity)} ${row.symbol}`,
       row.acquiredDate,
       row.soldDate,
       row.proceeds.toFixed(2),

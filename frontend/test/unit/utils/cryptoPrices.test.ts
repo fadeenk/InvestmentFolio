@@ -5,6 +5,25 @@ import { BUY, IN, cryptoPayload, cryptoTx } from '../../helpers/crypto'
 const TODAY = '2024-06-30'
 
 describe('crypto prices', () => {
+  it('gives the Yahoo close of the day only when it is at most 3 days old', () => {
+    const lookup = buildPriceLookup(cryptoPayload({ priceHistory: { 'ABC-USD': [{ date: '2024-06-10', close: 5 }] } }), TODAY)
+
+    expect(lookup.yahooOn('ABC', '2024-06-10')).toBe(5)
+    expect(lookup.yahooOn('abc', '2024-06-13')).toBe(5)
+    expect(lookup.yahooOn('ABC', '2024-06-14')).toBe(0)
+    expect(lookup.yahooOn('ABC', '2024-06-09')).toBe(0)
+  })
+
+  it('gives no Yahoo price of the day from the prices of the own trades', () => {
+    const lookup = buildPriceLookup(
+      cryptoPayload({ transactions: [cryptoTx({ accountId: 'w1', type: BUY, symbol: 'ABC', quantity: 1, price: 7, date: '2024-06-10T12:00:00' })] }),
+      TODAY,
+    )
+
+    expect(lookup.priceOn('ABC', '2024-06-10')).toBe(7)
+    expect(lookup.yahooOn('ABC', '2024-06-10')).toBe(0)
+  })
+
   it('names the Yahoo symbol of a coin', () => {
     expect(yahooSymbolFor('btc')).toBe('BTC-USD')
   })

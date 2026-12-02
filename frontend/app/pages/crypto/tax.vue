@@ -108,7 +108,7 @@ function downloadCsv(): void {
               </thead>
               <tbody>
                 <tr v-for="row in report.sold" :key="row.id" class="border-b border-(--ui-border)/60">
-                  <td class="px-3 py-2 font-medium text-(--ui-text)">{{ formatNumber(row.quantity) }} {{ row.symbol }}</td>
+                  <td class="px-3 py-2 font-medium text-(--ui-text)">{{ formatQuantity(row.quantity) }} {{ row.symbol }}</td>
                   <td class="px-3 py-2 text-(--ui-text-muted)">{{ ui.formatDate(row.acquiredDate) }}</td>
                   <td class="px-3 py-2 text-(--ui-text-muted)">{{ ui.formatDate(row.soldDate) }}</td>
                   <td class="px-3 py-2 text-right font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(row.proceeds) }}</td>

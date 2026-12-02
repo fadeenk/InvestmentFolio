@@ -1,4 +1,5 @@
 import { handleMarketQuotes, handleMarketHistory } from './controllers/market.controller'
+import { handleFundProfiles } from './controllers/fund.controller'
 import { handleCoinbaseProxy, handleEtherscanProxy } from './controllers/proxy.controller'
 import { corsPreflight, jsonError, withCors } from './utils/http'
 
@@ -27,6 +28,13 @@ export default {
 				return withCors(request, jsonError('Method not allowed', 405), env.FRONTEND_ORIGIN)
 			}
 			return withCors(request, await handleMarketHistory(request, env), env.FRONTEND_ORIGIN)
+		}
+
+		if (url.pathname === '/api/market/fund') {
+			if (method !== 'GET') {
+				return withCors(request, jsonError('Method not allowed', 405), env.FRONTEND_ORIGIN)
+			}
+			return withCors(request, await handleFundProfiles(request), env.FRONTEND_ORIGIN)
 		}
 
 		if (url.pathname === '/api/proxy/coinbase') {

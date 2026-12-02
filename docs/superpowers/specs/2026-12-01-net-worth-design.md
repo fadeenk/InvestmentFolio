@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phase 1 is merged. Phase 2 is built on branch `ifolio-net-worth/phase-2` (sections 11 and 12). Phases 3 to 6 are design only.
+Status: phases 1 and 2 are merged. Phase 4 is built on branch `ifolio-net-worth/phase-4` (sections 13 and 14). Phase 3 moved to a later Task. Phases 5 and 6 are design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Two decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md) and [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md).
 
@@ -173,7 +173,7 @@ Each phase is one PR, and iFolio keeps working after each one.
 2. **Load 1 (later, outside the repo):** a throwaway script writes the sheet history and the current items into a new `.iFolio` file, using the rules in section 4.
 3. **Phase 2 (built, section 11):** crypto transaction rules, Coinbase and Etherscan sync, crypto tax report. Then load 2: the crypto tax tracker's `tracker.csv`.
 4. **Phase 3:** a Vestwell importer.
-5. **Phase 4:** breakdowns and look-inside-funds data.
+5. **Phase 4 (built, section 13):** breakdowns and look-inside-funds data.
 6. **Phase 5:** after-tax view, metal prices, old-value reminders, CSV export. Remove the Google Sheets push.
 7. **Phase 6:** switch over.
 
@@ -402,3 +402,104 @@ Chosen as minor and reversible, from the brief and this spec:
 - Crypto income and gains show on the Crypto pages. The Income, Dashboard and Tax summaries of the stock accounts do not add them.
 - A failed price fetch (a rate limit, a network error) is reported as a failure, not as "Yahoo does not list it".
 - Coinbase `fees` are 0 because `native_amount` already includes the fee.
+
+## 13. Phase 4: breakdowns and fund data
+
+Phase 4 adds the breakdowns of section 7, the fund data they need, and the page `/allocation`. The vocabulary is in [GLOSSARY.md](../../../GLOSSARY.md).
+
+### 13.1 Types and file format (schemaVersion 4)
+
+A new required field needs a `schemaVersion` bump, so the payload goes from `3` to `4`. A v3 file is upgraded on open and saved at once. An older build refuses a v4 file.
+
+- `fundData`: `Record<symbol, FundProfile>`. Keys are upper-case symbols. A `FundProfile` is what the Worker returned (13.4) plus `fetchedAt` (ISO 8601). Starts empty.
+- `fundOverrides`: `Record<symbol, FundOverride>`. Starts empty. A `FundOverride` is what the user changed for one holding (13.6).
+- New enums in `types/enums.ts`: `AllocationClass`, `Region`, `CompanySize`, `Sector`, `TaxTreatment`, `Liquidity`.
+- The migration adds the two fields and changes no record. It drops a saved profile that has no read time or an unknown quote type (the app reads it again), and an override field that has a value it does not know. It keeps every other value.
+
+### 13.2 How each Asset sorts
+
+Only Assets that count in the total and are not closed are in the breakdowns. Money lent out and unvested stock are left out, and so are Debts. Every amount is value × Share. The total of each breakdown is the Assets total on the Net worth page (or the Investable total, when the page filter is on).
+
+| Kind                            | Asset class                                                        | Tax treatment                                              | Liquidity                                                                  | Where held                      |
+| ------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------- |
+| Cash account                    | Cash                                                               | Taxable                                                    | Cash now                                                                   | its bank and name               |
+| Investment account              | each Position by look-through (13.5); the account's own cash: Cash | by account type: brokerage taxable, Roth, traditional, HSA | Roth and traditional types: locked until 59½. Others: see below this table | its bank and name               |
+| Crypto account                  | Crypto                                                             | Taxable                                                    | Cash within a month                                                        | its bank and name               |
+| Property                        | Real estate                                                        | Taxable                                                    | Hard to sell                                                               | "Held directly", the Asset name |
+| Vehicle                         | Other                                                              | Taxable                                                    | Cash within a month                                                        | "Held directly", the Asset name |
+| Precious metals, investable     | Commodities                                                        | Taxable                                                    | Cash within a month                                                        | "Held directly", the Asset name |
+| Precious metals, not investable | Other (jewelry)                                                    | Taxable                                                    | Hard to sell                                                               | "Held directly", the Asset name |
+| Private investment              | Private companies                                                  | Taxable                                                    | Hard to sell                                                               | "Held directly", the Asset name |
+
+- **Investment account liquidity** (brokerage and HSA types): the cash part is "cash now" and every other part is "cash within a month". The Owner breakdown groups by the Asset's Owner.
+- **Tax treatment by account type:** `BROKERAGE` and `CASH ONLY` are taxable. `ROTH` and `401K ROTH` are tax-free. `TRADITIONAL` and `TRADITIONAL 401K` are tax-deferred. `HSA` is HSA. An unknown type counts as taxable. An Asset that is not an account counts as taxable.
+- **Account value and Positions.** An investment account has the value that the Net worth page shows. Its open Positions (the latest record of each symbol, quantity above 0) take their market value. The rest of the value (value minus Positions) is cash when the account is calculated, and "not classified" when the account is typed. When the Positions are worth more than the account, they shrink in proportion and no cash is left.
+- **Treasury bills and other cash equivalents** (Position asset type `CashEquivalent`) are Cash. A Position of asset type Bond with no fund data is Bonds. A Position with no fund data and no other hint is "not classified".
+
+### 13.3 The breakdowns
+
+`utils/allocation.ts` builds all of them in one pass over "slices". A slice is a part of one Asset (one Position, or the cash of an account) with its amount and its composition (13.5). The composition holds fractions of one dollar for each asset class, region, company size and sector.
+
+1. **Asset class:** US stocks, International stocks, Bonds, Cash, Real estate, Crypto, Private companies, Commodities, Other, Not classified.
+2. **Stock details:** region (US, developed, emerging), company size (large, mid, small) and the 11 sectors. They cover only the US and International stock classes, so their total is the stock total. A part with no data counts as "Unknown".
+3. **Tax treatment:** taxable, tax-deferred, tax-free (Roth), HSA.
+4. **Liquidity:** cash now, cash within a month, locked until age 59½, hard to sell.
+5. **Where it is held:** bank or broker, with its accounts below it. **Owner:** each Owner's total.
+
+Each row shows the amount and its percent of the total.
+
+### 13.4 Fund data from Yahoo
+
+- **Worker route:** `GET /api/market/fund?symbols=A,B` (at most 10, upper-case letters, digits, `.`, `-`, `^`, `=`). The Worker opens a Yahoo session (cookie from `fc.yahoo.com`, then a crumb from `getcrumb`), keeps both in memory for 30 minutes, and reads `quoteSummary` with the modules `quoteType,price,assetProfile,fundProfile,topHoldings`. A rejected crumb or a rate limit opens a new session and tries again (3 tries). The Worker keeps no user data. It answers `{ profiles, notFound, failed }`.
+- **FundProfile:** `symbol`, `name`, `quoteType` (`ETF`, `MUTUALFUND`, `EQUITY`, `OTHER`), `category` (Yahoo's category name), `mix` (stock, bond, cash, other; fractions of the fund; preferred shares and convertibles count as bonds), `sectors` (the 11 sectors; fractions of the stock part), `holdings` (the top 10: symbol, name, weight) and, for a single stock, `sector`, `country` and `marketCap`.
+- **Saved for 30 days.** The app saves each profile in `fundData` with `fetchedAt`. A profile older than 30 days is stale. The user presses "Refresh fund data" on the page; the app does not fetch by itself.
+- **What is fetched.** The symbols of the open Positions of the counted investment accounts (not crypto, not cash equivalents, not a name with spaces) whose profile is missing or stale. Then, for each fund of funds (13.5) with at most 8 holdings, the holdings that have no fresh profile. This repeats up to 3 levels.
+- **When Yahoo fails.** A symbol that Yahoo does not list is remembered in the session and reported. A failure (rate limit, network) keeps the saved profile. The page shows the date of the oldest profile it uses, and a notice when a refresh failed.
+- **Live check, 2026-12-01** (the Worker run locally, Yahoo live): an S&P 500 ETF gave the category "Large Blend", the mix, 11 sector weights and 10 holdings. A Vanguard target-date fund gave the category "Target-Date 2050", the mix, 11 sectors and 4 holdings that are funds. A Vanguard LifeStrategy fund gave the mix, 11 sectors and 4 fund holdings, but no category. A total international ETF gave "Foreign Large Blend". A single stock gave sector, country and market value. A real estate ETF gave "Real Estate". A gold ETF gave "Commodities Focused" with a mix of 100% "other". A made-up ticker and a Treasury CUSIP came back as not found. Sector weights add up to 1 of the stock part, not of the fund.
+
+### 13.5 Look-through rules
+
+`utils/fundComposition.ts` turns one symbol into a composition.
+
+1. **User choices first** (13.6).
+2. **No data.** With no profile and no override, the Position's asset type decides: Bond is Bonds, Cash and CashEquivalent are Cash, Crypto is Crypto, anything else is "not classified".
+3. **Single stock** (`EQUITY`). Sector "Real Estate" counts as Real estate (public REITs). Any other stock is US stocks when its country is the United States and International stocks otherwise. Region is US, developed or emerging by country (a built-in list of emerging countries). Size comes from market value: 10 billion or more is large, 2 billion or more is mid, below that is small. The sector comes from Yahoo.
+4. **Fund** (`ETF`, `MUTUALFUND`, `OTHER`):
+   - The mix comes from Yahoo (normalised to add up to 1). Stock part, bond part, cash part, other part.
+   - The category table (`utils/fundTables.ts`) maps Yahoo's category name to region weights and size weights, for example "Large Blend" is US large, "Foreign Large Blend" is international developed large, "Diversified Emerging Mkts" is emerging, "Target-Date 2050" and the allocation categories use a blend (60 to 65% US). Some categories put the whole fund in one class: "Real Estate" and "Global Real Estate" are Real estate, and every "Commodities …" category is Commodities (a gold ETF has a mix of 100% "other", which says nothing).
+   - The stock part is split across the regions: US weight goes to US stocks, developed and emerging weight to International stocks. A stock part with no known region is "not classified". Size and sector follow the stock part.
+   - A fund with no mix uses the Position's asset type, as in rule 2.
+5. **Funds of funds** (VASGX, target-date funds) are looked through. A fund is a fund of funds when its category is a target-date or allocation category, or when its holdings add up to 90% or more and every holding looks like a mutual fund ticker (four letters and an X). Each holding that has its own profile and is a fund is resolved by these rules, up to 3 levels deep, and weighted by its share. The part of the fund that holdings do not cover keeps the fund's own composition. If the covered share is below 50%, the fund keeps its own composition.
+6. **Funds with no ticker** (a name, or a CUSIP) have no data. The user can set them by hand or point them at a similar public fund (13.6).
+
+### 13.6 What the user can change per fund
+
+`fundOverrides[symbol]` (symbol in upper case, also for a name) holds any of:
+
+- `assetClass`: the whole holding is one class (Bonds, Cash, Real estate, Crypto, Private companies, Commodities, Other).
+- `mix`: stock, bond and cash fractions (normalised), for a mixed fund.
+- `region` and `size`: one region and one company size for the stock part. Yahoo's data fills what the user leaves out.
+- `proxy`: a public ticker whose data this holding uses (for a fund that has no ticker). The Position keeps its own value.
+- `lookThrough`: `true` or `false` forces or stops the fund-of-funds rule.
+
+`assetClass` and `mix` also stop look-through. The "Funds" table on the page lists each holding with its data date and a short summary, and a row opens an editor. "Clear" removes the override.
+
+### 13.7 The page
+
+`/allocation` (sidebar entry "Allocation"). It shows a data-date line and the "Refresh fund data" button, a filter (All counted assets or Investable only), one card for each breakdown (a donut chart and a table), the "Where held" table, the Funds table with its editor, and a "Needs a class" notice that lists the holdings with a "not classified" part. Charts read ready-made rows, so they never import stores (data flow in `AGENTS.md`).
+
+## 14. Phase 4 decisions
+
+Chosen as minor and reversible, from the brief and this spec:
+
+- Debts are not in the breakdowns. Money lent out and unvested stock are not in them either, so each total equals the Assets total.
+- A vehicle and jewelry go in a class named "Other". Precious metals that are investable go in Commodities.
+- Crypto is "cash within a month", not "cash now". HSA investments are "cash within a month" (medical use is penalty free at any age). Roth accounts are locked until 59½ (their contributions can be taken out, but the app does not split them).
+- Assets that are not accounts count as taxable.
+- A filter on the page switches between all counted assets and investable assets.
+- Unknown data is shown as "Not classified" or "Unknown", never guessed. A stock fund whose category is not in the table, and a stock with no country, stay unclassified until the user sets a region.
+- Preferred shares and convertibles in a fund's mix count as bonds. The "other" part of a mix counts as Other.
+- A category maps to one set of region weights, so "Foreign Large Blend" is all developed even though such a fund holds some emerging markets. The user can change a fund's region, and a fund of funds is more exact because it is looked through.
+- Fund data is fetched only when the user presses the button.
+- The Worker reads one symbol at a time with a 250 ms pause, so Yahoo does not rate-limit it. A request holds at most 10 symbols.
+- The overrides are keyed by symbol, so they work for a holding saved by name.

@@ -118,3 +118,63 @@ export enum ValuationMode {
   Typed = 'typed',
   Calculated = 'calculated',
 }
+
+// ---------------------------------------------------------------------------
+// Breakdowns
+// ---------------------------------------------------------------------------
+
+/** The asset class breakdown. `Other` holds vehicles and jewelry; `Unclassified` holds value with no data yet. */
+export enum AllocationClass {
+  UsStocks = 'us-stocks',
+  IntlStocks = 'intl-stocks',
+  Bonds = 'bonds',
+  Cash = 'cash',
+  RealEstate = 'real-estate',
+  Crypto = 'crypto',
+  PrivateCompanies = 'private-companies',
+  Commodities = 'commodities',
+  Other = 'other',
+  Unclassified = 'unclassified',
+}
+
+/** Where a stock is based. International stocks are `Developed` or `Emerging`. */
+export enum Region {
+  Us = 'us',
+  Developed = 'developed',
+  Emerging = 'emerging',
+}
+
+export enum CompanySize {
+  Large = 'large',
+  Mid = 'mid',
+  Small = 'small',
+}
+
+/** The 11 standard sectors. The values match Yahoo's sector weights (with `real_estate` for Yahoo's `realestate`). */
+export enum Sector {
+  Technology = 'technology',
+  Healthcare = 'healthcare',
+  FinancialServices = 'financial_services',
+  ConsumerCyclical = 'consumer_cyclical',
+  ConsumerDefensive = 'consumer_defensive',
+  Industrials = 'industrials',
+  Energy = 'energy',
+  Utilities = 'utilities',
+  RealEstate = 'real_estate',
+  BasicMaterials = 'basic_materials',
+  CommunicationServices = 'communication_services',
+}
+
+export enum TaxTreatment {
+  Taxable = 'taxable',
+  TaxDeferred = 'tax-deferred',
+  TaxFree = 'tax-free',
+  Hsa = 'hsa',
+}
+
+export enum Liquidity {
+  CashNow = 'cash-now',
+  CashWithinMonth = 'cash-within-month',
+  Locked = 'locked',
+  HardToSell = 'hard-to-sell',
+}

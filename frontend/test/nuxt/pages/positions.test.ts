@@ -10,7 +10,7 @@ function createPayload(): VaultPayload {
   const now = new Date().toISOString()
 
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     createdAt: now,
     lastSyncedAt: null,
     owners: [{ id: 'owner-me', name: 'Me' }],
@@ -27,6 +27,8 @@ function createPayload(): VaultPayload {
     googleSheetsClientId: '',
     exchangeConnections: [],
     worthlessCoins: [],
+    fundData: {},
+    fundOverrides: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,

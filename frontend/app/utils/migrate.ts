@@ -1,11 +1,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // utils/migrate.ts
 //
-// Turns a decrypted payload into the current shape (schemaVersion 3).
+// Turns a decrypted payload into the current shape (schemaVersion 4).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
 //   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
-//   • v3 files (also those written by a load script): missing fields get
+//   • v3 files: gain the fund fields (fundData, fundOverrides).
+//   • v4 files (also those written by a load script): missing fields get
 //     defaults and records that point at nothing are dropped.
 // The payload is changed in place so fields this module does not know survive.
 //
@@ -15,13 +16,14 @@
 // new required field needs a schemaVersion bump.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, ValuationMode } from '@/types/enums'
-import type { Asset, Debt, ExchangeConnection, Owner, Valuation, VaultPayload } from '@/types/vault'
+import { AccountType, AssetKind, Bank, CompanySize, CostBasisMethod, DateFormat, Region, Sector, Theme, TimeRange, ValuationMode } from '@/types/enums'
+import type { Asset, Debt, ExchangeConnection, FundHolding, FundOverride, FundProfile, Owner, Valuation, VaultPayload } from '@/types/vault'
 import { defaultInvestable, defaultValuationMode, isAccountKind, kindForAccountType } from '@/utils/assetKinds'
 import { randomUUID } from '@/utils/crypto'
+import { OVERRIDE_CLASSES } from '@/utils/fundTables'
 import { localDate, todayISO } from '@/utils/netWorth'
 
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -97,6 +99,8 @@ export function createEmptyPayload(): VaultPayload {
     googleSheetsClientId: '',
     exchangeConnections: [],
     worthlessCoins: [],
+    fundData: {},
+    fundOverrides: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,
@@ -196,6 +200,94 @@ function normalizeConnection(raw: Loose, cryptoAssetIds: Set<string>): ExchangeC
   throw new Error(UNKNOWN_VALUE_MESSAGE)
 }
 
+const QUOTE_TYPES: readonly FundProfile['quoteType'][] = ['ETF', 'MUTUALFUND', 'EQUITY', 'OTHER']
+const ALL_SECTORS = Object.values(Sector)
+const ALL_REGIONS = Object.values(Region)
+const ALL_SIZES = Object.values(CompanySize)
+
+function asFraction(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+/** One saved Yahoo profile. A profile with no read time or no known quote type is dropped (the app reads it again). */
+function normalizeProfile(raw: unknown, key: string): FundProfile | null {
+  if (!isRecord(raw) || typeof raw.fetchedAt !== 'string' || !isOneOf(QUOTE_TYPES, raw.quoteType)) return null
+
+  const sectors: FundProfile['sectors'] = {}
+  if (isRecord(raw.sectors)) {
+    for (const [name, weight] of Object.entries(raw.sectors)) {
+      const fraction = asFraction(weight)
+      if (isOneOf(ALL_SECTORS, name) && fraction !== null) sectors[name] = fraction
+    }
+  }
+
+  const holdings: FundHolding[] = []
+  if (Array.isArray(raw.holdings)) {
+    for (const h of raw.holdings.filter(isRecord)) {
+      const weight = asFraction(h.weight)
+      if (typeof h.symbol === 'string' && weight !== null) holdings.push({ symbol: h.symbol.toUpperCase(), name: asString(h.name, h.symbol), weight })
+    }
+  }
+
+  let mix: FundProfile['mix'] = null
+  if (isRecord(raw.mix)) {
+    const stock = asFraction(raw.mix.stock)
+    const bond = asFraction(raw.mix.bond)
+    const cash = asFraction(raw.mix.cash)
+    const other = asFraction(raw.mix.other)
+    if (stock !== null && bond !== null && cash !== null && other !== null) mix = { stock, bond, cash, other }
+  }
+
+  return {
+    symbol: key,
+    name: typeof raw.name === 'string' ? raw.name : null,
+    quoteType: raw.quoteType,
+    category: typeof raw.category === 'string' ? raw.category : null,
+    mix,
+    sectors,
+    holdings,
+    sector: isOneOf(ALL_SECTORS, raw.sector) ? raw.sector : null,
+    country: typeof raw.country === 'string' ? raw.country : null,
+    marketCap: asFraction(raw.marketCap),
+    fetchedAt: raw.fetchedAt,
+  }
+}
+
+function normalizeFundData(value: unknown): Record<string, FundProfile> {
+  const result: Record<string, FundProfile> = {}
+  if (!isRecord(value)) return result
+  for (const [name, raw] of Object.entries(value)) {
+    const key = name.trim().toUpperCase()
+    const profile = key ? normalizeProfile(raw, key) : null
+    if (profile) result[key] = profile
+  }
+  return result
+}
+
+/** The user's overrides. A field with a value this app does not know is dropped; an override left empty is dropped. */
+function normalizeOverrides(value: unknown): Record<string, FundOverride> {
+  const result: Record<string, FundOverride> = {}
+  if (!isRecord(value)) return result
+  for (const [name, raw] of Object.entries(value)) {
+    const key = name.trim().toUpperCase()
+    if (!key || !isRecord(raw)) continue
+    const override: FundOverride = {}
+    if (isOneOf(OVERRIDE_CLASSES, raw.assetClass)) override.assetClass = raw.assetClass
+    if (isRecord(raw.mix)) {
+      const stock = asFraction(raw.mix.stock)
+      const bond = asFraction(raw.mix.bond)
+      const cash = asFraction(raw.mix.cash)
+      if (stock !== null && bond !== null && cash !== null && stock + bond + cash > 0) override.mix = { stock, bond, cash }
+    }
+    if (isOneOf(ALL_REGIONS, raw.region)) override.region = raw.region
+    if (isOneOf(ALL_SIZES, raw.size)) override.size = raw.size
+    if (typeof raw.proxy === 'string' && raw.proxy.trim() !== '') override.proxy = raw.proxy.trim().toUpperCase()
+    if (typeof raw.lookThrough === 'boolean') override.lookThrough = raw.lookThrough
+    if (Object.keys(override).length > 0) result[key] = override
+  }
+  return result
+}
+
 function normalizeValuations(list: unknown[], itemIds: Set<string>): Valuation[] {
   // One Valuation per item and date: the last one in the list wins.
   const byKey = new Map<string, Valuation>()
@@ -224,6 +316,9 @@ function fillTopLevelDefaults(p: Loose): void {
   p.worthlessCoins = Array.isArray(p.worthlessCoins)
     ? [...new Set(p.worthlessCoins.filter((c): c is string => typeof c === 'string').map((c) => c.toUpperCase()))]
     : []
+
+  p.fundData = normalizeFundData(p.fundData)
+  p.fundOverrides = normalizeOverrides(p.fundOverrides)
 
   const metadata = isRecord(p.metadata) ? p.metadata : {}
   const prefs = isRecord(metadata.displayPreferences) ? metadata.displayPreferences : {}

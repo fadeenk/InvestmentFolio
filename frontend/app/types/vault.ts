@@ -1,7 +1,11 @@
 import type {
   Bank,
   AccountType,
+  AllocationClass,
   AssetKind,
+  CompanySize,
+  Region,
+  Sector,
   TransactionType,
   AssetType,
   CostBasisMethod,
@@ -56,6 +60,65 @@ export interface VaultPayload {
   exchangeConnections: ExchangeConnection[]
   /** Coins (upper-case tickers) the user marked worthless. Their Positions are worth 0. */
   worthlessCoins: string[]
+  /** What Yahoo said about each fund or stock (upper-case symbol → profile). Saved for 30 days. */
+  fundData: Record<string, FundProfile>
+  /** What the user changed for one holding (upper-case symbol or name → override). */
+  fundOverrides: Record<string, FundOverride>
+}
+
+/** Share of a fund in stock, bonds, cash and other. Fractions of the fund (0 to 1). */
+export interface FundMix {
+  stock: number
+  bond: number
+  cash: number
+  other: number
+}
+
+export interface FundHolding {
+  symbol: string
+  name: string
+  /** Fraction of the fund (0 to 1). */
+  weight: number
+}
+
+/** What the Worker returns for one symbol, plus the time it was read. */
+export interface FundProfile {
+  symbol: string
+  name: string | null
+  quoteType: 'ETF' | 'MUTUALFUND' | 'EQUITY' | 'OTHER'
+  /** Yahoo's category name, for example "Large Blend". */
+  category: string | null
+  /** Null when Yahoo gives no mix. */
+  mix: FundMix | null
+  /** Fraction of the stock part in each sector. Empty when Yahoo gives none. */
+  sectors: Partial<Record<Sector, number>>
+  /** The top holdings (at most 10). */
+  holdings: FundHolding[]
+  /** Single stocks only. */
+  sector: Sector | null
+  country: string | null
+  marketCap: number | null
+  /** ISO 8601 time of the read. */
+  fetchedAt: string
+}
+
+/** Classes a user can give a whole holding. The stock classes come from a mix and a region instead. */
+export type OverrideClass = Exclude<AllocationClass, AllocationClass.UsStocks | AllocationClass.IntlStocks | AllocationClass.Unclassified>
+
+/** The user's own data for one holding. Each field is optional; Yahoo's data fills what is left out. */
+export interface FundOverride {
+  /** The whole holding is in this class. */
+  assetClass?: OverrideClass
+  /** Stock, bond and cash fractions. They are scaled to add up to 1. */
+  mix?: { stock: number; bond: number; cash: number }
+  /** One region for the stock part. */
+  region?: Region
+  /** One company size for the stock part. */
+  size?: CompanySize
+  /** A public ticker whose data this holding uses. */
+  proxy?: string
+  /** True forces the fund-of-funds look-through, false stops it. */
+  lookThrough?: boolean
 }
 
 export type ExchangeProvider = 'coinbase' | 'etherscan'

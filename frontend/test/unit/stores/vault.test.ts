@@ -155,7 +155,7 @@ describe('vault store', () => {
       await store.createVault('test-passphrase')
 
       expect(store.payload).not.toBeNull()
-      expect(store.payload!.schemaVersion).toBe(3)
+      expect(store.payload!.schemaVersion).toBe(4)
       expect(store.payload!.assets).toEqual([])
       expect(store.payload!.owners).toHaveLength(1)
       expect(store.payload!.owners[0]!.name).toBe('Me')
@@ -205,7 +205,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 3,
+        schemaVersion: 4,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -222,6 +222,8 @@ describe('vault store', () => {
         googleSheetsClientId: '',
         exchangeConnections: [],
         worthlessCoins: [],
+        fundData: {},
+        fundOverrides: {},
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -277,7 +279,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 3,
+        schemaVersion: 4,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -294,6 +296,8 @@ describe('vault store', () => {
         googleSheetsClientId: '',
         exchangeConnections: [],
         worthlessCoins: [],
+        fundData: {},
+        fundOverrides: {},
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -326,7 +330,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 3,
+        schemaVersion: 4,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -343,6 +347,8 @@ describe('vault store', () => {
         googleSheetsClientId: '',
         exchangeConnections: [],
         worthlessCoins: [],
+        fundData: {},
+        fundOverrides: {},
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -393,7 +399,7 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 3,
+        schemaVersion: 4,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -410,6 +416,8 @@ describe('vault store', () => {
         googleSheetsClientId: '',
         exchangeConnections: [],
         worthlessCoins: [],
+        fundData: {},
+        fundOverrides: {},
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -490,7 +498,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'buildVaultBuffer').mockReturnValue(new ArrayBuffer(118))
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 3,
+        schemaVersion: 4,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -507,6 +515,8 @@ describe('vault store', () => {
         googleSheetsClientId: '',
         exchangeConnections: [],
         worthlessCoins: [],
+        fundData: {},
+        fundOverrides: {},
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -572,7 +582,7 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 3,
+        schemaVersion: 4,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -589,6 +599,8 @@ describe('vault store', () => {
         googleSheetsClientId: '',
         exchangeConnections: [],
         worthlessCoins: [],
+        fundData: {},
+        fundOverrides: {},
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -743,6 +755,8 @@ describe('vault store', () => {
         googleSheetsClientId: '',
         exchangeConnections: [],
         worthlessCoins: [],
+        fundData: {},
+        fundOverrides: {},
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -773,7 +787,7 @@ describe('vault store', () => {
 
       await store.openVault(handle, 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(3)
+      expect(store.payload!.schemaVersion).toBe(4)
       expect(store.payload!.owners).toHaveLength(1)
       expect(store.accounts.map((a) => a.id)).toEqual(['acc-1', 'acc-2'])
       expect(write).toHaveBeenCalledTimes(1)
@@ -786,12 +800,12 @@ describe('vault store', () => {
 
       await store.openVault(makeMockFile(), 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(3)
+      expect(store.payload!.schemaVersion).toBe(4)
       expect(store.fileHandle).toBeNull()
       expect(store.isDirty).toBe(true)
     })
 
-    it('upgrades a schemaVersion 2 file to 3 and saves it at once', async () => {
+    it('upgrades a schemaVersion 2 file to 4 and saves it at once', async () => {
       const store = useVaultStore()
       mockDecrypt({ ...makeV1Payload(), schemaVersion: 2, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
       const write = vi.fn().mockResolvedValue(undefined)
@@ -802,15 +816,15 @@ describe('vault store', () => {
 
       await store.openVault(handle, 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(3)
+      expect(store.payload!.schemaVersion).toBe(4)
       expect(store.payload!.exchangeConnections).toEqual([])
       expect(write).toHaveBeenCalledTimes(1)
       expect(store.isDirty).toBe(false)
     })
 
-    it('does not save a file that is already schemaVersion 3', async () => {
+    it('does not save a file that is already schemaVersion 4', async () => {
       const store = useVaultStore()
-      mockDecrypt({ ...makeV1Payload(), schemaVersion: 3, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
+      mockDecrypt({ ...makeV1Payload(), schemaVersion: 4, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
       const write = vi.fn().mockResolvedValue(undefined)
       const handle = {
         ...makeMockFileSystemFileHandle(),
@@ -837,7 +851,7 @@ describe('vault store', () => {
         await store.openVault(handle, 'passphrase')
 
         expect(store.status).toBe(VaultStatus.UNLOCKED)
-        expect(store.payload!.schemaVersion).toBe(3)
+        expect(store.payload!.schemaVersion).toBe(4)
         expect(store.isDirty).toBe(true)
         expect(createObjectURL).not.toHaveBeenCalled()
         expect(store.fileHandle).not.toBeNull()
@@ -846,9 +860,9 @@ describe('vault store', () => {
       }
     })
 
-    it('opens a minimal schemaVersion 3 file that a script wrote', async () => {
+    it('opens a minimal schemaVersion 4 file that a script wrote', async () => {
       const store = useVaultStore()
-      mockDecrypt({ schemaVersion: 3, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
+      mockDecrypt({ schemaVersion: 4, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
 
       await store.openVault(makeMockFile(), 'passphrase')
 

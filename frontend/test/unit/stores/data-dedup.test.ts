@@ -9,7 +9,7 @@ function initVaultTwoAccounts(): void {
   const vaultStore = useVaultStore()
   const now = new Date().toISOString()
   vaultStore.payload = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     createdAt: now,
     lastSyncedAt: null,
     owners: [{ id: 'owner-me', name: 'Me' }],
@@ -65,6 +65,8 @@ function initVaultTwoAccounts(): void {
     googleSheetsClientId: '',
     exchangeConnections: [],
     worthlessCoins: [],
+    fundData: {},
+    fundOverrides: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,

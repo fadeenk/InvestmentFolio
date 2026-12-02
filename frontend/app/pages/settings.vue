@@ -242,6 +242,8 @@ function clearVaultData(): void {
     payload.priceHistory = {}
     payload.exchangeConnections = []
     payload.worthlessCoins = []
+    payload.fundData = {}
+    payload.fundOverrides = {}
     payload.lastSyncSummary = null
     payload.lastSyncedAt = null
   })

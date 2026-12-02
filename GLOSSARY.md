@@ -46,6 +46,28 @@ _Avoid_: Holding, lot
 One purchase of a Position, kept with its date and cost so the app can work out gain or loss on a sale. Crypto lots are kept per wallet and sold newest first (LIFO).
 _Avoid_: Cost basis record, batch
 
+## Breakdowns
+
+**Breakdown**:
+One way to split the counted Assets: by asset class, stock details (region, company size, sector), tax treatment, liquidity, where held, or Owner. Debts and the Assets shown under the total are not in a breakdown.
+_Avoid_: Allocation (that is the page name), report
+
+**Fund data**:
+What Yahoo says about one fund or stock: its category, its stock, bond and cash mix, its sector weights and its top holdings. The file saves it for 30 days.
+_Avoid_: Profile, metadata
+
+**Look-through**:
+Splitting a fund that holds other funds across the classes, regions and sectors of the funds it holds. Target-date funds are looked through.
+_Avoid_: Drill-down, unbundling
+
+**Override**:
+What the user sets by hand for one holding (its class, mix, region, company size, a stand-in ticker). It wins over Yahoo's data.
+_Avoid_: Custom data, correction
+
+**Not classified**:
+Value that has no asset class yet, because the holding has no fund data and no override. The page lists these holdings.
+_Avoid_: Unknown (the stock details use "Unknown" for a missing region, size or sector)
+
 ## Crypto
 
 **Crypto account**:

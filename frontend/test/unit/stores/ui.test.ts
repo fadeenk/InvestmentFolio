@@ -11,7 +11,7 @@ describe('ui store', () => {
     const now = new Date().toISOString()
 
     vault.payload = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       createdAt: now,
       lastSyncedAt: null,
       owners: [{ id: 'owner-me', name: 'Me' }],
@@ -28,6 +28,8 @@ describe('ui store', () => {
       googleSheetsClientId: '',
       exchangeConnections: [],
       worthlessCoins: [],
+      fundData: {},
+      fundOverrides: {},
       metadata: {
         displayPreferences: {
           theme: Theme.SYSTEM,

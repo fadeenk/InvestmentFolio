@@ -205,7 +205,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 2,
+        schemaVersion: 3,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -220,6 +220,8 @@ describe('vault store', () => {
         priceHistory: {},
         lastSyncSummary: null,
         googleSheetsClientId: '',
+        exchangeConnections: [],
+        worthlessCoins: [],
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -275,7 +277,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 2,
+        schemaVersion: 3,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -290,6 +292,8 @@ describe('vault store', () => {
         priceHistory: {},
         lastSyncSummary: null,
         googleSheetsClientId: '',
+        exchangeConnections: [],
+        worthlessCoins: [],
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -322,7 +326,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'deriveKey').mockResolvedValue(createMockCryptoKey())
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 2,
+        schemaVersion: 3,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -337,6 +341,8 @@ describe('vault store', () => {
         priceHistory: {},
         lastSyncSummary: null,
         googleSheetsClientId: '',
+        exchangeConnections: [],
+        worthlessCoins: [],
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -387,7 +393,7 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 2,
+        schemaVersion: 3,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -402,6 +408,8 @@ describe('vault store', () => {
         priceHistory: {},
         lastSyncSummary: null,
         googleSheetsClientId: '',
+        exchangeConnections: [],
+        worthlessCoins: [],
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -482,7 +490,7 @@ describe('vault store', () => {
       })
       vi.spyOn(vaultUtils, 'buildVaultBuffer').mockReturnValue(new ArrayBuffer(118))
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 2,
+        schemaVersion: 3,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -497,6 +505,8 @@ describe('vault store', () => {
         priceHistory: {},
         lastSyncSummary: null,
         googleSheetsClientId: '',
+        exchangeConnections: [],
+        worthlessCoins: [],
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -562,7 +572,7 @@ describe('vault store', () => {
         ciphertext: new ArrayBuffer(32),
       })
       vi.spyOn(vaultUtils, 'decryptPayload').mockResolvedValue({
-        schemaVersion: 2,
+        schemaVersion: 3,
         createdAt: '2025-01-01T00:00:00.000Z',
         lastSyncedAt: null,
         owners: [{ id: 'owner-me', name: 'Me' }],
@@ -577,6 +587,8 @@ describe('vault store', () => {
         priceHistory: {},
         lastSyncSummary: null,
         googleSheetsClientId: '',
+        exchangeConnections: [],
+        worthlessCoins: [],
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -729,6 +741,8 @@ describe('vault store', () => {
         priceHistory: {},
         lastSyncSummary: null,
         googleSheetsClientId: '',
+        exchangeConnections: [],
+        worthlessCoins: [],
         metadata: {
           displayPreferences: {
             theme: Theme.SYSTEM,
@@ -779,7 +793,7 @@ describe('vault store', () => {
 
     it('does not save a file that is already schemaVersion 2', async () => {
       const store = useVaultStore()
-      mockDecrypt({ ...makeV1Payload(), schemaVersion: 2, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
+      mockDecrypt({ ...makeV1Payload(), schemaVersion: 3, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
       const write = vi.fn().mockResolvedValue(undefined)
       const handle = {
         ...makeMockFileSystemFileHandle(),
@@ -817,7 +831,7 @@ describe('vault store', () => {
 
     it('opens a minimal schemaVersion 2 file that a script wrote', async () => {
       const store = useVaultStore()
-      mockDecrypt({ schemaVersion: 2, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
+      mockDecrypt({ schemaVersion: 3, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
 
       await store.openVault(makeMockFile(), 'passphrase')
 

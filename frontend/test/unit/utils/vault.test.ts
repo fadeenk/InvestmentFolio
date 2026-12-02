@@ -17,7 +17,7 @@ import { CostBasisMethod, Theme, DateFormat } from '~/types/enums'
 
 function makeTestPayload(): VaultPayload {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt: '2025-01-01T00:00:00.000Z',
     lastSyncedAt: null,
     owners: [{ id: 'owner-me', name: 'Me' }],
@@ -32,6 +32,8 @@ function makeTestPayload(): VaultPayload {
     priceHistory: {},
     lastSyncSummary: null,
     googleSheetsClientId: '',
+    exchangeConnections: [],
+    worthlessCoins: [],
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,

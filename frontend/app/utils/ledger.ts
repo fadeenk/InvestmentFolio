@@ -1,7 +1,8 @@
-import { AssetType, TransactionType, ValuationMode } from '@/types/enums'
+import { AssetKind, AssetType, TransactionType, ValuationMode } from '@/types/enums'
 import type { CostBasisMethod } from '@/types/enums'
 import { TermType } from '@/types/vault'
-import { accountsOf } from '@/utils/accounts'
+import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
+import { computeCryptoLedger } from '@/utils/cryptoLedger'
 import type { ClosedLot, IncomeRecord, Position, TaxLot, Transaction, VaultPayload } from '@/types/vault'
 
 interface WorkingLot {
@@ -80,7 +81,9 @@ function getCostBasisMethod(payload: VaultPayload, accountId: string): CostBasis
 
 export function recalculateDerivedDataFromTransactions(payload: VaultPayload): void {
   const now = new Date().toISOString()
-  const transactions = [...payload.transactions].sort(transactionOrder)
+  // Crypto accounts follow the crypto rules (utils/cryptoLedger.ts), so the stock rules skip their records.
+  const cryptoIds = cryptoAccountIds(payload)
+  const transactions = payload.transactions.filter((tx) => !cryptoIds.has(tx.accountId)).sort(transactionOrder)
 
   const cashByAccount = new Map<string, number>()
   const touchedAccounts = new Set<string>()
@@ -289,10 +292,12 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
     id: `closed-${idx}-${draft.closingTransactionId}`,
   }))
 
-  payload.positions = nextPositions
-  payload.taxLots = nextLots
-  payload.closedLots = nextClosedLots
-  payload.dividends = Array.from(incomeByTransactionId.values())
+  const crypto = computeCryptoLedger(payload)
+
+  payload.positions = [...nextPositions, ...crypto.positions]
+  payload.taxLots = [...nextLots, ...crypto.taxLots]
+  payload.closedLots = [...nextClosedLots, ...crypto.closedLots]
+  payload.dividends = [...incomeByTransactionId.values(), ...crypto.income]
 
   const marketByAccount = new Map<string, number>()
   for (const position of nextPositions) {
@@ -300,6 +305,15 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
   }
 
   for (const account of accountsOf(payload)) {
+    if (account.kind === AssetKind.Crypto) {
+      // A crypto account is worth its Positions: the USD it was bought with is not kept in it.
+      if (account.valuationMode === ValuationMode.Typed) continue
+      account.cashBalance = 0
+      account.currentBalance = crypto.balanceByAccount.get(account.id) ?? 0
+      account.balanceHistory = crypto.balanceHistoryByAccount.get(account.id) ?? []
+      account.lastUpdatedAt = now
+      continue
+    }
     if (!touchedAccounts.has(account.id) || account.valuationMode === ValuationMode.Typed) {
       continue
     }
@@ -324,7 +338,10 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
 export function backfillClosedLots(payload: VaultPayload): void {
   if (payload.closedLots.length > 0) return
 
-  const transactions = [...payload.transactions].filter((tx) => tx.type === TransactionType.Buy || tx.type === TransactionType.Sell).sort(transactionOrder)
+  const cryptoIds = cryptoAccountIds(payload)
+  const transactions = [...payload.transactions]
+    .filter((tx) => !cryptoIds.has(tx.accountId) && (tx.type === TransactionType.Buy || tx.type === TransactionType.Sell))
+    .sort(transactionOrder)
 
   const lotsByHolding = new Map<string, WorkingLot[]>()
   const closedDrafts: Omit<ClosedLot, 'id'>[] = []

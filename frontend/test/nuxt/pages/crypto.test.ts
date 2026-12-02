@@ -1,0 +1,273 @@
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import CryptoConnections from '~/components/crypto/CryptoConnections.vue'
+import CryptoPage from '~/pages/crypto/index.vue'
+import CryptoTaxPage from '~/pages/crypto/tax.vue'
+import { useCryptoStore } from '~/stores/crypto.store'
+import { useVaultStore } from '~/stores/vault.store'
+import { TransactionType } from '~/types/enums'
+import { TermType, VaultStatus } from '~/types/vault'
+import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
+import { BUY, SELL, cryptoPayload, cryptoTx } from '../../helpers/crypto'
+
+const stubs = {
+  NuxtLink: { template: '<a><slot /></a>' },
+  UButton: {
+    props: ['label'],
+    template: '<button>{{ label }}</button>',
+  },
+  UInput: {
+    props: ['modelValue', 'type', 'placeholder'],
+    emits: ['update:modelValue'],
+    template: '<input :type="type ?? \'text\'" :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
+  UTextarea: {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
+  UFormField: { template: '<div><slot /></div>' },
+  USelect: { template: '<select />' },
+  CryptoConnections: { template: '<div data-testid="connections" />' },
+}
+
+function unlock(configure: (payload: ReturnType<typeof cryptoPayload>) => void = () => {}): ReturnType<typeof cryptoPayload> {
+  const vault = useVaultStore()
+  const payload = cryptoPayload({
+    transactions: [
+      cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 2, price: 100, date: '2024-01-01T12:00:00' }),
+      cryptoTx({ accountId: 'w1', type: SELL, symbol: 'BTC', quantity: 1, price: 300, date: '2024-02-01T12:00:00' }),
+      cryptoTx({ accountId: 'w1', type: TransactionType.Staking, symbol: 'ETH', quantity: 1, price: 50, date: '2024-03-01T12:00:00' }),
+    ],
+  })
+  configure(payload)
+  recalculateDerivedDataFromTransactions(payload)
+  vault.payload = payload
+  vault.status = VaultStatus.UNLOCKED
+  return payload
+}
+
+describe('crypto page', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  it('shows an unlock prompt when the vault is locked', () => {
+    const vault = useVaultStore()
+    vault.payload = cryptoPayload()
+    vault.status = VaultStatus.LOCKED
+
+    wrapper = mount(CryptoPage, { global: { stubs } })
+
+    expect(wrapper.text()).toContain('Unlock your vault to see your crypto.')
+  })
+
+  it('lists the coins held with their value', () => {
+    unlock()
+
+    wrapper = mount(CryptoPage, { global: { stubs } })
+
+    const text = wrapper.text()
+    expect(text).toContain('BTC')
+    expect(text).toContain('ETH')
+    // 1 BTC left at the newest own trade price (300)
+    expect(text).toContain('$300.00')
+    expect(text).toContain('your own trades')
+  })
+
+  it('shows "price is old" for a coin whose newest price is more than a week old', () => {
+    unlock((p) => {
+      p.priceHistory['BTC-USD'] = [{ date: '2020-01-01', close: 7000 }]
+    })
+
+    wrapper = mount(CryptoPage, { global: { stubs } })
+
+    expect(wrapper.find('[data-testid="price-old"]').text()).toContain('price is old')
+  })
+
+  it('marks a coin worthless from the table', async () => {
+    const payload = unlock()
+    wrapper = mount(CryptoPage, { global: { stubs } })
+
+    const button = wrapper.findAll('button').find((b) => b.text() === 'Mark worthless')
+    await button!.trigger('click')
+
+    expect(payload.worthlessCoins.length).toBe(1)
+    expect(wrapper.text()).toContain('Worthless')
+  })
+
+  it('enables Sync only when a connection exists', async () => {
+    unlock()
+    const store = useCryptoStore()
+    wrapper = mount(CryptoPage, { global: { stubs } })
+    const sync = () => wrapper!.findAll('button').find((b) => b.text() === 'Sync')!
+
+    expect(sync().attributes('disabled')).toBeDefined()
+
+    store.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: 'pem' })
+    await wrapper.vm.$nextTick()
+
+    expect(sync().attributes('disabled')).toBeUndefined()
+  })
+
+  it('lists a sale with no tax lot under "Check these records"', () => {
+    unlock((p) => {
+      p.transactions.push(cryptoTx({ accountId: 'w2', type: SELL, symbol: 'BTC', quantity: 1, price: 10, date: '2024-04-01T12:00:00' }))
+    })
+
+    wrapper = mount(CryptoPage, { global: { stubs } })
+
+    expect(wrapper.find('[data-testid="warnings"]').text()).toContain('no tax lot')
+  })
+
+  it('shows a Sync result with what was added and what was skipped', async () => {
+    unlock()
+    const store = useCryptoStore()
+    store.lastResult = {
+      startedAt: '2024-06-01T00:00:00.000Z',
+      completedAt: '2024-06-01T00:01:00.000Z',
+      connections: [
+        {
+          connectionId: 'x1',
+          provider: 'coinbase',
+          accountName: 'Sample exchange',
+          added: 4,
+          duplicates: 2,
+          skipped: { fiat_deposit: 3 },
+          withoutPrice: 0,
+          requests: 5,
+          error: null,
+        },
+      ],
+      transfersLinked: 1,
+      unlistedCoins: ['OBSCURE'],
+    }
+    wrapper = mount(CryptoPage, { global: { stubs } })
+
+    const text = wrapper.find('[data-testid="sync-result"]').text()
+    expect(text).toContain('4 added, 2 already in the file, skipped 3 fiat_deposit')
+    expect(text).toContain('Yahoo has no price for OBSCURE')
+    expect(text).toContain('1 transfer(s)')
+  })
+})
+
+describe('crypto tax page', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  it('shows the sales and the income of the newest year', () => {
+    unlock()
+
+    wrapper = mount(CryptoTaxPage, { global: { stubs } })
+
+    const totals = wrapper.find('[data-testid="gain-totals"]').text()
+    // 1 BTC sold for 300 that cost 100
+    expect(totals).toContain('Short term')
+    expect(totals).toContain('$200.00')
+    expect(wrapper.text()).toContain('1 BTC')
+    expect(wrapper.find('[data-testid="income-totals"]').text()).toContain('Staking rewards')
+    expect(wrapper.find('[data-testid="income-totals"]').text()).toContain('$50.00')
+  })
+
+  it('marks long-term sales', () => {
+    unlock((p) => {
+      p.transactions = [
+        cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 100, date: '2022-01-01T12:00:00' }),
+        cryptoTx({ accountId: 'w1', type: SELL, symbol: 'BTC', quantity: 1, price: 150, date: '2024-01-05T12:00:00' }),
+      ]
+    })
+    const vault = useVaultStore()
+
+    wrapper = mount(CryptoTaxPage, { global: { stubs } })
+
+    expect(vault.payload!.closedLots[0]!.termType).toBe(TermType.LONG_TERM)
+    expect(wrapper.text()).toContain('Long')
+  })
+
+  it('says so when there is nothing to report', () => {
+    unlock((p) => {
+      p.transactions = []
+    })
+
+    wrapper = mount(CryptoTaxPage, { global: { stubs } })
+
+    expect(wrapper.text()).toContain('No crypto sales in')
+    expect(wrapper.text()).toContain('No crypto income in')
+  })
+
+  it('shows an unlock prompt when the vault is locked', () => {
+    const vault = useVaultStore()
+    vault.payload = cryptoPayload()
+    vault.status = VaultStatus.LOCKED
+
+    wrapper = mount(CryptoTaxPage, { global: { stubs } })
+
+    expect(wrapper.text()).toContain('Unlock your vault to see the crypto tax report.')
+  })
+})
+
+describe('crypto connections', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const vault = useVaultStore()
+    vault.payload = cryptoPayload({ assets: [] })
+    vault.status = VaultStatus.UNLOCKED
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  it('adds a crypto account and then a Coinbase connection, and never shows the key', async () => {
+    const vault = useVaultStore()
+    wrapper = mount(CryptoConnections, { global: { stubs: { ...stubs, CryptoConnections: false } } })
+
+    await wrapper.find('input[aria-label="New crypto account name"]').setValue('Sample exchange')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Add account')!
+      .trigger('click')
+
+    expect(vault.payload!.assets.map((a) => a.displayName)).toEqual(['Sample exchange'])
+
+    await wrapper.find('input[aria-label="Coinbase API key name"]').setValue('organizations/o/apiKeys/key-1')
+    await wrapper.find('textarea[aria-label="Coinbase private key"]').setValue('-----BEGIN EC PRIVATE KEY-----\nMADEUP\n-----END EC PRIVATE KEY-----')
+    await wrapper.find('form').trigger('submit')
+
+    expect(vault.payload!.exchangeConnections).toHaveLength(1)
+    expect(wrapper.text()).toContain('Coinbase key key-1')
+    expect(wrapper.text()).not.toContain('MADEUP')
+  })
+
+  it('shows an error when the connection is not complete', async () => {
+    wrapper = mount(CryptoConnections, { global: { stubs: { ...stubs, CryptoConnections: false } } })
+    await wrapper.find('input[aria-label="New crypto account name"]').setValue('Sample exchange')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Add account')!
+      .trigger('click')
+
+    await wrapper.find('form').trigger('submit')
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('key name is required')
+  })
+})

@@ -1,4 +1,5 @@
 import { handleMarketQuotes, handleMarketHistory } from './controllers/market.controller'
+import { handleCoinbaseProxy, handleEtherscanProxy } from './controllers/proxy.controller'
 import { corsPreflight, jsonError, withCors } from './utils/http'
 
 function isCorsPath(pathname: string): boolean {
@@ -26,6 +27,20 @@ export default {
 				return withCors(request, jsonError('Method not allowed', 405), env.FRONTEND_ORIGIN)
 			}
 			return withCors(request, await handleMarketHistory(request, env), env.FRONTEND_ORIGIN)
+		}
+
+		if (url.pathname === '/api/proxy/coinbase') {
+			if (method !== 'POST') {
+				return withCors(request, jsonError('Method not allowed', 405), env.FRONTEND_ORIGIN)
+			}
+			return withCors(request, await handleCoinbaseProxy(request), env.FRONTEND_ORIGIN)
+		}
+
+		if (url.pathname === '/api/proxy/etherscan') {
+			if (method !== 'POST') {
+				return withCors(request, jsonError('Method not allowed', 405), env.FRONTEND_ORIGIN)
+			}
+			return withCors(request, await handleEtherscanProxy(request), env.FRONTEND_ORIGIN)
 		}
 
 		return jsonError('Not found', 404)

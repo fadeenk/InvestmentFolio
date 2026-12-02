@@ -10,7 +10,7 @@ import { todayISO } from '~/utils/netWorth'
 
 function createPayload(): VaultPayload {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt: '2025-01-01T00:00:00.000Z',
     lastSyncedAt: null,
     owners: [
@@ -28,6 +28,8 @@ function createPayload(): VaultPayload {
     priceHistory: {},
     lastSyncSummary: null,
     googleSheetsClientId: '',
+    exchangeConnections: [],
+    worthlessCoins: [],
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,

@@ -31,12 +31,23 @@ export enum TransactionType {
   TRANSFER_IN = 'TRANSFER_IN',
   TRANSFER_OUT = 'TRANSFER_OUT',
   Journal = 'Journal', // For manual adjustments that don't fit other categories
+  // Crypto income: taxable at the USD value that day, and each one starts a tax lot.
+  Staking = 'Staking',
+  Earn = 'Earn',
+  Airdrop = 'Airdrop',
+  Mining = 'Mining',
 }
+
+/** The transaction types that are crypto income. */
+export const CRYPTO_INCOME_TYPES = [TransactionType.Staking, TransactionType.Earn, TransactionType.Airdrop, TransactionType.Mining] as const
+export type CryptoIncomeType = (typeof CRYPTO_INCOME_TYPES)[number]
 
 /** Where a transaction record originated. */
 export enum ImportSource {
   CSV_IMPORT = 'CSV_IMPORT',
   MANUAL = 'MANUAL',
+  COINBASE_SYNC = 'COINBASE_SYNC',
+  ETHERSCAN_SYNC = 'ETHERSCAN_SYNC',
 }
 
 /** Broad asset class used for allocation charting. */

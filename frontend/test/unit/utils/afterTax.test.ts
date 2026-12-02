@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { AccountType, AssetKind, Bank, ValuationMode } from '~/types/enums'
 import type { AfterTaxSettings, Asset, Debt, Position, TaxLot, Valuation } from '~/types/vault'
-import { DEFAULT_AFTER_TAX_SETTINGS, buildAfterTax } from '~/utils/afterTax'
+import { buildAfterTax } from '~/utils/afterTax'
 import type { AfterTaxInput, AfterTaxResult } from '~/utils/afterTax'
 import { buildNetWorth } from '~/utils/netWorth'
+import { DEFAULT_AFTER_TAX_SETTINGS } from '~/utils/taxDefaults'
 import type { NetWorthInput } from '~/utils/netWorth'
 
 const TODAY = '2025-07-01'

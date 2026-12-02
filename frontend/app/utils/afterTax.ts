@@ -12,10 +12,7 @@ import { taxTreatmentOf } from '@/utils/allocation'
 import { ASSET_KIND_LABELS } from '@/utils/assetKinds'
 import { isLongTerm as isLongTermCrypto } from '@/utils/cryptoLedger'
 import { countedValue, daysBetween, todayISO } from '@/utils/netWorth'
-import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 import type { AssetLine, NetWorthSnapshot } from '@/utils/netWorth'
-
-export { DEFAULT_AFTER_TAX_SETTINGS }
 
 /** A stock lot is long term after 366 days (the stock ledger's rule). */
 const STOCK_LONG_TERM_DAYS = 366

@@ -83,3 +83,36 @@ test('the Dashboard hides closed accounts until the user shows them', async ({ p
   await expect(table.getByText(/^Closed sample/)).toHaveCount(CLOSED_COUNT)
   expectInside(await measure(page))
 })
+
+test('the Dashboard menu selects an account and resets when the account is hidden', async ({ page }) => {
+  await goInApp(page, 'Dashboard', '/dashboard')
+  const menu = page.getByTestId('account-filter-bar').getByRole('button', { name: 'Account', exact: true })
+  const longName = 'Open sample brokerage account with a long name 3'
+
+  await menu.click()
+  await page.getByRole('option', { name: longName }).click()
+  await expect(menu).toContainText(longName)
+
+  // The long selected name stays inside the menu and does not cover the switch beside it.
+  const edges = await page.evaluate(() => {
+    const trigger = document.querySelector('[data-testid="account-filter-bar"] button[aria-label="Account"]')!
+    const label = [...trigger.querySelectorAll('span')].find((el) => el.textContent?.includes('long name 3'))!
+    const toggle = document.querySelector('[data-testid="account-filter-bar"] [role="switch"]')!
+    const t = trigger.getBoundingClientRect()
+    const l = label.getBoundingClientRect()
+    const s = toggle.getBoundingClientRect()
+    return { trigger: { left: t.left, right: t.right, top: t.top }, label: { right: l.right }, toggle: { left: s.left, top: s.top } }
+  })
+  expect(edges.label.right).toBeLessThanOrEqual(edges.trigger.right + 0.5)
+  if (Math.abs(edges.toggle.top - edges.trigger.top) < 20) expect(edges.trigger.right).toBeLessThanOrEqual(edges.toggle.left + 0.5)
+  expectInside(await measure(page))
+
+  const closedName = 'Closed sample brokerage account with a long name 12'
+  await page.getByRole('switch', { name: 'Show closed accounts' }).click()
+  await menu.click()
+  await page.getByRole('option', { name: closedName }).click()
+  await expect(menu).toContainText(closedName)
+
+  await page.getByRole('switch', { name: 'Show closed accounts' }).click()
+  await expect(menu).toContainText('All accounts')
+})

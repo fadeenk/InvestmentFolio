@@ -98,9 +98,11 @@ describe('buildJewelry', () => {
     ])
 
     expect(result.rows.map((r) => r.line.asset.displayName)).toEqual(['A held', 'B held', 'Z sold'])
-    // 200 for A, and half of 100 for B.
+    // 200 for A, and half of 100 for B; the cost is counted the same way: 150 for A, half of 50 for B.
     expect(result.heldCounted).toBe(250)
-    expect(result.heldCost).toBe(200)
+    expect(result.heldCost).toBe(175)
+    // A row's net is on the whole piece, as in the sheet: 100 − 50.
+    expect(result.rows[1]).toMatchObject({ cost: 50, net: 50 })
   })
 
   it('converts troy ounces to grams', () => {

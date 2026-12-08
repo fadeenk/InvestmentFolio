@@ -117,10 +117,16 @@ const filteredAccounts = computed(() => {
   return listedAccounts.value.filter((a) => a.id === accountFilter.value)
 })
 
+/** History sums every account: hiding a closed one must not drop its balances from before it closed. */
+const historyAccounts = computed(() => {
+  if (!accountFilter.value) return allAccounts.value
+  return allAccounts.value.filter((a) => a.id === accountFilter.value)
+})
+
 const portfolioValueChartData = computed(() => {
   const cutoff = cutoffDate(selectedTimeRange.value)
   const byDate = new Map<string, number>()
-  for (const account of filteredAccounts.value) {
+  for (const account of historyAccounts.value) {
     for (const bp of account.balanceHistory ?? []) {
       if (bp.date < cutoff) continue
       byDate.set(bp.date, (byDate.get(bp.date) ?? 0) + bp.balance)

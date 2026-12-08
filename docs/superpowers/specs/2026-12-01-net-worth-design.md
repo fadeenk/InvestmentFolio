@@ -604,7 +604,8 @@ A new required field needs a `schemaVersion` bump, so the payload goes from `5` 
 
 The Dashboard and Positions pages filter by account. The filter is one menu with a search field, so its width does not grow with the number of accounts. An account is closed on and after its `closedOn` date.
 
-- Closed accounts are hidden from the filter, from the Dashboard accounts table and from the Dashboard charts.
+- Closed accounts are hidden from the filter, from the Dashboard accounts table and from the Dashboard Balances chart.
+- The Portfolio value and Performance charts always sum every account, so hiding a closed account does not drop its balances from before it closed. The overview cards, the Allocation chart and the Income chart also count every account: a closed account holds nothing today, and its past income is real.
 - The switch "Show closed accounts (n)" shows them again. It appears only when an account is closed. The choice is saved in the browser, not in the file.
 - When the selected account becomes hidden, the filter goes back to all accounts.
 - The main column of the layout can shrink below the width of its content (`min-w-0`), so a wide child cannot push the page past the screen.
@@ -631,7 +632,7 @@ Jewelry is a precious-metals Asset with its investable flag off (ADR 0003). The 
 | Net                    | sold price (or today's value) minus cost (calculated)                            |
 | 21K and 24K gold price | per gram, from the newest saved `GC=F` close (calculated, not saved)             |
 
-- **The section.** `utils/jewelry.ts` builds the rows from the Net worth snapshot. The Net worth page shows a Jewelry section below the Assets: held items first, then sold items, by name. A footer gives the cost and the counted value of the held items. The section header shows the gold price per gram of 24K and 21K gold and has the button "Add jewelry". Jewelry is not listed in the Assets table or in the closed Assets table.
+- **The section.** `utils/jewelry.ts` builds the rows from the Net worth snapshot. The Net worth page shows a Jewelry section below the Assets: held items first, then sold items, by name. A footer gives the counted cost and the counted value of the held items (each times its Share). A row's Net is on the whole piece, as in the sheet. The section header shows the gold price per gram of 24K and 21K gold and has the button "Add jewelry". Jewelry is not listed in the Assets table or in the closed Assets table.
 - **Add and edit.** "Add jewelry" opens the asset form as precious metals, not investable, with the weight in grams. The form of a precious-metals Asset has a "Purchase" part (Bought on, Cost). When the item is closed, the form asks for the "Sold price".
 - **Value.** A weighed item is priced as in 15.3, but only on and after its purchase date. Before it, the item uses its typed Valuations (usually none, so 0). A sold item is worth 0 from its sale date, as any closed Asset.
 - **Net.** Net is empty when the cost is not known, and for a sold item with no sold price. It is not taxed: the after-tax view keeps jewelry at market value (16).

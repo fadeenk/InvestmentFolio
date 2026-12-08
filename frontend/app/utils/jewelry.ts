@@ -10,6 +10,7 @@ import { AssetKind, Metal, WeightUnit } from '@/types/enums'
 import type { Asset, PricePoint } from '@/types/vault'
 import { isAccountAsset } from '@/utils/assetKinds'
 import { GRAMS_PER_TROY_OUNCE, metalCloseOn, metalOf } from '@/utils/metals'
+import { countedValue } from '@/utils/netWorth'
 import type { AssetLine } from '@/utils/netWorth'
 
 export function isJewelry(asset: Asset): boolean {
@@ -39,7 +40,7 @@ export interface JewelrySection {
   rows: JewelryRow[]
   /** Counted value (value × Share) of the items still held. */
   heldCounted: number
-  /** Cost of the items still held that have a cost. */
+  /** Counted cost (cost × Share) of the items still held that have a cost, on the same basis as heldCounted. */
   heldCost: number
 }
 
@@ -77,7 +78,7 @@ export function buildJewelry(lines: readonly AssetLine[]): JewelrySection {
   return {
     rows,
     heldCounted: round2(held.reduce((s, r) => s + r.line.counted, 0)),
-    heldCost: round2(held.reduce((s, r) => s + (r.cost ?? 0), 0)),
+    heldCost: round2(held.reduce((s, r) => s + countedValue(r.cost ?? 0, r.line.asset.sharePct), 0)),
   }
 }
 

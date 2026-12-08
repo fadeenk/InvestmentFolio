@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import DashboardPage from '~/pages/dashboard.vue'
+import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, AssetKind, ValuationMode } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
@@ -45,6 +46,28 @@ function createPayload(): VaultPayload {
   }
 }
 
+function investmentAccount(id: string, displayName: string, closedOn: string | null, balances: [string, number][]): VaultPayload['assets'][number] {
+  return {
+    id,
+    kind: AssetKind.Investment,
+    ownerId: 'owner-me',
+    sharePct: 100,
+    investable: true,
+    valuationMode: ValuationMode.Calculated,
+    currency: 'USD',
+    closedOn,
+    notes: '',
+    bank: Bank.OTHER,
+    type: AccountType.BROKERAGE,
+    displayName,
+    accountNumber: '0000',
+    currentBalance: 0,
+    cashBalance: 0,
+    lastUpdatedAt: '2026-06-03T10:00:00.000Z',
+    balanceHistory: balances.map(([date, balance]) => ({ date, balance })),
+  }
+}
+
 function mountDashboard() {
   return mount(DashboardPage, {
     global: {
@@ -63,7 +86,7 @@ function mountDashboard() {
         DashboardAllocationChart: { template: '<div />' },
         DashboardBalancesChart: { template: '<div />' },
         DashboardIncomeChart: { template: '<div />' },
-        DashboardPerformanceChart: { template: '<div data-testid="perf-chart" />' },
+        DashboardPerformanceChart: { props: ['data'], template: '<div data-testid="perf-chart">{{ JSON.stringify(data) }}</div>' },
       },
     },
   })
@@ -189,5 +212,28 @@ describe('dashboard page', () => {
     expect(text).not.toContain('Unlock your vault')
     expect(text).toContain('Main Brokerage')
     expect(text).toContain('Legacy IRA')
+  })
+
+  it('keeps a hidden closed account in the value history before it closed', () => {
+    const vault = useVaultStore()
+    const payload = createPayload()
+    payload.assets = [
+      investmentAccount('old', 'Sample old 401k', '2024-02-01', [['2024-01-01', 1000]]),
+      investmentAccount('new', 'Sample new IRA', null, [
+        ['2024-01-01', 0],
+        ['2024-03-01', 1000],
+      ]),
+    ]
+    vault.payload = payload
+    vault.status = VaultStatus.UNLOCKED
+    useDataStore().selectTimeRange(TimeRange.ALL)
+
+    wrapper = mountDashboard()
+
+    expect(wrapper.text()).not.toContain('Sample old 401k')
+    expect(JSON.parse(wrapper.find('[data-testid="perf-chart"]').text())).toEqual([
+      { date: '2024-01-01', value: 1000 },
+      { date: '2024-03-01', value: 1000 },
+    ])
   })
 })

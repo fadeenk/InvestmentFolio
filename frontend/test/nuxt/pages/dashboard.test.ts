@@ -54,6 +54,11 @@ function mountDashboard() {
           props: ['label'],
           template: '<button>{{ label }}</button>',
         },
+        USelectMenu: {
+          props: ['modelValue', 'items'],
+          template: '<select><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
+        },
+        USwitch: { props: ['modelValue', 'label'], template: '<label>{{ label }}</label>' },
         DashboardPortfolioChart: { template: '<div />' },
         DashboardAllocationChart: { template: '<div />' },
         DashboardBalancesChart: { template: '<div />' },

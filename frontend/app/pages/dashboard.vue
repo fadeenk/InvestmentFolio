@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore, cutoffDate } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
 import { useVaultStore } from '~/stores/vault.store'
@@ -13,21 +14,13 @@ const marketStore = useMarketStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED)
 const allAccounts = computed(() => vault.accounts)
+/** The accounts the table and charts list: closed ones only when the user shows them. */
+const { accounts: listedAccounts, showClosed, items: accountItems, closedCount, selected: selectedAccount } = useAccountFilter()
 const accountFilter = computed(() => dataStore.selectedAccountId)
 const selectedTimeRange = computed(() => dataStore.selectedTimeRange)
 
 const accountNameById = computed(() => {
   return new Map(allAccounts.value.map((account) => [account.id, account.displayName]))
-})
-
-const accountOptions = computed(() => {
-  return [
-    { id: null as string | null, label: 'All' },
-    ...allAccounts.value.map((account) => ({
-      id: account.id,
-      label: account.displayName,
-    })),
-  ]
 })
 
 const timeRangeOptions = [TimeRange.ONE_DAY, TimeRange.ONE_WEEK, TimeRange.ONE_MONTH, TimeRange.THREE_MONTHS, TimeRange.YTD, TimeRange.ONE_YEAR, TimeRange.ALL]
@@ -74,7 +67,7 @@ const allAccountsSummary = computed<PortfolioSummary>(() => {
 })
 
 const accountsSummary = computed(() => {
-  return allAccounts.value.map((account) => {
+  return listedAccounts.value.map((account) => {
     const accountPositions = dataStore.latestPositions.filter((p) => p.accountId === account.id)
     const costBasis = accountPositions.reduce((s, p) => s + p.avgCost * p.quantity, 0)
     const marketValue = accountPositions.reduce((s, p) => s + p.marketValue, 0)
@@ -120,8 +113,8 @@ const incomeByYear = computed(() => {
 })
 
 const filteredAccounts = computed(() => {
-  if (!accountFilter.value) return allAccounts.value
-  return allAccounts.value.filter((a) => a.id === accountFilter.value)
+  if (!accountFilter.value) return listedAccounts.value
+  return listedAccounts.value.filter((a) => a.id === accountFilter.value)
 })
 
 const portfolioValueChartData = computed(() => {
@@ -145,10 +138,6 @@ const allocationChartData = computed(() => {
   }))
 })
 
-function selectAccount(accountId: string | null): void {
-  dataStore.selectAccount(accountId)
-}
-
 function selectRange(range: TimeRange): void {
   dataStore.selectTimeRange(range)
 }
@@ -168,14 +157,15 @@ function selectRange(range: TimeRange): void {
       <DashboardOverview :summary="allAccountsSummary" />
 
       <DashboardFilters
-        :account-options="accountOptions"
-        :selected-account-id="accountFilter"
+        v-model:selected-account="selectedAccount"
+        v-model:show-closed="showClosed"
+        :account-items="accountItems"
+        :closed-account-count="closedCount"
         :selected-time-range="selectedTimeRange"
         :time-range-options="timeRangeOptions"
         :is-syncing="marketStore.isSyncing"
         :sync-status="marketStore.syncStatus"
         :last-error="marketStore.lastError"
-        @select-account="selectAccount"
         @select-range="selectRange"
         @refresh="marketStore.refreshMarketData()"
       />

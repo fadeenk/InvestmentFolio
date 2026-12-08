@@ -21,6 +21,16 @@ export function accountsOf(payload: Pick<VaultPayload, 'assets'> | null | undefi
   return (payload?.assets ?? []).filter(isAccountAsset)
 }
 
+/** True when the account ended on or before `today` (YYYY-MM-DD). */
+export function isAccountClosed(account: Pick<Account, 'closedOn'>, today: string): boolean {
+  return account.closedOn !== null && account.closedOn <= today
+}
+
+/** The accounts a list shows: all of them, or only the open ones. */
+export function shownAccounts<T extends Pick<Account, 'closedOn'>>(accounts: readonly T[], showClosed: boolean, today: string): T[] {
+  return showClosed ? [...accounts] : accounts.filter((a) => !isAccountClosed(a, today))
+}
+
 /** Ids of the crypto accounts. Their records follow the crypto rules (per-wallet LIFO lots, transfers, income). */
 export function cryptoAccountIds(payload: Pick<VaultPayload, 'assets'> | null | undefined): Set<string> {
   return new Set(

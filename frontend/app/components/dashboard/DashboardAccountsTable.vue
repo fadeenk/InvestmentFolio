@@ -15,7 +15,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-sm border border-(--ui-border)">
+  <div data-testid="accounts-table" class="overflow-hidden rounded-sm border border-(--ui-border)">
     <div class="overflow-x-auto">
       <table class="min-w-full text-xs">
         <thead>

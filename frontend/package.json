@@ -12,7 +12,8 @@
     "typecheck": "nuxt typecheck",
     "test": "vitest",
     "test:watch": "vitest --watch",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.104",
@@ -33,6 +34,7 @@
   "devDependencies": {
     "@nuxt/eslint": "^1.15.2",
     "@nuxt/test-utils": "^4.0.3",
+    "@playwright/test": "^1.65.2",
     "@vue/test-utils": "^2.4.10",
     "eslint": "^10.2.1",
     "happy-dom": "^20.9.0",

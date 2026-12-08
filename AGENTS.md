@@ -11,6 +11,7 @@ The worker has its own `AGENTS.md` with Cloudflare-specific guidance.
 | `npm run worker`                        | Wrangler dev server                                                 |
 | `npm test`                              | Tests across both workspaces                                        |
 | `npm run test:frontend`                 | Frontend unit tests only                                            |
+| `npm --workspace=frontend run test:e2e` | Playwright browser tests (layout) in `frontend/e2e/`                |
 | `npm run lint`                          | ESLint, Auto-fix lint violations, zero warnings allowed             |
 | `npm run format`                        | Prettier write (no semi, single quotes, trailing commas, 100 width) |
 | `npm run typecheck`                     | Both workspaces                                                     |
@@ -33,6 +34,7 @@ CI order (also the preferred local order): `lint -> format -> typecheck -> test`
 ## Testing
 
 - **Frontend**: Vitest + `@nuxt/test-utils`, jsdom env, globals auto-imported (`vi`, `describe`, `it`, `expect`). Tests in `test/unit/` (stores, utils) and `test/nuxt/` (components).
+- **Layout**: happy-dom computes no layout. Test widths and overflow in Playwright (`frontend/e2e/*.e2e.ts`, compare element edges). `e2e/vault.ts` opens a made-up vault file in the browser.
 - **Worker**: Vitest + `@cloudflare/vitest-pool-workers`. Tests in `test/`.
 - Pinia tests: call `setActivePinia(createPinia())` in `beforeEach`.
 - Component tests: `mount()` from `@nuxt/test-utils`, assert on SVG elements.

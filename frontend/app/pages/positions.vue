@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
 
@@ -19,18 +20,7 @@ const accountNameById = computed(() => {
   return new Map(dataStore.allAccounts.map((account) => [account.id, account.displayName]))
 })
 
-const accountOptions = computed(() => {
-  return [
-    {
-      id: null,
-      label: 'All accounts',
-    },
-    ...dataStore.allAccounts.map((account) => ({
-      id: account.id,
-      label: account.displayName,
-    })),
-  ]
-})
+const { showClosed, items: accountItems, closedCount, selected: selectedAccount } = useAccountFilter()
 
 const availableTaxYears = computed(() => {
   if (dataStore.availableTaxYears.length > 0) return dataStore.availableTaxYears
@@ -119,19 +109,8 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2">
-      <div class="flex items-center gap-1.5">
-        <span class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Account</span>
-        <UButton
-          v-for="option in accountOptions"
-          :key="option.label"
-          :label="option.label"
-          size="xs"
-          :color="dataStore.selectedAccountId === option.id ? 'primary' : 'neutral'"
-          :variant="dataStore.selectedAccountId === option.id ? 'solid' : 'ghost'"
-          @click="dataStore.selectAccount(option.id)"
-        />
-      </div>
+    <div data-testid="account-filter-bar" class="flex flex-wrap items-center gap-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2">
+      <AccountFilter v-model:selected="selectedAccount" v-model:show-closed="showClosed" :items="accountItems" :closed-count="closedCount" />
       <div class="ml-auto flex items-center gap-2">
         <UButton
           label="Refresh"

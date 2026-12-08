@@ -115,7 +115,7 @@ function dismissBanner() {
         </div>
 
         <!-- Main content area -->
-        <div class="flex flex-1 flex-col pb-14 md:pb-0 md:pl-14">
+        <div class="flex min-w-0 flex-1 flex-col pb-14 md:pb-0 md:pl-14">
           <AppTopStrip />
 
           <!-- Banner -->

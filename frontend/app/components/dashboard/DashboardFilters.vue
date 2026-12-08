@@ -2,8 +2,8 @@
 import type { TimeRange } from '~/types/enums'
 
 defineProps<{
-  accountOptions: { id: string | null; label: string }[]
-  selectedAccountId: string | null
+  accountItems: { label: string; value: string }[]
+  closedAccountCount: number
   selectedTimeRange: TimeRange
   timeRangeOptions: TimeRange[]
   isSyncing: boolean
@@ -11,33 +11,24 @@ defineProps<{
   lastError: string | null
 }>()
 
+const selectedAccount = defineModel<string>('selectedAccount', { required: true })
+const showClosed = defineModel<boolean>('showClosed', { required: true })
+
 const emit = defineEmits<{
-  selectAccount: [id: string | null]
   selectRange: [range: TimeRange]
   refresh: []
 }>()
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2">
+  <div data-testid="account-filter-bar" class="flex flex-wrap items-center gap-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2">
     <!-- Account pills -->
-    <div class="flex items-center gap-1.5">
-      <span class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Account</span>
-      <UButton
-        v-for="option in accountOptions"
-        :key="option.label"
-        :label="option.label"
-        size="xs"
-        :color="selectedAccountId === option.id ? 'primary' : 'neutral'"
-        :variant="selectedAccountId === option.id ? 'solid' : 'ghost'"
-        @click="emit('selectAccount', option.id)"
-      />
-    </div>
+    <AccountFilter v-model:selected="selectedAccount" v-model:show-closed="showClosed" :items="accountItems" :closed-count="closedAccountCount" />
 
     <span class="h-4 w-px bg-(--ui-border)" />
 
     <!-- Range segmented control -->
-    <div class="flex items-center gap-1.5">
+    <div class="flex flex-wrap items-center gap-1.5">
       <span class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Range</span>
       <UButton
         v-for="option in timeRangeOptions"

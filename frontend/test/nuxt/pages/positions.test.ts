@@ -59,6 +59,11 @@ function mountPage() {
           props: ['modelValue', 'items'],
           template: '<select><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
         },
+        USelectMenu: {
+          props: ['modelValue', 'items'],
+          template: '<select><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
+        },
+        USwitch: { props: ['modelValue', 'label'], template: '<label>{{ label }}</label>' },
       },
     },
   })

@@ -13,6 +13,10 @@ node_modules
 logs
 *.log
 
+# Playwright output
+test-results
+playwright-report
+
 # Misc
 .DS_Store
 .fleet

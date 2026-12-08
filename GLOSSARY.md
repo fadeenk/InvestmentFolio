@@ -82,6 +82,14 @@ _Avoid_: Stale value, alert
 The weight, unit and purity of a precious-metals Asset. With a weight, the app prices the Asset from the Yahoo gold or silver price instead of a typed value.
 _Avoid_: Bullion record
 
+**Jewelry**:
+A precious-metals Asset that does not count in Investable assets. Each piece is one Asset, held or sold.
+_Avoid_: Collectible, ornament
+
+**Net (of a piece)**:
+The sold price, or today's value of a piece still held, minus what the piece cost.
+_Avoid_: Profit, gain (a gain is taxed; the app does not tax jewelry)
+
 ## Crypto
 
 **Crypto account**:

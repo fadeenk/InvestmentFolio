@@ -92,8 +92,10 @@ export function assetValueOn(asset: Asset, date: string, index: ValuationIndex, 
 
   // A precious-metals Asset with a weight is priced from the saved metal prices; before the first price it falls back to typed Valuations.
   // For today it uses the newest saved close, even one dated tomorrow: Yahoo dates a futures session in UTC.
+  // Before its purchase date a weighed item is not priced either.
   const holding = asset.valuationMode === ValuationMode.Calculated ? metalOf(asset) : undefined
-  if (holding) {
+  const purchasedOn = isAccountAsset(asset) ? undefined : asset.purchasedOn
+  if (holding && (purchasedOn === undefined || date >= purchasedOn)) {
     const priced = metalValueOn(holding, date >= today ? NEWEST_CLOSE : date, priceHistory)
     if (priced) return { value: priced.value, asOf: priced.asOf > today ? today : priced.asOf }
   }

@@ -1,2 +1,4 @@
 frontend/.output
 frontend/.nuxt
+frontend/test-results
+frontend/playwright-report

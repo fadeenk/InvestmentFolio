@@ -2,7 +2,7 @@
 
 Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Phase 3 moved to a later Task. Phase 6 is design only.
 
-Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Two decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md) and [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md).
+Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Three decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md), [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md) and [0003](../../adr/0003-jewelry-is-precious-metals-not-investable.md).
 
 The repo is public. Every example, test and fixture uses made-up data. No real figure, account name or sheet ID goes in the repo.
 
@@ -585,7 +585,7 @@ Chosen as minor and reversible, from the brief and this spec:
 - The tax of a stock lot uses the Position price, because the stored `currentValue` of a stock lot is computed at the purchase price.
 - The metals refresh runs when the Net worth page opens, once a day, and only for a file that holds a metal. It sends only the two commodity symbols to the Worker.
 - The CSV export covers items and Valuations, not transactions. The JSON export stays the full export.
-- Known limit: a metal holding has no start date. The app values a weighed Asset at its current weight on every past date that has a saved close (up to one year, from the first fetch) and uses typed Valuations only before the first close. Adding a weight to an older typed Asset therefore changes that year of history. A start date for each holding is later work.
+- Known limit: a metal holding with no purchase date has no start date. The app values such a weighed Asset at its current weight on every past date that has a saved close (up to one year, from the first fetch) and uses typed Valuations only before the first close. Adding a weight to an older typed Asset therefore changes that year of history. Section 17.4 adds the purchase date, which starts the priced value.
 - The metals refresh saves the file only through a writable file handle and never downloads a copy. A save that fails leaves the file marked as changed and shows a notice.
 - The automatic metals read keeps its once-a-day limit for each metal, and starts again when another file opens.
 
@@ -598,6 +598,7 @@ Three Tasks after phase 5. The vocabulary is in [GLOSSARY.md](../../../GLOSSARY.
 A new required field needs a `schemaVersion` bump, so the payload goes from `5` to `6`. A v5 file is upgraded on open and saved at once. An older build refuses a v6 file.
 
 - Each Debt gains `interestRatePct`: the yearly rate in percent (`2.625` is 2.625%), from 0 to 100, or `null` when the user has not set one. The migration sets `null` on a Debt that has none, and replaces a value that is not a number from 0 to 100 with `null`.
+- A precious-metals Asset may have `purchasedOn` (date), `purchaseCost` (USD, 0 or more) and `soldPrice` (USD, 0 or more). The sale date is `closedOn`. The migration drops a value that is not a date or not an amount of 0 or more, and drops the three fields from every other kind.
 
 ### 17.2 Accounts filter
 
@@ -612,3 +613,27 @@ The Dashboard and Positions pages filter by account. The filter is one menu with
 ### 17.3 Debt interest rate
 
 The Debt form has the field "Interest rate %" (optional). The Debts tables on the Net worth page show it in the "Rate" column, with two or three decimals. The Net worth CSV has the column "Interest rate %" (empty for Assets). The rate changes no total: the app does not calculate interest.
+
+### 17.4 Jewelry
+
+Jewelry is a precious-metals Asset with its investable flag off (ADR 0003). The old sheet's Jewelry tab maps to it like this:
+
+| Sheet column           | iFolio                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| Item                   | the Asset name                                                                   |
+| Rarity (0.95)          | `metal.purityPct` (95); the table also shows the karat (87.5% is 21K)            |
+| weight (g)             | `metal.weight` with the unit grams                                               |
+| cost                   | `purchaseCost`                                                                   |
+| current value          | weight × purity × the Yahoo gold or silver price; a typed value without a weight |
+| Purchase Date          | `purchasedOn`                                                                    |
+| Cost per gram          | cost ÷ weight in grams (calculated)                                              |
+| Sold date, Sold price  | `closedOn`, `soldPrice`                                                          |
+| Net                    | sold price (or today's value) minus cost (calculated)                            |
+| 21K and 24K gold price | per gram, from the newest saved `GC=F` close (calculated, not saved)             |
+
+- **The section.** `utils/jewelry.ts` builds the rows from the Net worth snapshot. The Net worth page shows a Jewelry section below the Assets: held items first, then sold items, by name. A footer gives the cost and the counted value of the held items. The section header shows the gold price per gram of 24K and 21K gold and has the button "Add jewelry". Jewelry is not listed in the Assets table or in the closed Assets table.
+- **Add and edit.** "Add jewelry" opens the asset form as precious metals, not investable, with the weight in grams. The form of a precious-metals Asset has a "Purchase" part (Bought on, Cost). When the item is closed, the form asks for the "Sold price".
+- **Value.** A weighed item is priced as in 15.3, but only on and after its purchase date. Before it, the item uses its typed Valuations (usually none, so 0). A sold item is worth 0 from its sale date, as any closed Asset.
+- **Net.** Net is empty when the cost is not known, and for a sold item with no sold price. It is not taxed: the after-tax view keeps jewelry at market value (16).
+- **Totals and breakdowns.** Nothing changes: jewelry counts in Net worth, not in Investable assets, and is "Other" in the asset-class breakdown.
+- **Not in this Task.** The Net worth CSV has no purchase or sale columns yet. Silver jewelry is priced, but the header shows only the gold price per gram.

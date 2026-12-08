@@ -117,6 +117,45 @@ describe('precious metals', () => {
   })
 })
 
+describe('purchase and sale of precious metals', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('saves the purchase date, the cost and the sold price, and clears each with null', () => {
+    const { vault, store } = setup()
+    const id = store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample ring', investable: false, purchasedOn: '2020-03-01', purchaseCost: 600 })
+    expect(assetOf(vault, id)).toMatchObject({ purchasedOn: '2020-03-01', purchaseCost: 600 })
+    expect(assetOf(vault, id)).not.toHaveProperty('soldPrice')
+
+    store.updateAsset(id, { soldPrice: 900 })
+    expect(assetOf(vault, id)).toMatchObject({ purchasedOn: '2020-03-01', purchaseCost: 600, soldPrice: 900 })
+
+    store.updateAsset(id, { purchasedOn: null, purchaseCost: null, soldPrice: null })
+    for (const key of ['purchasedOn', 'purchaseCost', 'soldPrice']) expect(assetOf(vault, id)).not.toHaveProperty(key)
+  })
+
+  it.each([
+    ['a purchase date that is not a date', { purchasedOn: '03/01/2020' }, 'Purchase date'],
+    ['a purchase date in the future', { purchasedOn: addDays(todayISO(), 1) }, 'future'],
+    ['a negative cost', { purchaseCost: -1 }, 'Cost'],
+    ['a sold price that is not a number', { soldPrice: Number.NaN }, 'Sold price'],
+  ])('refuses %s', (_label, details, message) => {
+    const { vault, store } = setup()
+
+    expect(() => store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample ring', ...details })).toThrow(message)
+    expect(vault.payload!.assets).toHaveLength(0)
+  })
+
+  it('refuses a purchase on another kind, and changes nothing', () => {
+    const { vault, store } = setup()
+    expect(() => store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Sample car', purchaseCost: 100 })).toThrow('Only precious metals')
+
+    const id = store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Sample car' })
+    expect(() => store.updateAsset(id, { displayName: 'Renamed', soldPrice: 100 })).toThrow('Only precious metals')
+    expect(assetOf(vault, id)).toMatchObject({ displayName: 'Sample car' })
+    expect(assetOf(vault, id)).not.toHaveProperty('soldPrice')
+  })
+})
+
 describe('private-investment discount', () => {
   it('adds and updates the discount of a private investment', () => {
     const { vault, store } = setup()

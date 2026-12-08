@@ -17,7 +17,42 @@ const DEBT_NEGATIVE_MESSAGE = 'A debt balance cannot be negative.'
 
 const EMPTY_INPUT: NetWorthInput = { owners: [], assets: [], debts: [], valuations: [] }
 
-export interface NewOtherAssetInput {
+/** Precious metals only: when the item was bought, what it cost and what it sold for. `null` clears a field. */
+export interface PurchaseDetails {
+  purchasedOn?: string | null
+  purchaseCost?: number | null
+  soldPrice?: number | null
+}
+
+const PURCHASE_KEYS = ['purchasedOn', 'purchaseCost', 'soldPrice'] as const
+
+function hasPurchaseDetails(details: PurchaseDetails): boolean {
+  return PURCHASE_KEYS.some((key) => details[key] !== undefined && details[key] !== null)
+}
+
+function assertPurchaseDetails(details: PurchaseDetails): void {
+  if (details.purchasedOn !== undefined && details.purchasedOn !== null) {
+    if (!ISO_DATE.test(details.purchasedOn)) throw new Error('Purchase date must look like YYYY-MM-DD.')
+    if (details.purchasedOn > todayISO()) throw new Error('A purchase date cannot be in the future.')
+  }
+  for (const [value, label] of [
+    [details.purchaseCost, 'Cost'],
+    [details.soldPrice, 'Sold price'],
+  ] as const) {
+    if (value !== undefined && value !== null && (!Number.isFinite(value) || value < 0)) throw new Error(`${label} must be a number of 0 or more.`)
+  }
+}
+
+function applyPurchaseDetails(asset: OtherAsset, details: PurchaseDetails): void {
+  if (details.purchasedOn === null) delete asset.purchasedOn
+  else if (details.purchasedOn !== undefined) asset.purchasedOn = details.purchasedOn
+  if (details.purchaseCost === null) delete asset.purchaseCost
+  else if (details.purchaseCost !== undefined) asset.purchaseCost = details.purchaseCost
+  if (details.soldPrice === null) delete asset.soldPrice
+  else if (details.soldPrice !== undefined) asset.soldPrice = details.soldPrice
+}
+
+export interface NewOtherAssetInput extends PurchaseDetails {
   kind: OtherAsset['kind']
   displayName: string
   ownerId?: string
@@ -45,12 +80,13 @@ export interface NewDebtInput {
   initialDate?: string
 }
 
-export type AssetUpdates = Partial<Pick<Asset, 'displayName' | 'ownerId' | 'sharePct' | 'investable' | 'valuationMode' | 'notes'>> & {
-  /** Precious metals only. A holding makes the Asset calculated; `null` removes it and the Asset is typed again. */
-  metal?: MetalHolding | null
-  /** Private investments only (0 to 100). */
-  discountPct?: number
-}
+export type AssetUpdates = Partial<Pick<Asset, 'displayName' | 'ownerId' | 'sharePct' | 'investable' | 'valuationMode' | 'notes'>> &
+  PurchaseDetails & {
+    /** Precious metals only. A holding makes the Asset calculated; `null` removes it and the Asset is typed again. */
+    metal?: MetalHolding | null
+    /** Private investments only (0 to 100). */
+    discountPct?: number
+  }
 export type DebtUpdates = Partial<Pick<Debt, 'displayName' | 'ownerId' | 'sharePct' | 'linkedAssetId' | 'interestRatePct' | 'notes'>>
 
 export interface BalanceEntry {
@@ -180,6 +216,8 @@ export const useNetWorthStore = defineStore('netWorth', () => {
       if (data.kind !== AssetKind.PrivateInvestment) throw new Error('Only private investments have a discount.')
       assertPercent(data.discountPct, 'Discount')
     }
+    if (hasPurchaseDetails(data) && data.kind !== AssetKind.PreciousMetals) throw new Error('Only precious metals have a purchase and a sale.')
+    assertPurchaseDetails(data)
 
     vault.mutatePayload((p) => {
       const ownerId = data.ownerId ?? p.owners[0]?.id ?? ''
@@ -198,6 +236,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
       }
       if (data.metal) asset.metal = { ...data.metal }
       if (data.discountPct !== undefined) asset.discountPct = data.discountPct
+      applyPurchaseDetails(asset, data)
       p.assets.push(asset)
       if (data.initialValue !== undefined) upsertValuation(p, id, data.initialDate ?? todayISO(), data.initialValue)
     })
@@ -209,13 +248,17 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     if (updates.sharePct !== undefined) assertShare(updates.sharePct)
     if (updates.metal) assertMetalHolding(updates.metal)
     if (updates.discountPct !== undefined) assertPercent(updates.discountPct, 'Discount')
+    assertPurchaseDetails(updates)
     vault.mutatePayload((p) => {
       const asset = p.assets.find((a) => a.id === id)
       if (!asset) throw new Error('Asset not found.')
       if (updates.ownerId !== undefined) assertOwner(p, updates.ownerId)
-      const { valuationMode, investable: investableFlag, metal, discountPct, ...rest } = updates
+      const { valuationMode, investable: investableFlag, metal, discountPct, purchasedOn, purchaseCost, soldPrice, ...rest } = updates
+      const purchase: PurchaseDetails = { purchasedOn, purchaseCost, soldPrice }
       // Check the kind before the first change, so a refused update changes nothing.
-      if (metal !== undefined && (asset.kind !== AssetKind.PreciousMetals || isAccountAsset(asset))) throw new Error('Only precious metals have a weight.')
+      const isMetals = asset.kind === AssetKind.PreciousMetals && !isAccountAsset(asset)
+      if (metal !== undefined && !isMetals) throw new Error('Only precious metals have a weight.')
+      if (hasPurchaseDetails(purchase) && !isMetals) throw new Error('Only precious metals have a purchase and a sale.')
       if (discountPct !== undefined && (asset.kind !== AssetKind.PrivateInvestment || isAccountAsset(asset))) {
         throw new Error('Only private investments have a discount.')
       }
@@ -234,6 +277,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
         }
       }
       if (discountPct !== undefined && !isAccountAsset(asset)) asset.discountPct = discountPct
+      if (!isAccountAsset(asset)) applyPurchaseDetails(asset, purchase)
     })
   }
 

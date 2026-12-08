@@ -8,7 +8,8 @@
 //   • v3 files: gain the fund fields (fundData, fundOverrides).
 //   • v4 files: gain the after-tax rates and the reminder ages, and lose the
 //     Google Sheets client ID.
-//   • v5 files: each Debt gains an interest rate (null).
+//   • v5 files: each Debt gains an interest rate (null). A precious-metals
+//     Asset may gain a purchase date, a cost and a sold price (all optional).
 //   • v6 files (also those written by a load script): missing fields get
 //     defaults and records that point at nothing are dropped.
 // The payload is changed in place so fields this module does not know survive.
@@ -165,6 +166,19 @@ function asPercent(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : fallback
 }
 
+/** Remove the fields that only a precious-metals Asset has. */
+function dropMetalsOnlyFields(asset: Loose): void {
+  delete asset.metal
+  delete asset.purchasedOn
+  delete asset.purchaseCost
+  delete asset.soldPrice
+}
+
+/** A USD amount of 0 or more; otherwise null. */
+function asAmountOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
 function asPercentOrNull(value: unknown): number | null {
   const n = asPercent(value, Number.NaN)
   return Number.isNaN(n) ? null : n
@@ -223,9 +237,17 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
     // A precious-metals Asset with a weight is calculated from the metal price; every other non-account Asset is typed.
     const metal = kind === AssetKind.PreciousMetals ? asMetalHolding(raw.metal) : undefined
     const other: Loose = { ...base, valuationMode: metal ? ValuationMode.Calculated : ValuationMode.Typed }
-    delete other.metal
+    dropMetalsOnlyFields(other)
     delete other.discountPct
     if (metal) other.metal = metal
+    if (kind === AssetKind.PreciousMetals) {
+      const purchasedOn = asDateOrNull(raw.purchasedOn)
+      if (purchasedOn !== null) other.purchasedOn = purchasedOn
+      const purchaseCost = asAmountOrNull(raw.purchaseCost)
+      if (purchaseCost !== null) other.purchaseCost = purchaseCost
+      const soldPrice = asAmountOrNull(raw.soldPrice)
+      if (soldPrice !== null) other.soldPrice = soldPrice
+    }
     // A discount out of range is dropped (the default is 0), so a startup is never cut by a value nobody typed.
     if (kind === AssetKind.PrivateInvestment && typeof raw.discountPct === 'number' && raw.discountPct >= 0 && raw.discountPct <= 100) {
       other.discountPct = raw.discountPct
@@ -243,8 +265,8 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
     cashBalance: asNumber(raw.cashBalance, 0),
     lastUpdatedAt: asString(raw.lastUpdatedAt, fallbackDate),
   }
-  // Only a precious-metals Asset has a weight and only a private investment has a discount.
-  delete account.metal
+  // Only a precious-metals Asset has a weight or a purchase, and only a private investment has a discount.
+  dropMetalsOnlyFields(account)
   delete account.discountPct
   return account as unknown as Asset
 }

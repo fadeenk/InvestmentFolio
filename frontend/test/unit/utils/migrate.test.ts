@@ -605,3 +605,37 @@ describe('normalizePayload: v5 to v6 (debt interest rate)', () => {
     expect(payload.debts[0]!.interestRatePct).toBe(expected)
   })
 })
+
+describe('normalizePayload: purchase and sale of a precious-metals Asset', () => {
+  const base = { schemaVersion: SCHEMA_VERSION, owners: [{ id: 'o1', name: 'Me' }] }
+
+  it('keeps a purchase date, a cost and a sold price on a precious-metals Asset', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      assets: [{ id: 'j1', kind: AssetKind.PreciousMetals, displayName: 'Sample ring', purchasedOn: '2020-03-01', purchaseCost: 600, soldPrice: 0 }],
+    })
+
+    expect(payload.assets[0]).toMatchObject({ purchasedOn: '2020-03-01', purchaseCost: 600, soldPrice: 0 })
+  })
+
+  it('drops a purchase date that is not a date and amounts that are negative or not numbers', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      assets: [{ id: 'j1', kind: AssetKind.PreciousMetals, displayName: 'Sample ring', purchasedOn: 'March 2020', purchaseCost: -1, soldPrice: '900' }],
+    })
+
+    for (const key of ['purchasedOn', 'purchaseCost', 'soldPrice']) expect(payload.assets[0]).not.toHaveProperty(key)
+  })
+
+  it('drops the purchase fields from an Asset of another kind', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      assets: [
+        { id: 'h1', kind: AssetKind.Property, displayName: 'Sample house', purchasedOn: '2020-03-01', purchaseCost: 1, soldPrice: 2 },
+        { id: 'c1', kind: AssetKind.Cash, displayName: 'Sample cash', purchasedOn: '2020-03-01', purchaseCost: 1, soldPrice: 2 },
+      ],
+    })
+
+    for (const asset of payload.assets) for (const key of ['purchasedOn', 'purchaseCost', 'soldPrice']) expect(asset).not.toHaveProperty(key)
+  })
+})

@@ -137,6 +137,14 @@ describe('net worth with a priced metals Asset', () => {
     expect(snapshot.assets[0]).toMatchObject({ value: 3000, asOf: '2025-01-10' })
   })
 
+  it('is not priced before its purchase date, and falls back to typed Valuations there', () => {
+    const bought = input({ assets: [metalAsset('bar', GOLD_BAR, { purchasedOn: '2025-06-25' })], valuations: [] })
+
+    expect(buildNetWorth(bought, '2025-06-24', TODAY).assets[0]).toMatchObject({ value: 0, asOf: null })
+    expect(buildNetWorth(bought, '2025-06-25', TODAY).assets[0]!.value).toBeCloseTo(1.99 * 1900, 2)
+    expect(buildNetWorth(bought, TODAY, TODAY).assets[0]!.value).toBe(4179)
+  })
+
   it('stays typed when the Asset has no weight, even with prices saved', () => {
     const typed = input({ assets: [metalAsset('bar', undefined)] })
     expect(buildNetWorth(typed, TODAY, TODAY).assets[0]).toMatchObject({ value: 3000, asOf: '2025-01-10' })

@@ -238,6 +238,12 @@ export interface OtherAsset extends AssetBase {
   metal?: MetalHolding
   /** Private investments only: the after-tax discount of this item (0 to 100). */
   discountPct?: number
+  /** Precious metals only: date (YYYY-MM-DD) the item was bought. A weighed item has no metal value before it. */
+  purchasedOn?: string
+  /** Precious metals only: USD paid for the item (0 or more). */
+  purchaseCost?: number
+  /** Precious metals only: USD received for the item (0 or more). The sale date is `closedOn`. */
+  soldPrice?: number
 }
 
 /** Anything the user owes. Its balance owed is kept as Valuations (positive numbers). */

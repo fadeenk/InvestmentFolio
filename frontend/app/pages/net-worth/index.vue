@@ -6,6 +6,7 @@ import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
+import { buildJewelry, goldPricePerGram, isJewelry } from '~/utils/jewelry'
 import { METAL_LABELS } from '~/utils/metals'
 import type { AssetLine } from '~/utils/netWorth'
 
@@ -21,10 +22,14 @@ function byKindThenName(a: AssetLine, b: AssetLine): number {
   return KIND_ORDER.indexOf(a.asset.kind) - KIND_ORDER.indexOf(b.asset.kind) || a.asset.displayName.localeCompare(b.asset.displayName)
 }
 
-const countedAssets = computed(() => snapshot.value.assets.filter((l) => !l.isClosed && !l.belowTotal).sort(byKindThenName))
+// Jewelry has its own section, held and sold items both.
+const jewelry = computed(() => buildJewelry(snapshot.value.assets))
+const goldPerGram = computed(() => goldPricePerGram(vault.payload?.priceHistory))
+const hasJewelry = computed(() => jewelry.value.rows.length > 0)
+const countedAssets = computed(() => snapshot.value.assets.filter((l) => !l.isClosed && !l.belowTotal && !isJewelry(l.asset)).sort(byKindThenName))
 const belowTotalAssets = computed(() => snapshot.value.assets.filter((l) => !l.isClosed && l.belowTotal).sort(byKindThenName))
 const openDebts = computed(() => snapshot.value.debts.filter((l) => !l.isClosed))
-const closedAssets = computed(() => snapshot.value.assets.filter((l) => l.isClosed))
+const closedAssets = computed(() => snapshot.value.assets.filter((l) => l.isClosed && !isJewelry(l.asset)))
 const closedDebts = computed(() => snapshot.value.debts.filter((l) => l.isClosed))
 const isEmpty = computed(() => snapshot.value.assets.length === 0 && snapshot.value.debts.length === 0)
 
@@ -66,10 +71,12 @@ const metalStatus = computed(() => {
 const formOpen = ref(false)
 const formMode = ref<'asset' | 'debt'>('asset')
 const formItemId = ref<string | null>(null)
+const formJewelry = ref(false)
 
-function openForm(mode: 'asset' | 'debt', itemId: string | null = null): void {
+function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryPreset = false): void {
   formMode.value = mode
   formItemId.value = itemId
+  formJewelry.value = jewelryPreset
   formOpen.value = true
 }
 </script>
@@ -146,7 +153,21 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null): void {
         :total-tax="afterTax.totalTax"
         :after-tax-total="afterTax.afterTaxAssetTotal"
       />
-      <NetWorthAssetsTable v-else title="Assets" :lines="countedAssets" empty-text="No assets counted yet." @edit="openForm('asset', $event)" />
+      <NetWorthAssetsTable
+        v-else-if="countedAssets.length > 0 || !hasJewelry"
+        title="Assets"
+        :lines="countedAssets"
+        empty-text="No assets counted yet."
+        @edit="openForm('asset', $event)"
+      />
+
+      <NetWorthJewelryTable
+        v-if="hasJewelry"
+        :section="jewelry"
+        :gold-per-gram="goldPerGram"
+        @edit="openForm('asset', $event)"
+        @add="openForm('asset', null, true)"
+      />
 
       <NetWorthDebtsTable v-if="openDebts.length > 0" title="Debts" :lines="openDebts" @edit="openForm('debt', $event)" />
 
@@ -160,7 +181,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null): void {
       <NetWorthAssetsTable v-if="closedAssets.length > 0" title="Closed assets" :lines="closedAssets" @edit="openForm('asset', $event)" />
       <NetWorthDebtsTable v-if="closedDebts.length > 0" title="Closed debts" :lines="closedDebts" @edit="openForm('debt', $event)" />
 
-      <NetWorthItemForm v-model:open="formOpen" :mode="formMode" :item-id="formItemId" />
+      <NetWorthItemForm v-model:open="formOpen" :mode="formMode" :item-id="formItemId" :jewelry="formJewelry" />
     </template>
   </div>
 </template>

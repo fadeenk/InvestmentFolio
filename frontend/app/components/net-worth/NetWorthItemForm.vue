@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useNetWorthStore } from '~/stores/netWorth.store'
+import type { PurchaseDetails } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, Metal, ValuationMode, WeightUnit } from '~/types/enums'
 import type { MetalHolding } from '~/types/vault'
@@ -12,6 +13,8 @@ const props = defineProps<{
   mode: 'asset' | 'debt'
   /** Id of the Asset or Debt to edit; null adds a new one. */
   itemId: string | null
+  /** A new Asset starts as jewelry: precious metals, not investable, weight in grams. */
+  jewelry?: boolean
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -44,6 +47,10 @@ const form = reactive({
   metalPurity: '100',
   /** Private investments: typed text. Blank means 0. */
   discountPct: '',
+  /** Precious metals: typed text. Blank means not known. */
+  purchasedOn: '',
+  purchaseCost: '',
+  soldPrice: '',
 })
 const error = ref<string | null>(null)
 
@@ -53,6 +60,7 @@ const editedDebt = computed(() => (props.mode === 'debt' && props.itemId ? (vaul
 
 const title = computed(() => `${isEdit.value ? 'Edit' : 'Add'} ${props.mode}`)
 const isAccount = computed(() => props.mode === 'asset' && isAccountKind(form.kind))
+const isMetals = computed(() => props.mode === 'asset' && form.kind === AssetKind.PreciousMetals)
 const showInvestable = computed(() => props.mode === 'asset' && !isBelowTotalKind(form.kind))
 
 const kindItems = OTHER_KINDS.map((k) => ({ label: ASSET_KIND_LABELS[k], value: k as AssetKind }))
@@ -75,11 +83,12 @@ function reset(): void {
   const defaultOwner = store.owners[0]?.id ?? ''
   const asset = editedAsset.value
   const debt = editedDebt.value
-  form.kind = asset?.kind ?? AssetKind.Property
+  const jewelryPreset = !asset && !debt && props.jewelry === true
+  form.kind = asset?.kind ?? (jewelryPreset ? AssetKind.PreciousMetals : AssetKind.Property)
   form.displayName = asset?.displayName ?? debt?.displayName ?? ''
   form.ownerId = asset?.ownerId ?? debt?.ownerId ?? defaultOwner
   form.sharePct = asset?.sharePct ?? debt?.sharePct ?? 100
-  form.investable = asset?.investable ?? defaultInvestable(AssetKind.Property)
+  form.investable = asset?.investable ?? (jewelryPreset ? false : defaultInvestable(AssetKind.Property))
   form.valuationMode = asset?.valuationMode ?? ValuationMode.Typed
   form.linkedAssetId = debt?.linkedAssetId ?? null
   form.interestRate = debt?.interestRatePct === null || debt?.interestRatePct === undefined ? '' : String(debt.interestRatePct)
@@ -92,9 +101,13 @@ function reset(): void {
   const holding = asset ? metalOf(asset) : undefined
   form.metal = holding?.metal ?? Metal.Gold
   form.metalWeight = holding ? String(holding.weight) : ''
-  form.metalUnit = holding?.unit ?? WeightUnit.TroyOunce
+  form.metalUnit = holding?.unit ?? (jewelryPreset ? WeightUnit.Gram : WeightUnit.TroyOunce)
   form.metalPurity = holding ? String(holding.purityPct) : '100'
   form.discountPct = asset && !isAccountAsset(asset) && asset.discountPct ? String(asset.discountPct) : ''
+  const other = asset && !isAccountAsset(asset) ? asset : undefined
+  form.purchasedOn = other?.purchasedOn ?? ''
+  form.purchaseCost = other?.purchaseCost === undefined ? '' : String(other.purchaseCost)
+  form.soldPrice = other?.soldPrice === undefined ? '' : String(other.soldPrice)
 }
 
 watch(
@@ -108,7 +121,18 @@ watch(
 watch(
   () => form.kind,
   (kind) => {
-    if (!isEdit.value) form.investable = defaultInvestable(kind)
+    // The jewelry preset keeps its flag off; any other new Asset takes the default of its kind.
+    if (!isEdit.value && !(props.jewelry && kind === AssetKind.PreciousMetals)) form.investable = defaultInvestable(kind)
+  },
+)
+
+// A new item that is jewelry is weighed in grams, an investment in troy ounces, until the user picks a unit.
+watch(
+  () => form.investable,
+  (investable) => {
+    if (!isEdit.value && form.kind === AssetKind.PreciousMetals && form.metalWeight.trim() === '') {
+      form.metalUnit = investable ? WeightUnit.TroyOunce : WeightUnit.Gram
+    }
   },
 )
 
@@ -134,6 +158,21 @@ function textNumber(text: string): number {
 function typedHolding(): MetalHolding | null {
   if (form.metalWeight.trim() === '') return null
   return { metal: form.metal, weight: textNumber(form.metalWeight), unit: form.metalUnit, purityPct: textNumber(form.metalPurity) }
+}
+
+/** A USD amount typed in the form; blank is null. */
+function typedAmount(text: string): number | null {
+  const stripped = text.replace(/[$,\s]/g, '')
+  return stripped === '' ? null : Number(stripped)
+}
+
+/** The purchase and sale typed in the form. A sold price counts only while the item is closed. */
+function typedPurchase(): PurchaseDetails {
+  return {
+    purchasedOn: form.purchasedOn.trim() === '' ? null : form.purchasedOn.trim(),
+    purchaseCost: typedAmount(form.purchaseCost),
+    soldPrice: form.closed ? typedAmount(form.soldPrice) : null,
+  }
 }
 
 /** The interest rate typed in the form; blank is no rate. */
@@ -164,6 +203,7 @@ function submit(): void {
           notes: form.notes,
           ...(form.kind === AssetKind.PreciousMetals ? { metal: typedHolding() } : {}),
           ...(form.kind === AssetKind.PrivateInvestment ? { discountPct: typedDiscount() } : {}),
+          ...(form.kind === AssetKind.PreciousMetals ? typedPurchase() : {}),
         })
         store.setAssetClosed(id, form.closed ? form.closedOn : null)
       } else {
@@ -178,6 +218,7 @@ function submit(): void {
           initialDate: form.initialDate,
           metal: form.kind === AssetKind.PreciousMetals ? (typedHolding() ?? undefined) : undefined,
           discountPct: form.kind === AssetKind.PrivateInvestment ? typedDiscount() : undefined,
+          ...(form.kind === AssetKind.PreciousMetals ? typedPurchase() : {}),
         })
       }
     } else if (editedDebt.value) {
@@ -256,7 +297,11 @@ function remove(): void {
           </UFormField>
         </div>
 
-        <UCheckbox v-if="showInvestable" v-model="form.investable" label="Counts in Investable assets" />
+        <UCheckbox
+          v-if="showInvestable"
+          v-model="form.investable"
+          :label="isMetals ? 'Counts in Investable assets (leave off for jewelry)' : 'Counts in Investable assets'"
+        />
 
         <UFormField v-if="isEdit && isAccount" label="Value source">
           <USelect v-model="form.valuationMode" :items="modeItems" aria-label="Value source" class="w-full" />
@@ -285,8 +330,21 @@ function remove(): void {
             <UFormField label="Weight">
               <UInput v-model="form.metalWeight" inputmode="decimal" placeholder="Optional" aria-label="Metal weight" class="w-full" />
             </UFormField>
-            <UFormField label="Purity %" help="24 karat is 100. 14 karat is 58.5. A 999 bar is 99.9.">
+            <UFormField label="Purity %" help="24 karat is 100. 21 karat is 87.5. 14 karat is 58.5. A 999 bar is 99.9.">
               <UInput v-model="form.metalPurity" inputmode="decimal" aria-label="Metal purity percent" class="w-full" />
+            </UFormField>
+          </div>
+        </fieldset>
+
+        <fieldset v-if="mode === 'asset' && form.kind === AssetKind.PreciousMetals" class="space-y-3 rounded-sm border border-(--ui-border) p-3">
+          <legend class="text-2xs px-1 tracking-wide text-(--ui-text-muted) uppercase">Purchase</legend>
+          <p class="text-xs text-(--ui-text-muted)">Optional. A weighed item has no value before the day it was bought.</p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <UFormField label="Bought on">
+              <UInput v-model="form.purchasedOn" type="date" :max="todayISO()" aria-label="Purchase date" class="w-full" />
+            </UFormField>
+            <UFormField label="Cost">
+              <UInput v-model="form.purchaseCost" inputmode="decimal" placeholder="Optional" aria-label="Purchase cost" class="w-full" />
             </UFormField>
           </div>
         </fieldset>
@@ -313,8 +371,11 @@ function remove(): void {
         </UFormField>
 
         <div v-if="isEdit" class="space-y-2">
-          <UCheckbox v-model="form.closed" label="Closed (value is 0 from this date)" />
+          <UCheckbox v-model="form.closed" :label="isMetals ? 'Sold or closed (value is 0 from this date)' : 'Closed (value is 0 from this date)'" />
           <UInput v-if="form.closed" v-model="form.closedOn" type="date" aria-label="Closed on" class="w-full" />
+          <UFormField v-if="form.closed && isMetals" label="Sold price">
+            <UInput v-model="form.soldPrice" inputmode="decimal" placeholder="Optional" aria-label="Sold price" class="w-full" />
+          </UFormField>
         </div>
 
         <p

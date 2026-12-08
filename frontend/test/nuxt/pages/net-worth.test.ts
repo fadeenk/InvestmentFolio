@@ -132,6 +132,42 @@ describe('net worth page', () => {
     expect(wrapper.findAll('[data-testid="debt-rate"]').map((c) => c.text())).toEqual(['', '2.625%', '2.50%'])
   })
 
+  it('lists jewelry in its own section, held and sold, and not in the other lists', async () => {
+    seed()
+    const store = useNetWorthStore()
+    const vault = useVaultStore()
+    // 3110.34768 per troy ounce is 100 per gram of pure gold.
+    vault.payload!.priceHistory['GC=F'] = [{ date: '2025-06-01', close: 3110.34768 }]
+    store.addAsset({
+      kind: AssetKind.PreciousMetals,
+      displayName: 'Sample bracelet',
+      investable: false,
+      metal: { metal: Metal.Gold, weight: 10, unit: WeightUnit.Gram, purityPct: 87.5 },
+      purchasedOn: '2020-03-01',
+      purchaseCost: 600,
+    })
+    const sold = store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample sold chain', investable: false, purchaseCost: 900 })
+    store.setAssetClosed(sold, '2024-01-10')
+    store.updateAsset(sold, { soldPrice: 1250 })
+    store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample bar', investable: true })
+
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const section = wrapper.find('[data-testid="jewelry"]')
+    expect(section.findAll('[data-testid="jewelry-row"]').map((r) => r.find('p').text())).toEqual(['Sample bracelet', 'Sample sold chain'])
+    expect(section.findAll('[data-testid="jewelry-net"]').map((c) => c.text())).toEqual(['$275.00', '$350.00'])
+    expect(section.find('[data-testid="jewelry-held-total"]').text()).toBe('$875.00')
+    expect(section.find('[data-testid="gold-per-gram"]').text()).toContain('24K $100.00')
+    expect(section.find('[data-testid="gold-per-gram"]').text()).toContain('21K $87.50')
+    // The investable bar stays in Assets; no jewelry is in Assets or Closed assets.
+    const otherText = wrapper.text().replace(section.text(), '')
+    expect(otherText).toContain('Sample bar')
+    expect(otherText).not.toContain('Sample bracelet')
+    expect(otherText).not.toContain('Sample sold chain')
+    // 375,000 house + 10,000 startup + 875 bracelet - 300,000 mortgage
+    expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$85,875.00')
+  })
+
   it('shows the Update balances button', () => {
     seed()
 

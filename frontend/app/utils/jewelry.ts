@@ -40,7 +40,7 @@ export interface JewelrySection {
   rows: JewelryRow[]
   /** Counted value (value × Share) of the items still held. */
   heldCounted: number
-  /** Counted cost (cost × Share) of the items still held that have a cost, on the same basis as heldCounted. */
+  /** Counted cost (cost × Share) of the items still held; an item with no cost adds 0 here but its value to heldCounted. */
   heldCost: number
 }
 

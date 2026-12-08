@@ -14,7 +14,7 @@ const marketStore = useMarketStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED)
 const allAccounts = computed(() => vault.accounts)
-/** The accounts the table and charts list: closed ones only when the user shows them. */
+/** The accounts the filter, the accounts table and the Balances chart list: closed ones only when the user shows them. */
 const { accounts: listedAccounts, showClosed, items: accountItems, closedCount, selected: selectedAccount } = useAccountFilter()
 const accountFilter = computed(() => dataStore.selectedAccountId)
 const selectedTimeRange = computed(() => dataStore.selectedTimeRange)

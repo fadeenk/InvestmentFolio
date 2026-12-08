@@ -38,6 +38,8 @@ export interface NewDebtInput {
   ownerId?: string
   sharePct?: number
   linkedAssetId?: string | null
+  /** Yearly interest rate in percent (0 to 100); null or left out means not set. */
+  interestRatePct?: number | null
   notes?: string
   initialValue?: number
   initialDate?: string
@@ -49,7 +51,7 @@ export type AssetUpdates = Partial<Pick<Asset, 'displayName' | 'ownerId' | 'shar
   /** Private investments only (0 to 100). */
   discountPct?: number
 }
-export type DebtUpdates = Partial<Pick<Debt, 'displayName' | 'ownerId' | 'sharePct' | 'linkedAssetId' | 'notes'>>
+export type DebtUpdates = Partial<Pick<Debt, 'displayName' | 'ownerId' | 'sharePct' | 'linkedAssetId' | 'interestRatePct' | 'notes'>>
 
 export interface BalanceEntry {
   itemId: string
@@ -83,6 +85,10 @@ function assertMetalHolding(holding: MetalHolding): void {
   if (!UNITS.includes(holding.unit)) throw new Error('Choose troy ounces or grams.')
   if (!Number.isFinite(holding.weight) || !(holding.weight > 0)) throw new Error('Weight must be above 0.')
   if (!Number.isFinite(holding.purityPct) || !(holding.purityPct > 0) || holding.purityPct > 100) throw new Error('Purity must be above 0 and at most 100.')
+}
+
+function assertInterestRate(rate: number | null | undefined): void {
+  if (rate !== null && rate !== undefined) assertPercent(rate, 'Interest rate')
 }
 
 function assertDate(date: string): void {
@@ -262,13 +268,23 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     if (data.initialDate !== undefined) assertValuationDate(data.initialDate)
     if (data.initialValue !== undefined && !Number.isFinite(data.initialValue)) throw new Error('Value must be a number.')
     if (data.initialValue !== undefined && data.initialValue < 0) throw new Error(DEBT_NEGATIVE_MESSAGE)
+    assertInterestRate(data.interestRatePct)
 
     vault.mutatePayload((p) => {
       const ownerId = data.ownerId ?? p.owners[0]?.id ?? ''
       assertOwner(p, ownerId)
       const linkedAssetId = data.linkedAssetId || null
       if (linkedAssetId !== null && !p.assets.some((a) => a.id === linkedAssetId)) throw new Error('Linked asset not found.')
-      p.debts.push({ id, displayName, ownerId, sharePct: data.sharePct ?? 100, linkedAssetId, closedOn: null, notes: data.notes ?? '' })
+      p.debts.push({
+        id,
+        displayName,
+        ownerId,
+        sharePct: data.sharePct ?? 100,
+        linkedAssetId,
+        interestRatePct: data.interestRatePct ?? null,
+        closedOn: null,
+        notes: data.notes ?? '',
+      })
       if (data.initialValue !== undefined) upsertValuation(p, id, data.initialDate ?? todayISO(), data.initialValue)
     })
     return id
@@ -277,6 +293,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
   function updateDebt(id: string, input: DebtUpdates): void {
     const updates = input.displayName !== undefined ? { ...input, displayName: assertName(input.displayName) } : input
     if (updates.sharePct !== undefined) assertShare(updates.sharePct)
+    assertInterestRate(updates.interestRatePct)
     vault.mutatePayload((p) => {
       const debt = p.debts.find((d) => d.id === id)
       if (!debt) throw new Error('Debt not found.')

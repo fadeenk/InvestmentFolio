@@ -121,6 +121,17 @@ describe('net worth page', () => {
     expect(text).toContain('Loan to a friend')
   })
 
+  it('shows the interest rate of each Debt, and nothing for a Debt with no rate', () => {
+    seed()
+    const store = useNetWorthStore()
+    store.addDebt({ displayName: 'Sample car loan', interestRatePct: 2.625, initialValue: 9000, initialDate: '2020-01-01' })
+    store.addDebt({ displayName: 'Sample line of credit', interestRatePct: 2.5, initialValue: 100, initialDate: '2020-01-01' })
+
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    expect(wrapper.findAll('[data-testid="debt-rate"]').map((c) => c.text())).toEqual(['', '2.625%', '2.50%'])
+  })
+
   it('shows the Update balances button', () => {
     seed()
 

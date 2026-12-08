@@ -106,7 +106,9 @@ function sample(): NetWorthInput {
       notes: '',
     },
   ]
-  const debts: Debt[] = [{ id: 'mortgage', displayName: 'Sample mortgage', ownerId: 'o1', sharePct: 100, linkedAssetId: 'house', closedOn: null, notes: '' }]
+  const debts: Debt[] = [
+    { id: 'mortgage', displayName: 'Sample mortgage', ownerId: 'o1', sharePct: 100, linkedAssetId: 'house', interestRatePct: 2.625, closedOn: null, notes: '' },
+  ]
   const valuations: Valuation[] = [
     { id: 'v1', itemId: 'brk', date: '2025-06-01', value: 1000 },
     { id: 'v2', itemId: 'house', date: '2025-06-01', value: 400000 },
@@ -127,7 +129,9 @@ describe('buildItemsCsv', () => {
   it('has a header and one row for each Asset and Debt', () => {
     const rows = lines(csvFor(sample()))
 
-    expect(rows[0]).toBe('Type,Kind,Name,Owner,Share %,Investable,In total,Market value,Counted value,After-tax counted value,Value date,Closed on,Notes')
+    expect(rows[0]).toBe(
+      'Type,Kind,Name,Owner,Share %,Investable,In total,Market value,Counted value,After-tax counted value,Value date,Closed on,Interest rate %,Notes',
+    )
     expect(rows).toHaveLength(1 + 4 + 1)
   })
 
@@ -135,25 +139,34 @@ describe('buildItemsCsv', () => {
     const rows = lines(csvFor(sample()))
 
     // Half of a house worth 400,000 counts 200,000; the sale cost of 8% leaves 184,000. A note that starts with = gets an apostrophe.
-    expect(rows).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,184000,2025-06-01,,"\'=HYPERLINK(""x"")"')
+    expect(rows).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,184000,2025-06-01,,,"\'=HYPERLINK(""x"")"')
   })
 
   it('marks an Asset shown under the total or closed as not in the total, and leaves the after-tax value of a closed Asset empty', () => {
     const rows = lines(csvFor(sample()))
 
-    expect(rows).toContain('Asset,Money lent out,Sample loan,Me,100,No,No,500,500,500,2025-06-01,,')
-    expect(rows).toContain('Asset,Vehicle,Sample sold car,Me,100,No,No,0,0,,,2025-02-01,')
+    expect(rows).toContain('Asset,Money lent out,Sample loan,Me,100,No,No,500,500,500,2025-06-01,,,')
+    expect(rows).toContain('Asset,Vehicle,Sample sold car,Me,100,No,No,0,0,,,2025-02-01,,')
   })
 
   it('writes a Debt with its balance', () => {
-    expect(lines(csvFor(sample()))).toContain('Debt,Debt,Sample mortgage,Me,100,No,Yes,300000,300000,,2025-06-01,,')
+    expect(lines(csvFor(sample()))).toContain('Debt,Debt,Sample mortgage,Me,100,No,Yes,300000,300000,,2025-06-01,,2.625,')
   })
 
   it('marks a closed Debt as not in the total', () => {
     const input = sample()
-    input.debts.push({ id: 'old', displayName: 'Sample paid-off loan', ownerId: 'o1', sharePct: 100, linkedAssetId: null, closedOn: '2025-03-01', notes: '' })
+    input.debts.push({
+      id: 'old',
+      displayName: 'Sample paid-off loan',
+      ownerId: 'o1',
+      sharePct: 100,
+      linkedAssetId: null,
+      interestRatePct: null,
+      closedOn: '2025-03-01',
+      notes: '',
+    })
 
-    expect(lines(csvFor(input))).toContain('Debt,Debt,Sample paid-off loan,Me,100,No,No,0,0,,,2025-03-01,')
+    expect(lines(csvFor(input))).toContain('Debt,Debt,Sample paid-off loan,Me,100,No,No,0,0,,,2025-03-01,,')
   })
 
   it('leaves out account numbers', () => {
@@ -163,7 +176,7 @@ describe('buildItemsCsv', () => {
   it('works with no after-tax result', () => {
     const csv = buildItemsCsv(buildNetWorth(sample(), TODAY, TODAY), null)
 
-    expect(lines(csv)).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,,2025-06-01,,"\'=HYPERLINK(""x"")"')
+    expect(lines(csv)).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,,2025-06-01,,,"\'=HYPERLINK(""x"")"')
   })
 })
 

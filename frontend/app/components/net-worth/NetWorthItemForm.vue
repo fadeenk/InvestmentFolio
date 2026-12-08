@@ -29,6 +29,8 @@ const form = reactive({
   investable: true,
   valuationMode: ValuationMode.Typed as ValuationMode,
   linkedAssetId: null as string | null,
+  /** Debts: typed text. Blank means no rate. */
+  interestRate: '',
   notes: '',
   /** Typed text. Blank means no first value. */
   initialValue: '',
@@ -80,6 +82,7 @@ function reset(): void {
   form.investable = asset?.investable ?? defaultInvestable(AssetKind.Property)
   form.valuationMode = asset?.valuationMode ?? ValuationMode.Typed
   form.linkedAssetId = debt?.linkedAssetId ?? null
+  form.interestRate = debt?.interestRatePct === null || debt?.interestRatePct === undefined ? '' : String(debt.interestRatePct)
   form.notes = asset?.notes ?? debt?.notes ?? ''
   form.initialValue = ''
   form.initialDate = todayISO()
@@ -133,6 +136,12 @@ function typedHolding(): MetalHolding | null {
   return { metal: form.metal, weight: textNumber(form.metalWeight), unit: form.metalUnit, purityPct: textNumber(form.metalPurity) }
 }
 
+/** The interest rate typed in the form; blank is no rate. */
+function typedInterestRate(): number | null {
+  const text = form.interestRate.replace(/%/g, '')
+  return text.trim() === '' ? null : textNumber(text)
+}
+
 /** The discount typed in the form; blank is 0. */
 function typedDiscount(): number {
   return form.discountPct.trim() === '' ? 0 : textNumber(form.discountPct)
@@ -178,6 +187,7 @@ function submit(): void {
         ownerId: form.ownerId,
         sharePct: form.sharePct,
         linkedAssetId: form.linkedAssetId,
+        interestRatePct: typedInterestRate(),
         notes: form.notes,
       })
       store.setDebtClosed(id, form.closed ? form.closedOn : null)
@@ -187,6 +197,7 @@ function submit(): void {
         ownerId: form.ownerId,
         sharePct: form.sharePct,
         linkedAssetId: form.linkedAssetId,
+        interestRatePct: typedInterestRate(),
         notes: form.notes,
         initialValue: firstValue(),
         initialDate: form.initialDate,
@@ -253,6 +264,10 @@ function remove(): void {
 
         <UFormField v-if="mode === 'debt'" label="Paid for" help="Link a loan to its asset to see equity.">
           <USelect v-model="form.linkedAssetId" :items="linkItems" aria-label="Linked asset" class="w-full" />
+        </UFormField>
+
+        <UFormField v-if="mode === 'debt'" label="Interest rate %" help="The yearly rate, for example 2.625. Leave blank if you do not know it.">
+          <UInput v-model="form.interestRate" inputmode="decimal" placeholder="Optional" aria-label="Interest rate percent" class="w-full" />
         </UFormField>
 
         <fieldset v-if="mode === 'asset' && form.kind === AssetKind.PreciousMetals" class="space-y-3 rounded-sm border border-(--ui-border) p-3">

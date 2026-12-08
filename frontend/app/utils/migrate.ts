@@ -1,14 +1,15 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // utils/migrate.ts
 //
-// Turns a decrypted payload into the current shape (schemaVersion 5).
+// Turns a decrypted payload into the current shape (schemaVersion 6).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
 //   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
 //   • v3 files: gain the fund fields (fundData, fundOverrides).
 //   • v4 files: gain the after-tax rates and the reminder ages, and lose the
 //     Google Sheets client ID.
-//   • v5 files (also those written by a load script): missing fields get
+//   • v5 files: each Debt gains an interest rate (null).
+//   • v6 files (also those written by a load script): missing fields get
 //     defaults and records that point at nothing are dropped.
 // The payload is changed in place so fields this module does not know survive.
 //
@@ -54,7 +55,7 @@ import { localDate, todayISO } from '@/utils/netWorth'
 import { DEFAULT_REMINDER_DAYS, REMINDER_KINDS } from '@/utils/reminders'
 import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -164,6 +165,11 @@ function asPercent(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : fallback
 }
 
+function asPercentOrNull(value: unknown): number | null {
+  const n = asPercent(value, Number.NaN)
+  return Number.isNaN(n) ? null : n
+}
+
 function normalizeAfterTaxSettings(value: unknown): AfterTaxSettings {
   const raw = isRecord(value) ? value : {}
   return {
@@ -251,6 +257,8 @@ function normalizeDebt(raw: Loose, ownerIds: Set<string>, defaultOwnerId: string
     ownerId: typeof raw.ownerId === 'string' && ownerIds.has(raw.ownerId) ? raw.ownerId : defaultOwnerId,
     sharePct: asShare(raw.sharePct),
     linkedAssetId: typeof raw.linkedAssetId === 'string' && assetIds.has(raw.linkedAssetId) ? raw.linkedAssetId : null,
+    // A rate out of range is dropped rather than guessed.
+    interestRatePct: asPercentOrNull(raw.interestRatePct),
     closedOn: asDateOrNull(raw.closedOn),
     notes: asString(raw.notes, ''),
   }

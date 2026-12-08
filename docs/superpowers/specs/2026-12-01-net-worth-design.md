@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phases 1 and 2 are merged. Phase 4 is built (sections 13 and 14). Phase 5 is built on branch `ifolio-net-worth/phase-5` (sections 15 and 16). Phase 3 moved to a later Task. Phase 6 is design only.
+Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Phase 3 moved to a later Task. Phase 6 is design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Two decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md) and [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md).
 
@@ -588,3 +588,27 @@ Chosen as minor and reversible, from the brief and this spec:
 - Known limit: a metal holding has no start date. The app values a weighed Asset at its current weight on every past date that has a saved close (up to one year, from the first fetch) and uses typed Valuations only before the first close. Adding a weight to an older typed Asset therefore changes that year of history. A start date for each holding is later work.
 - The metals refresh saves the file only through a writable file handle and never downloads a copy. A save that fails leaves the file marked as changed and shows a notice.
 - The automatic metals read keeps its once-a-day limit for each metal, and starts again when another file opens.
+
+## 17. Accounts filter, Debt interest rate, Jewelry
+
+Three Tasks after phase 5. The vocabulary is in [GLOSSARY.md](../../../GLOSSARY.md).
+
+### 17.1 File format (schemaVersion 6)
+
+A new required field needs a `schemaVersion` bump, so the payload goes from `5` to `6`. A v5 file is upgraded on open and saved at once. An older build refuses a v6 file.
+
+- Each Debt gains `interestRatePct`: the yearly rate in percent (`2.625` is 2.625%), from 0 to 100, or `null` when the user has not set one. The migration sets `null` on a Debt that has none, and replaces a value that is not a number from 0 to 100 with `null`.
+
+### 17.2 Accounts filter
+
+The Dashboard and Positions pages filter by account. The filter is one menu with a search field, so its width does not grow with the number of accounts. An account is closed on and after its `closedOn` date.
+
+- Closed accounts are hidden from the filter, from the Dashboard accounts table and from the Dashboard charts.
+- The switch "Show closed accounts (n)" shows them again. It appears only when an account is closed. The choice is saved in the browser, not in the file.
+- When the selected account becomes hidden, the filter goes back to all accounts.
+- The main column of the layout can shrink below the width of its content (`min-w-0`), so a wide child cannot push the page past the screen.
+- A Playwright test (`frontend/e2e/accounts-layout.e2e.ts`) opens a made-up file with many long account names and checks that each control's right edge is inside the filter bar, the bar inside the page column and the column inside the window.
+
+### 17.3 Debt interest rate
+
+The Debt form has the field "Interest rate %" (optional). The Debts tables on the Net worth page show it in the "Rate" column, with two or three decimals. The Net worth CSV has the column "Interest rate %" (empty for Assets). The rate changes no total: the app does not calculate interest.

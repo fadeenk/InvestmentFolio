@@ -16,6 +16,13 @@ function asOfLabel(line: DebtLine): string {
   if (line.isClosed && closedOn) return `Closed ${ui.formatDate(closedOn)}`
   return line.asOf ? ui.formatDate(line.asOf) : 'No value yet'
 }
+
+const RATE_FORMAT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+
+function rateLabel(line: DebtLine): string {
+  const rate = line.debt.interestRatePct
+  return rate === null ? '' : `${RATE_FORMAT.format(rate)}%`
+}
 </script>
 
 <template>
@@ -29,6 +36,7 @@ function asOfLabel(line: DebtLine): string {
               <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Name</th>
               <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Owner</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Share</th>
+              <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Rate</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Balance</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Counted</th>
               <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">As of</th>
@@ -48,6 +56,7 @@ function asOfLabel(line: DebtLine): string {
               </td>
               <td class="px-3 py-2.5 text-(--ui-text-muted)">{{ line.ownerName }}</td>
               <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)">{{ line.debt.sharePct }}%</td>
+              <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)" data-testid="debt-rate">{{ rateLabel(line) }}</td>
               <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(line.value) }}</td>
               <td class="px-3 py-2.5 text-right font-[var(--font-mono)] font-semibold text-(--ui-text)">{{ formatCurrency(line.counted) }}</td>
               <td class="px-3 py-2.5 text-(--ui-text-muted)">{{ asOfLabel(line) }}</td>

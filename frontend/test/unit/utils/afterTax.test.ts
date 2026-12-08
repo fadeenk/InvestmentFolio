@@ -105,7 +105,9 @@ function sample(): Sample {
     other('car', AssetKind.Vehicle),
     other('loan', AssetKind.LentOut),
   ]
-  const debts: Debt[] = [{ id: 'mortgage', displayName: 'Sample mortgage', ownerId: 'o1', sharePct: 100, linkedAssetId: 'house', closedOn: null, notes: '' }]
+  const debts: Debt[] = [
+    { id: 'mortgage', displayName: 'Sample mortgage', ownerId: 'o1', sharePct: 100, linkedAssetId: 'house', interestRatePct: null, closedOn: null, notes: '' },
+  ]
   return {
     netWorth: {
       owners: [{ id: 'o1', name: 'Me' }],

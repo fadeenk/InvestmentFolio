@@ -41,6 +41,7 @@ const ITEM_HEADER = [
   'After-tax counted value',
   'Value date',
   'Closed on',
+  'Interest rate %',
   'Notes',
 ]
 
@@ -63,6 +64,7 @@ export function buildItemsCsv(snapshot: NetWorthSnapshot, afterTax: AfterTaxResu
       afterTaxById.get(asset.id) ?? null,
       line.asOf,
       asset.closedOn,
+      null,
       asset.notes,
     ])
   }
@@ -81,6 +83,7 @@ export function buildItemsCsv(snapshot: NetWorthSnapshot, afterTax: AfterTaxResu
       null,
       line.asOf,
       debt.closedOn,
+      debt.interestRatePct,
       debt.notes,
     ])
   }

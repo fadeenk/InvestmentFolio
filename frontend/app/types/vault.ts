@@ -249,6 +249,8 @@ export interface Debt {
   sharePct: number
   /** The Asset this Debt paid for, or null. */
   linkedAssetId: string | null
+  /** Yearly interest rate in percent (2.625 is 2.625%), from 0 to 100. Null when the user has not set one. */
+  interestRatePct: number | null
   closedOn: string | null
   notes: string
 }

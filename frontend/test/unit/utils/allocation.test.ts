@@ -48,7 +48,9 @@ function sample(overrides: Partial<AllocationInput> = {}): AllocationInput {
       { id: 'o2', name: 'Joint' },
     ],
     assets,
-    debts: [{ id: 'd1', displayName: 'Sample mortgage', ownerId: 'o2', sharePct: 100, linkedAssetId: 'home', closedOn: null, notes: '' }],
+    debts: [
+      { id: 'd1', displayName: 'Sample mortgage', ownerId: 'o2', sharePct: 100, linkedAssetId: 'home', interestRatePct: null, closedOn: null, notes: '' },
+    ],
     valuations: [
       valuation('cash', 300),
       valuation('home', 1000),

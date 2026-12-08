@@ -172,6 +172,40 @@ describe('net worth store', () => {
     })
   })
 
+  describe('interest rate', () => {
+    function debtOf(id: string) {
+      return useVaultStore().payload!.debts.find((d) => d.id === id)!
+    }
+
+    it('starts with no rate, and saves one given when the Debt is added', () => {
+      const store = useNetWorthStore()
+
+      expect(debtOf(store.addDebt({ displayName: 'Sample loan' })).interestRatePct).toBeNull()
+      expect(debtOf(store.addDebt({ displayName: 'Sample mortgage', interestRatePct: 2.625 })).interestRatePct).toBe(2.625)
+    })
+
+    it('sets and clears the rate of a Debt', () => {
+      const store = useNetWorthStore()
+      const id = store.addDebt({ displayName: 'Sample mortgage' })
+
+      store.updateDebt(id, { interestRatePct: 2.5 })
+      expect(debtOf(id).interestRatePct).toBe(2.5)
+
+      store.updateDebt(id, { interestRatePct: null })
+      expect(debtOf(id).interestRatePct).toBeNull()
+    })
+
+    it.each([-0.1, 100.1, Number.NaN])('refuses a rate of %s and changes nothing', (rate) => {
+      const store = useNetWorthStore()
+      const id = store.addDebt({ displayName: 'Sample mortgage', interestRatePct: 3 })
+
+      expect(() => store.updateDebt(id, { interestRatePct: rate })).toThrow('Interest rate must be between 0 and 100.')
+      expect(() => store.addDebt({ displayName: 'Sample loan', interestRatePct: rate })).toThrow('Interest rate')
+      expect(debtOf(id).interestRatePct).toBe(3)
+      expect(useVaultStore().payload!.debts).toHaveLength(1)
+    })
+  })
+
   describe('updateDebt', () => {
     it('stores no link as null, not as an empty string', () => {
       const store = useNetWorthStore()

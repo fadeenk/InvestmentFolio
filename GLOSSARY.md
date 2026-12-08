@@ -9,7 +9,7 @@ Anything the user owns that has a value. Each Asset has one kind (investment acc
 _Avoid_: Holding, account (an account is only one kind of Asset)
 
 **Debt**:
-Anything the user owes. A Debt can link to the Asset it paid for.
+Anything the user owes. A Debt can link to the Asset it paid for, and can have a yearly interest rate.
 _Avoid_: Liability, loan
 
 **Valuation**:

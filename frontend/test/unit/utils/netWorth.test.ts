@@ -50,7 +50,7 @@ function account(id: string, kind: AssetKind.Investment | AssetKind.Cash, displa
 }
 
 function debt(id: string, displayName: string, extra: Partial<Debt> = {}): Debt {
-  return { id, displayName, ownerId: 'o1', sharePct: 100, linkedAssetId: null, closedOn: null, notes: '', ...extra }
+  return { id, displayName, ownerId: 'o1', sharePct: 100, linkedAssetId: null, interestRatePct: null, closedOn: null, notes: '', ...extra }
 }
 
 function val(itemId: string, date: string, value: number): Valuation {

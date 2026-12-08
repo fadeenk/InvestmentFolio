@@ -102,7 +102,7 @@ describe('normalizePayload: v1 to v2', () => {
 describe('normalizePayload: current version written by a script', () => {
   it('does not report a migration and fills defaults', () => {
     const { payload, migrated } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house' }],
       debts: [{ id: 'd1', displayName: 'Sample mortgage', linkedAssetId: 'a1' }],
@@ -124,7 +124,7 @@ describe('normalizePayload: current version written by a script', () => {
 
   it('fills the account fields an account-kind asset needs', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Investment, displayName: 'Sample fund' }],
     })
@@ -142,7 +142,7 @@ describe('normalizePayload: current version written by a script', () => {
 
   it('keeps history items that end on a date', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sold house', closedOn: '2024-06-30' }],
       valuations: [{ id: 'v1', itemId: 'a1', date: '2024-01-01', value: 300000 }],
@@ -154,7 +154,7 @@ describe('normalizePayload: current version written by a script', () => {
 
   it('drops Valuations that point at nothing or have bad dates or values', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Vehicle, displayName: 'Sample car' }],
       valuations: [
@@ -170,7 +170,7 @@ describe('normalizePayload: current version written by a script', () => {
 
   it('keeps the last Valuation when an item has two on one date', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Vehicle, displayName: 'Sample car' }],
       valuations: [
@@ -185,7 +185,7 @@ describe('normalizePayload: current version written by a script', () => {
 
   it('moves an item with an unknown owner to the first owner and clamps the share', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house', ownerId: 'gone', sharePct: 150 }],
     })
@@ -195,7 +195,7 @@ describe('normalizePayload: current version written by a script', () => {
 
   it('removes a link to an asset that does not exist', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [],
       debts: [{ id: 'd1', displayName: 'Sample loan', linkedAssetId: 'missing' }],
@@ -205,7 +205,7 @@ describe('normalizePayload: current version written by a script', () => {
   })
 
   it('adds the owner Me when the list is empty', () => {
-    const { payload } = normalizePayload({ schemaVersion: 5, owners: [] })
+    const { payload } = normalizePayload({ schemaVersion: SCHEMA_VERSION, owners: [] })
 
     expect(payload.owners).toHaveLength(1)
     expect(payload.owners[0]!.name).toBe('Me')
@@ -246,9 +246,9 @@ describe('normalizePayload: values it does not know', () => {
   })
 
   it('refuses a file with an asset kind or a value mode it does not know', () => {
-    const withKind = { schemaVersion: 5, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'timeshare', displayName: 'Sample' }] }
+    const withKind = { schemaVersion: SCHEMA_VERSION, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'timeshare', displayName: 'Sample' }] }
     const withMode = {
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Vehicle, valuationMode: 'estimated', displayName: 'Sample' }],
     }
@@ -271,7 +271,7 @@ describe('normalizePayload: values it does not know', () => {
 describe('normalizePayload: a minimal file from a load script', () => {
   it('fills every top-level field so the app can open it', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'a1', kind: AssetKind.Property, displayName: 'Sample house' }],
     })
@@ -293,7 +293,7 @@ describe('normalizePayload: a minimal file from a load script', () => {
 
   it('keeps the metadata fields it finds', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       metadata: { displayPreferences: { theme: 'dark' }, costBasisMethodByAccount: { a1: 'LIFO' }, lastSavedAt: '2025-01-01T00:00:00.000Z', extra: 1 },
     })
 
@@ -333,7 +333,11 @@ describe('normalizePayload: v2 to v3', () => {
 })
 
 describe('normalizePayload: crypto fields', () => {
-  const base = { schemaVersion: 5, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'c1', kind: AssetKind.Crypto, displayName: 'Sample exchange' }] }
+  const base = {
+    schemaVersion: SCHEMA_VERSION,
+    owners: [{ id: 'o1', name: 'Me' }],
+    assets: [{ id: 'c1', kind: AssetKind.Crypto, displayName: 'Sample exchange' }],
+  }
 
   it('makes a crypto account calculated by default', () => {
     const { payload } = normalizePayload(base)
@@ -368,7 +372,7 @@ describe('normalizePayload: crypto fields', () => {
 
   it('drops a connection that points at an account that is not a crypto account', () => {
     const { payload } = normalizePayload({
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       owners: [{ id: 'o1', name: 'Me' }],
       assets: [{ id: 'p1', kind: AssetKind.Property, displayName: 'Sample house' }],
       exchangeConnections: [{ id: 'x1', provider: 'coinbase', accountId: 'p1', keyName: 'k', privateKey: 'p' }],
@@ -466,7 +470,7 @@ describe('normalizePayload: v3 to v4 (fund data)', () => {
   })
 
   it('does not report a migration for a current file and fills the fund fields', () => {
-    const { payload, migrated } = normalizePayload({ ...v3, schemaVersion: 5 })
+    const { payload, migrated } = normalizePayload({ ...v3, schemaVersion: SCHEMA_VERSION })
 
     expect(migrated).toBe(false)
     expect(payload.fundData).toEqual({})
@@ -493,7 +497,7 @@ describe('normalizePayload: v4 to v5 (after-tax rates, reminders, metals)', () =
   })
 
   it('drops the Google Sheets client ID from a current file too', () => {
-    const { payload, migrated } = normalizePayload({ ...v4, schemaVersion: 5, googleSheetsClientId: 'sample-client-id.apps.example' })
+    const { payload, migrated } = normalizePayload({ ...v4, schemaVersion: SCHEMA_VERSION, googleSheetsClientId: 'sample-client-id.apps.example' })
 
     expect(migrated).toBe(false)
     expect(payload).not.toHaveProperty('googleSheetsClientId')
@@ -502,7 +506,7 @@ describe('normalizePayload: v4 to v5 (after-tax rates, reminders, metals)', () =
   it('keeps rates and reminder ages in range and replaces the others with the defaults', () => {
     const { payload } = normalizePayload({
       ...v4,
-      schemaVersion: 5,
+      schemaVersion: SCHEMA_VERSION,
       afterTaxSettings: { longTermRatePct: 20, shortTermRatePct: 120, incomeRatePct: 'x', propertySaleCostPct: 0 },
       reminderDays: { property: 30, vehicle: -1, 'private-investment': 1.5, 'lent-out': 0, other: 9 },
     })
@@ -574,5 +578,30 @@ describe('normalizePayload: v4 to v5 (after-tax rates, reminders, metals)', () =
 
     expect(payload.assets[0]).not.toHaveProperty('metal')
     expect(payload.assets[0]).not.toHaveProperty('discountPct')
+  })
+})
+
+describe('normalizePayload: v5 to v6 (debt interest rate)', () => {
+  const v5 = { schemaVersion: 5, owners: [{ id: 'o1', name: 'Me' }], assets: [], debts: [{ id: 'd1', displayName: 'Sample mortgage' }] }
+
+  it('reports a migration and gives each Debt no rate', () => {
+    const { payload, migrated } = normalizePayload(v5)
+
+    expect(migrated).toBe(true)
+    expect(payload.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(payload.debts[0]!.interestRatePct).toBeNull()
+  })
+
+  it.each([
+    [2.625, 2.625],
+    [0, 0],
+    [100, 100],
+    [-1, null],
+    [100.5, null],
+    ['2.5', null],
+  ])('keeps a rate of %s as %s', (rate, expected) => {
+    const { payload } = normalizePayload({ ...v5, schemaVersion: SCHEMA_VERSION, debts: [{ id: 'd1', displayName: 'Sample loan', interestRatePct: rate }] })
+
+    expect(payload.debts[0]!.interestRatePct).toBe(expected)
   })
 })

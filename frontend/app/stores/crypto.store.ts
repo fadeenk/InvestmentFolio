@@ -723,7 +723,7 @@ export const useCryptoStore = defineStore('crypto', () => {
           for (const other of p.transactions) {
             if (other.id !== tx.id && other.linkId === tx.linkId) other.linkId = `unlinked:${other.id}`
           }
-          tx.linkId = null
+          tx.linkId = `unlinked:${tx.id}`
         }
         tx.type = category
         applyMarketPrices([tx], buildPriceLookup(p))

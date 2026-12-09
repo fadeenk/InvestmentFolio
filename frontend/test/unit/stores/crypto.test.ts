@@ -885,8 +885,39 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
 
     crypto.categorizeRecord(mystery.id, TransactionType.Mining)
 
-    expect(vault.payload!.transactions.find((t) => t.id === mystery.id)!.linkId).toBeNull()
+    expect(vault.payload!.transactions.find((t) => t.id === mystery.id)!.linkId).toBe(`unlinked:${mystery.id}`)
     expect(vault.payload!.transactions.find((t) => t.id === 'partner')!.linkId).toBe('unlinked:partner')
+  })
+
+  it('keeps a link undone for income undone, so a later Sync does not pair the record again', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    await crypto.syncAll(fakeFetch(services()))
+    const mystery = crypto.uncategorizedRecords[0]!
+    vault.mutatePayload((p) => {
+      const tx = p.transactions.find((t) => t.id === mystery.id)!
+      tx.linkId = 'transfer-x'
+      p.transactions.push({ ...tx, id: 'partner', externalId: null, type: TransactionType.TRANSFER_OUT, accountId: 'w2', uncategorized: undefined })
+    })
+    crypto.categorizeRecord(mystery.id, TransactionType.Staking)
+    crypto.categorizeRecord(mystery.id, 'transfer')
+    vault.mutatePayload((p) => {
+      const tx = p.transactions.find((t) => t.id === mystery.id)!
+      p.transactions.push({
+        ...tx,
+        id: 'free-out',
+        externalId: null,
+        type: TransactionType.TRANSFER_OUT,
+        accountId: 'w2',
+        linkId: null,
+        uncategorized: undefined,
+      })
+    })
+
+    await crypto.syncAll(fakeFetch(services()))
+
+    expect(vault.payload!.transactions.find((t) => t.id === mystery.id)!.linkId).toBe(`unlinked:${mystery.id}`)
+    expect(vault.payload!.transactions.find((t) => t.id === 'free-out')!.linkId).toBeNull()
   })
 
   it('links a migration leg saved at an earlier Sync when its partner arrives later', async () => {

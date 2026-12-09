@@ -13,6 +13,7 @@ import type { PriceInfo } from '@/utils/cryptoPrices'
 import { buildCryptoReport, cryptoTaxYears } from '@/utils/cryptoReport'
 import type { CryptoTaxReport } from '@/utils/cryptoReport'
 import {
+  COINBASE_MIGRATION_LINK_PREFIX,
   COINBASE_RULES_VERSION,
   applyMarketPrices,
   autoLinkTransfers,
@@ -67,6 +68,8 @@ export interface TransferPair {
   /** The coin that arrived. It differs from `symbol` for a coin migration (MATIC to POL). */
   toSymbol: string
   quantity: number
+  /** The quantity that arrived. A migration can change it by a ratio (1 MKR is 24,000 SKY). */
+  toQuantity: number
   fromName: string
   toName: string
 }
@@ -85,6 +88,15 @@ export interface UncategorizedRecord {
 
 /** What the user can make an uncategorized record: income of one kind, or a transfer as Sync saved it. */
 export type RecordCategory = CryptoIncomeType | 'transfer'
+
+/** An uncategorized record that the user already checked. It can be changed again. */
+export interface CheckedRecord extends UncategorizedRecord {
+  category: RecordCategory
+}
+
+function isIncomeType(type: string): type is CryptoIncomeType {
+  return (CRYPTO_INCOME_TYPES as readonly string[]).includes(type)
+}
 
 export interface CoinRow {
   symbol: string
@@ -227,6 +239,7 @@ export const useCryptoStore = defineStore('crypto', () => {
         symbol: pair.out.symbol.toUpperCase(),
         toSymbol: pair.in.symbol.toUpperCase(),
         quantity: Math.abs(pair.out.quantity ?? 0),
+        toQuantity: Math.abs(pair.in.quantity ?? 0),
         fromName: names.get(pair.out.accountId) ?? 'Unknown',
         toName: names.get(pair.in.accountId) ?? 'Unknown',
       })
@@ -234,13 +247,14 @@ export const useCryptoStore = defineStore('crypto', () => {
     return pairs.sort((a, b) => b.date.localeCompare(a.date))
   })
 
-  const uncategorizedRecords = computed<UncategorizedRecord[]>(() => {
+  /** Records with `uncategorized` set to `pending`, newest first. */
+  function recordsMarked(pending: boolean): UncategorizedRecord[] {
     const p = vault.payload
     if (!p) return []
     const ids = cryptoAccountIds(p)
     const names = new Map(p.assets.map((a) => [a.id, a.displayName]))
     return p.transactions
-      .filter((tx) => tx.uncategorized === true && ids.has(tx.accountId))
+      .filter((tx) => tx.uncategorized === pending && ids.has(tx.accountId))
       .map((tx) => ({
         id: tx.id,
         externalId: tx.externalId,
@@ -252,7 +266,12 @@ export const useCryptoStore = defineStore('crypto', () => {
         description: tx.description,
       }))
       .sort((a, b) => b.date.localeCompare(a.date))
-  })
+  }
+
+  const uncategorizedRecords = computed<UncategorizedRecord[]>(() => recordsMarked(true))
+  const checkedRecords = computed<CheckedRecord[]>(() =>
+    recordsMarked(false).map((record) => ({ ...record, category: isIncomeType(record.type) ? record.type : 'transfer' })),
+  )
 
   const warnings = computed<LedgerWarning[]>(() => (vault.payload ? computeCryptoLedger(vault.payload).warnings : []))
   const taxYears = computed<number[]>(() => (vault.payload ? cryptoTaxYears(vault.payload) : []))
@@ -499,6 +518,19 @@ export const useCryptoStore = defineStore('crypto', () => {
     return { fresh, duplicates: incoming.length - fresh.length }
   }
 
+  /**
+   * A migration leg saved at an earlier Sync (its partner was pending then) has no link. When the batch pairs it
+   * with its partner, give the saved leg the same link, unless it already has one (a pair, or the user unlinked it).
+   */
+  function linkSavedMigrationLegs(payload: VaultPayload, incoming: readonly NewCryptoTransaction[]): void {
+    const saved = new Map(payload.transactions.filter((t) => t.externalId).map((t) => [t.externalId, t]))
+    for (const tx of incoming) {
+      if (!tx.externalId || !tx.linkId?.startsWith(COINBASE_MIGRATION_LINK_PREFIX)) continue
+      const leg = saved.get(tx.externalId)
+      if (leg && !leg.linkId) leg.linkId = tx.linkId
+    }
+  }
+
   async function syncConnection(connection: ExchangeConnection, ctx: ProxyContext, unlisted: Set<string>, priceFailed: Set<string>): Promise<ConnectionResult> {
     const p = vault.payload!
     const accountName = p.assets.find((a) => a.id === connection.accountId)?.displayName ?? 'Unknown'
@@ -572,6 +604,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       const now = new Date().toISOString()
 
       vault.mutatePayload((payload) => {
+        linkSavedMigrationLegs(payload, incoming)
         payload.transactions.push(...fresh.map((tx) => ({ ...tx, id: randomUUID(), importedAt: now })))
         const stored = payload.exchangeConnections.find((c) => c.id === connection.id)
         if (stored) {
@@ -673,16 +706,19 @@ export const useCryptoStore = defineStore('crypto', () => {
   }
 
   /**
-   * Settle an uncategorized record. `transfer` keeps it as Sync saved it. An income type makes coins that arrived
-   * income at the Yahoo price of the day (else the record's own price); a link to another leg is undone first.
+   * Settle an uncategorized record, or change a checked one again. `transfer` makes it a transfer as Sync saved it
+   * (income goes back to coins that arrived; a link undone for income stays undone). An income type makes coins
+   * that arrived income at the Yahoo price of the day (else the record's own price); a link to another leg is undone first.
    */
   function categorizeRecord(transactionId: string, category: RecordCategory): void {
     vault.mutatePayload((p) => {
-      const tx = p.transactions.find((t) => t.id === transactionId && t.uncategorized === true)
+      const tx = p.transactions.find((t) => t.id === transactionId && typeof t.uncategorized === 'boolean')
       if (!tx) throw new Error('Record not found.')
-      if (category !== 'transfer') {
-        if (!(CRYPTO_INCOME_TYPES as readonly string[]).includes(category)) throw new Error('Choose Staking, Earn, Mining or Airdrop.')
-        if (tx.type !== TransactionType.TRANSFER_IN) throw new Error('Only coins that arrived can be income.')
+      if (category === 'transfer') {
+        if (isIncomeType(tx.type)) tx.type = TransactionType.TRANSFER_IN
+      } else {
+        if (!isIncomeType(category)) throw new Error('Choose Staking, Earn, Mining or Airdrop.')
+        if (tx.type !== TransactionType.TRANSFER_IN && !isIncomeType(tx.type)) throw new Error('Only coins that arrived can be income.')
         if (tx.linkId) {
           for (const other of p.transactions) {
             if (other.id !== tx.id && other.linkId === tx.linkId) other.linkId = `unlinked:${other.id}`
@@ -721,6 +757,7 @@ export const useCryptoStore = defineStore('crypto', () => {
     syncAll,
     unlinkTransfer,
     uncategorizedRecords,
+    checkedRecords,
     categorizeRecord,
   }
 })

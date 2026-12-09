@@ -370,6 +370,21 @@ describe('normalizePayload: crypto fields', () => {
     expect(payload.exchangeConnections.map((c) => c.startDate)).toEqual(['2026-11-26', null])
   })
 
+  it('keeps a Coinbase rules version that is a number and drops one that is not', () => {
+    const { payload } = normalizePayload({
+      ...base,
+      exchangeConnections: [
+        { id: 'x1', provider: 'coinbase', accountId: 'c1', keyName: 'k', privateKey: 'p', rulesVersion: 1 },
+        { id: 'x2', provider: 'coinbase', accountId: 'c1', keyName: 'k', privateKey: 'p', rulesVersion: '1' },
+        { id: 'x3', provider: 'coinbase', accountId: 'c1', keyName: 'k', privateKey: 'p' },
+      ],
+    })
+
+    const versions = payload.exchangeConnections.map((c) => (c.provider === 'coinbase' ? c.rulesVersion : 'not coinbase'))
+    expect(versions).toEqual([1, undefined, undefined])
+    expect(payload.exchangeConnections.map((c) => 'rulesVersion' in c)).toEqual([true, false, false])
+  })
+
   it('drops a connection that points at an account that is not a crypto account', () => {
     const { payload } = normalizePayload({
       schemaVersion: SCHEMA_VERSION,

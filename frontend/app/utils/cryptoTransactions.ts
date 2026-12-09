@@ -230,38 +230,53 @@ function otherAccountId(record: CoinbaseTransactionRecord): string | null {
   return party?.id || null
 }
 
+/** Two legs of one move: same coin, opposite amounts, dated within the pair window. */
+function isMirror(a: CoinbaseTransactionRecord, b: CoinbaseTransactionRecord): boolean {
+  const amountA = signedAmountOf(a)
+  const amountB = signedAmountOf(b)
+  return (
+    Math.sign(amountA) === -Math.sign(amountB) &&
+    canonicalCoin(a.amount.currency) === canonicalCoin(b.amount.currency) &&
+    Math.abs(amountA + amountB) <= Math.abs(amountA) * 1e-9 &&
+    Math.abs(createdMs(a) - createdMs(b)) <= COINBASE_PAIR_WINDOW_MS
+  )
+}
+
 /**
  * The ids of the `transfer` records that move coins between two accounts of the key. Both legs stay inside the
- * one Coinbase Asset, so neither becomes a record. A leg pairs by its other account id; two legs that name no
- * account pair when they mirror each other (same coin, opposite amounts, the same moment).
+ * one Coinbase Asset, so neither becomes a record. A leg whose other account is in the key is dropped, and so is
+ * its mirror leg when that leg names no account. Two legs that name no account are dropped when they mirror
+ * each other. A leg that names an account outside the key is never dropped.
  */
 function ownTransferIds(records: readonly CoinbaseTransactionRecord[], coinbaseAccountIds: ReadonlySet<string>): Set<string> {
   const legs = records.filter((r) => r.type === COINBASE_OWN_TRANSFER_TYPE && isLeg(r))
   const own = new Set<string>()
+  const candidates: CoinbaseTransactionRecord[] = []
   for (const leg of legs) {
     const other = otherAccountId(leg)
-    if (other && coinbaseAccountIds.has(other)) own.add(leg.id)
+    if (other && coinbaseAccountIds.has(other)) {
+      own.add(leg.id)
+      candidates.push(leg)
+    } else if (!other) {
+      candidates.push(leg)
+    }
   }
 
-  const anonymous = legs.filter((leg) => !otherAccountId(leg))
-  for (const out of anonymous) {
-    const amount = signedAmountOf(out)
-    if (amount > 0 || own.has(out.id)) continue
-    const mirror = anonymous.find(
-      (leg) =>
-        !own.has(leg.id) &&
-        signedAmountOf(leg) > 0 &&
-        canonicalCoin(leg.amount.currency) === canonicalCoin(out.amount.currency) &&
-        Math.abs(signedAmountOf(leg) + amount) <= Math.abs(amount) * 1e-9 &&
-        Math.abs(createdMs(leg) - createdMs(out)) <= COINBASE_PAIR_WINDOW_MS,
-    )
-    if (mirror) {
-      own.add(out.id)
-      own.add(mirror.id)
-    }
+  const paired = new Set<string>()
+  for (const leg of candidates) {
+    if (paired.has(leg.id)) continue
+    const mirror = candidates.find((other) => other.id !== leg.id && !paired.has(other.id) && isMirror(leg, other))
+    if (!mirror) continue
+    paired.add(leg.id)
+    paired.add(mirror.id)
+    own.add(leg.id)
+    own.add(mirror.id)
   }
   return own
 }
+
+/** The link id of the two legs of a Coinbase migration starts with this, then the id of the out record. */
+export const COINBASE_MIGRATION_LINK_PREFIX = 'coinbase-migration:'
 
 /** Coinbase token migrations: the old coin and the coin that replaced it. */
 const COINBASE_MIGRATIONS: Record<string, string> = { MATIC: 'POL', DAI: 'USDS', MKR: 'SKY' }
@@ -288,7 +303,7 @@ function migrationLinks(records: readonly CoinbaseTransactionRecord[]): Map<stri
       }
     }
     if (best) {
-      const linkId = `coinbase-migration:${out.id}`
+      const linkId = `${COINBASE_MIGRATION_LINK_PREFIX}${out.id}`
       links.set(out.id, linkId)
       links.set(best.id, linkId)
     }

@@ -290,15 +290,15 @@ describe('crypto transfers', () => {
     expect(useVaultStore().payload!.transactions.filter((t) => t.linkId === 'L1')).toHaveLength(2)
   })
 
-  it('names both coins of a coin migration', () => {
+  it('names both coins and both quantities of a coin migration', () => {
     useVaultStore().payload!.transactions = [
-      cryptoTx({ accountId: 'w1', type: OUT, symbol: 'MATIC', quantity: 10, price: 0.4, date: '2025-10-15T14:00:00', linkId: 'coinbase-migration:m' }),
-      cryptoTx({ accountId: 'w1', type: IN, symbol: 'POL', quantity: 10, price: 0.4, date: '2025-10-15T14:00:02', linkId: 'coinbase-migration:m' }),
+      cryptoTx({ accountId: 'w1', type: OUT, symbol: 'MKR', quantity: 2, price: 1500, date: '2026-01-14T14:00:00', linkId: 'coinbase-migration:m' }),
+      cryptoTx({ accountId: 'w1', type: IN, symbol: 'SKY', quantity: 48000, price: 0.0625, date: '2026-01-14T14:00:02', linkId: 'coinbase-migration:m' }),
     ]
 
     wrapper = mount(CryptoTransfers, { global: { stubs } })
 
-    expect(wrapper.find('[data-testid="transfers"]').text()).toContain('10 MATIC → POL (coin migration)')
+    expect(wrapper.find('[data-testid="transfers"]').text()).toContain('2 MKR → 48,000 SKY (coin migration)')
   })
 
   it('shows nothing when there are no transfers', () => {
@@ -353,7 +353,7 @@ describe('uncategorized records', () => {
     expect(wrapper.find('[data-testid="uncategorized-u-in"]').exists()).toBe(false)
   })
 
-  it('shows nothing when every record is settled', async () => {
+  it('moves settled records to a closed list where coins that arrived can be changed again', async () => {
     wrapper = mount(CryptoUncategorized, { global: { stubs } })
 
     for (const id of ['u-in', 'u-out']) {
@@ -363,6 +363,27 @@ describe('uncategorized records', () => {
     }
 
     expect(wrapper.find('[data-testid="uncategorized"]').exists()).toBe(false)
+    const checked = wrapper.find('[data-testid="checked-records"]')
+    expect(checked.element.tagName).toBe('DETAILS')
+    expect(checked.attributes('open')).toBeUndefined()
+    expect(checked.find('summary').text()).toBe('Checked Coinbase records (1)')
+    expect(wrapper.find('[data-testid="checked-u-out"]').exists()).toBe(false)
+
+    await buttonsOf('checked-u-in')
+      .find((b) => b.text() === 'Earn')!
+      .trigger('click')
+
+    expect(useVaultStore().payload!.transactions.find((t) => t.id === 'u-in')).toMatchObject({ type: TransactionType.Earn, uncategorized: false })
+    expect(wrapper.find('[data-testid="checked-u-in"]').text()).toContain('Now: Earn')
+  })
+
+  it('shows nothing when no record was uncategorized', () => {
+    useVaultStore().payload!.transactions = []
+
+    wrapper = mount(CryptoUncategorized, { global: { stubs } })
+
+    expect(wrapper.html()).not.toContain('uncategorized')
+    expect(wrapper.find('[data-testid="checked-records"]').exists()).toBe(false)
   })
 })
 

@@ -297,7 +297,14 @@ function normalizeConnection(raw: Loose, cryptoAssetIds: Set<string>): ExchangeC
     startDate: asDateOrNull(raw.startDate),
   }
   if (raw.provider === 'coinbase') {
-    return { ...base, provider: 'coinbase', keyName: asString(raw.keyName, ''), privateKey: asString(raw.privateKey, '') }
+    const { rulesVersion, ...rest }: typeof base & { rulesVersion?: unknown } = base
+    return {
+      ...rest,
+      provider: 'coinbase',
+      keyName: asString(raw.keyName, ''),
+      privateKey: asString(raw.privateKey, ''),
+      ...(typeof rulesVersion === 'number' && Number.isFinite(rulesVersion) ? { rulesVersion } : {}),
+    }
   }
   if (raw.provider === 'etherscan') {
     return {

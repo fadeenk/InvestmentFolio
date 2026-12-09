@@ -45,6 +45,46 @@ describe('crypto ledger: a coin migration carries the lots to the new coin', () 
     expect(result.positions.map((p) => [p.symbol, p.quantity])).toEqual([['SKY', 48000]])
   })
 
+  it('gives the new coin exactly the quantity that arrived, with no rounding warning', () => {
+    const payload = cryptoPayload({
+      transactions: [
+        cryptoTx({ accountId: 'w1', type: BUY, symbol: 'MKR', quantity: 0.1, price: 1000, date: '2023-01-01T12:00:00' }),
+        cryptoTx({ accountId: 'w1', type: BUY, symbol: 'MKR', quantity: 0.2, price: 2000, date: '2024-01-01T12:00:00' }),
+        cryptoTx({ accountId: 'w1', type: OUT, symbol: 'MKR', quantity: 0.1 + 0.2, price: 1500, date: '2025-01-14T18:00:00', linkId: 'coinbase-migration:m' }),
+        cryptoTx({
+          accountId: 'w1',
+          type: IN,
+          symbol: 'SKY',
+          quantity: 1234567.891,
+          price: 0.0625,
+          date: '2025-01-14T18:00:01',
+          linkId: 'coinbase-migration:m',
+        }),
+      ],
+    })
+
+    const result = computeCryptoLedger(payload, TODAY)
+
+    expect(result.warnings).toEqual([])
+    expect(openLots(result, 'SKY')).toHaveLength(2)
+    expect(result.positions.find((p) => p.symbol === 'SKY')!.quantity).toBe(1234567.891)
+  })
+
+  it('treats a migration with nothing arriving as coins that left, with no gain', () => {
+    const payload = cryptoPayload({
+      transactions: [
+        cryptoTx({ accountId: 'w1', type: BUY, symbol: 'MKR', quantity: 1, price: 1000, date: '2023-01-01T12:00:00' }),
+        cryptoTx({ accountId: 'w1', type: OUT, symbol: 'MKR', quantity: 1, price: 1500, date: '2025-01-14T18:00:00', linkId: 'coinbase-migration:m' }),
+        cryptoTx({ accountId: 'w1', type: IN, symbol: 'SKY', quantity: 0, price: 0.0625, date: '2025-01-14T18:00:01', linkId: 'coinbase-migration:m' }),
+      ],
+    })
+
+    const result = computeCryptoLedger(payload, TODAY)
+
+    expect(result.closedLots).toEqual([])
+    expect(result.taxLots.filter((lot) => lot.isOpen)).toEqual([])
+  })
+
   it('sells the moved lots by their first purchase date (LIFO, long term kept)', () => {
     const payload = cryptoPayload({
       transactions: [

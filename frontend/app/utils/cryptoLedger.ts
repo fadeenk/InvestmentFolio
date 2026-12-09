@@ -311,11 +311,15 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
       const partnerQuantity = Math.abs(partner.quantity ?? 0)
       if (partner.symbol.toUpperCase() !== symbol) {
         // A coin migration: every lot moves to the new coin, its quantity scaled by the swap ratio.
+        // The last lot takes the remainder, so float drift cannot look like extra coins.
         const ratio = partnerQuantity / quantity
-        pendingMoves.set(
-          tx.linkId,
-          pieces.map((piece) => ({ ...piece, quantity: piece.quantity * ratio })),
-        )
+        let left = partnerQuantity
+        const scaled = pieces.map((piece, index) => {
+          const share = index === pieces.length - 1 ? left : piece.quantity * ratio
+          left -= share
+          return { ...piece, quantity: share }
+        })
+        pendingMoves.set(tx.linkId, scaled)
         continue
       }
 

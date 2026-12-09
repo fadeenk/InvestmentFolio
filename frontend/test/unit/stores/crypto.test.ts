@@ -845,6 +845,33 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
     expect(crypto.uncategorizedRecords.map((r) => r.id)).toEqual([outgoing!.id])
   })
 
+  it('lets the user change a checked record again, back to a transfer too', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    await crypto.syncAll(fakeFetch(services()))
+    const mystery = crypto.uncategorizedRecords[0]!
+    crypto.categorizeRecord(mystery.id, TransactionType.Staking)
+    expect(crypto.checkedRecords.map((r) => [r.id, r.category])).toEqual([[mystery.id, TransactionType.Staking]])
+
+    crypto.categorizeRecord(mystery.id, TransactionType.Earn)
+    expect(vault.payload!.dividends.map((d) => d.incomeType)).toEqual([TransactionType.Earn])
+
+    crypto.categorizeRecord(mystery.id, 'transfer')
+    expect(vault.payload!.transactions.find((t) => t.id === mystery.id)).toMatchObject({ type: TransactionType.TRANSFER_IN, uncategorized: false })
+    expect(vault.payload!.dividends).toEqual([])
+    expect(crypto.checkedRecords.map((r) => [r.id, r.category, r.type])).toEqual([[mystery.id, 'transfer', TransactionType.TRANSFER_IN]])
+    expect(crypto.uncategorizedRecords).toEqual([])
+  })
+
+  it('refuses a record that Sync did not mark uncategorized', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    await crypto.syncAll(fakeFetch(services()))
+    const other = vault.payload!.transactions.find((t) => t.uncategorized === undefined)!
+
+    expect(() => crypto.categorizeRecord(other.id, 'transfer')).toThrow('Record not found.')
+  })
+
   it('unlinks the other leg when a linked record becomes income', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection(KEY)
@@ -860,6 +887,22 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
 
     expect(vault.payload!.transactions.find((t) => t.id === mystery.id)!.linkId).toBeNull()
     expect(vault.payload!.transactions.find((t) => t.id === 'partner')!.linkId).toBe('unlinked:partner')
+  })
+
+  it('links a migration leg saved at an earlier Sync when its partner arrives later', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    const first = services()
+    const pendingIn = { ...first.coinbase!.records['acc-pol']![0]!, status: 'pending' }
+    first.coinbase!.records['acc-pol'] = [pendingIn]
+    await crypto.syncAll(fakeFetch(first))
+    expect(vault.payload!.positions.find((p) => p.symbol === 'MATIC')).toBeUndefined()
+
+    await crypto.syncAll(fakeFetch(services()))
+
+    const legs = vault.payload!.transactions.filter((t) => t.externalId === 'coinbase:mig-out' || t.externalId === 'coinbase:mig-in')
+    expect(legs.map((t) => t.linkId)).toEqual(['coinbase-migration:mig-out', 'coinbase-migration:mig-out'])
+    expect(vault.payload!.positions.find((p) => p.symbol === 'POL')).toMatchObject({ quantity: 100, avgCost: 0.5 })
   })
 
   it('reads every page once with the new rules, then stops at known pages again', async () => {

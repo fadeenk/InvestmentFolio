@@ -67,6 +67,23 @@ describe('Coinbase transfer records (between own Coinbase accounts)', () => {
     expect(transactions[0]!.price).toBeCloseTo(30000, 6)
   })
 
+  it.each([
+    ['the out leg', 'to', '-0.2', 'from', '0.2'],
+    ['the in leg', 'from', '0.2', 'to', '-0.2'],
+  ] as const)('drops both legs when only %s names the other account', (_name, side, amount, _otherSide, otherAmount) => {
+    const { transactions, skipped } = buildCoinbaseTransactions(
+      [
+        record({ id: 'named', type: 'transfer', [side]: account('acct-btc-vault') }, 'BTC', amount, '6000.00'),
+        record({ id: 'bare', type: 'transfer' }, 'BTC', otherAmount, '6000.00'),
+      ],
+      'w1',
+      { coinbaseAccountIds: OWN },
+    )
+
+    expect(transactions).toEqual([])
+    expect(skipped).toEqual({ 'transfer between own Coinbase accounts': 2 })
+  })
+
   it('pairs two mirrored legs that name no account: same coin, opposite amounts, same moment', () => {
     const { transactions, skipped } = buildCoinbaseTransactions(
       [record({ id: 'x-out', type: 'transfer' }, 'ETH', '-1.5', '-3000.00'), record({ id: 'x-in', type: 'transfer' }, 'ETH', '1.5', '3000.00')],

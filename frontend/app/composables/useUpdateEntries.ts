@@ -6,20 +6,10 @@ import { useVaultStore } from '~/stores/vault.store'
 import { isBelowTotalKind } from '~/utils/assetKinds'
 import { formatCurrency } from '~/utils/format'
 import type { UpdateRow } from '~/utils/netWorth'
-import { DEBT_NEGATIVE_REASON, parseValueInput } from '~/utils/valueInput'
+import { parseValueInput } from '~/utils/valueInput'
 import type { ParsedValue } from '~/utils/valueInput'
 import { netWorthChange } from '~/utils/updateImpact'
 import type { TypedChange } from '~/utils/updateImpact'
-
-/** The plain parse of the page today: dollar signs, commas and spaces are dropped, then `Number`. */
-function parsePlain(text: string, row: UpdateRow): ParsedValue {
-  const stripped = text.replace(/[$,\s]/g, '')
-  if (stripped === '') return { status: 'blank' }
-  const value = Number(stripped)
-  if (!Number.isFinite(value)) return { status: 'error', reason: 'Type a number, like 645000.' }
-  if (row.type === 'debt' && value < 0) return { status: 'error', reason: DEBT_NEGATIVE_REASON }
-  return { status: 'ok', value, derived: false }
-}
 
 export interface ParsedRow {
   row: UpdateRow
@@ -29,16 +19,16 @@ export interface ParsedRow {
 
 /**
  * Reads the typed text of the Update balances rows: a result per row, the values to save, and what they do to Net worth.
- * `smart` reads changes and suffixes (+0.5%, 645k); otherwise only plain numbers.
+ * A text can be a plain number, a suffix (645k) or a change from the last value (+0.5%, -200).
  */
-export function useUpdateEntries(rows: Ref<readonly UpdateRow[]>, inputs: Ref<Record<string, string>>, date: Ref<string>, smart: Ref<boolean>) {
+export function useUpdateEntries(rows: Ref<readonly UpdateRow[]>, inputs: Ref<Record<string, string>>, date: Ref<string>) {
   const vault = useVaultStore()
   const store = useNetWorthStore()
 
   const parsed = computed<ParsedRow[]>(() =>
     rows.value.map((row) => {
       const text = (inputs.value[row.key] ?? '').trim()
-      const result = smart.value ? parseValueInput(text, row.lastValue, row.type) : parsePlain(text, row)
+      const result = parseValueInput(text, row.lastValue, row.type)
       return { row, text, result }
     }),
   )

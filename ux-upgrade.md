@@ -4,7 +4,7 @@ Guide: AiTooltip/ux-upgrade, `ux-upgrade/SKILL.md` v2.0 at commit `5fd5b60` (MIT
 
 ## Where we are
 
-Step 4 is done: the preview is built. Next: Fadee tries it and says which upgrades he wants ("Which ones do you want in your app?"). Then step 5. Fadee confirmed step 1 ("overall yes go").
+Step 5 is done on this branch: Fadee picked all 3, they are in the app in its own look, and the `Now | 1 | 2 | 3` switch is gone. Not merged and not pushed. Fadee decides the merge.
 
 ## The app
 
@@ -71,28 +71,34 @@ Both build on the 2-week update (job 2) and on reading the result (job 1).
 - **Need:** Type the new values, see what they do to net worth, and have the file saved, without scrolling or a second save.
 - **Interaction:** A bar sits at the bottom of the update page. It shows "Net worth now $A, after $B (+$C)" as you type, and one "Save update" button. The button records the values and saves the file in one step (when the browser cannot write the file, it downloads it and says so). A bad value is marked in its own row and the button waits; good rows never lose their text.
 - **Why:** The tester in a hurry did 8 to 10 actions and still saw "Unsaved". The every-day tester never saw the new total.
-- **Pick:** (waiting for Fadee)
+- **Pick:** yes ("all 3", 2026-12-08)
 
 ### 2. Type, do not click (bold)
 
 - **Need:** Say what changed in a few keystrokes when most values moved a little.
 - **Interaction:** Enter moves to the next row (Shift+Enter or the up arrow goes back). A field accepts `645k`, `1.2m`, `$399,000`, and a change: `+0.5%`, `-200`. A hint under the field shows the result ("= $645,000"). Pasting a column from a spreadsheet into any field fills that row and the rows below it, one value per line. Items that are due move to the top.
 - **Why:** The every-day tester typed 77 keys and worked out 13 numbers by hand. Pasting a column landed in one field.
-- **Pick:** (waiting for Fadee)
+- **Pick:** yes ("all 3", 2026-12-08)
 
 ### 3. See what changed (bold)
 
 - **Need:** Pick two dates in one move and see how net worth changed and what moved it.
 - **Interaction:** On the Net worth page a "Change" strip sits under the figures. Chips (2 weeks, 3 months, Year to date, 1 year, All) set the range. It shows net worth and investable change in dollars and percent, and the 5 items that moved it most. Dragging on the chart picks any range and updates the strip. The Assets and Debts tables get a "Change" column for the same range.
 - **Why:** The tester who uses it every day could not answer "what did my net worth do in 2 weeks"; the first-time tester hovered both ends of the chart and subtracted.
-- **Pick:** (waiting for Fadee)
+- **Pick:** yes ("all 3", 2026-12-08)
 
 ## The preview
 
-- **Last preview commit:** `00c33cc` on branch `ifolio-net-worth/ux-upgrade` (return to it with `git checkout 00c33cc`).
+- **Last preview commit (with the switch):** `00c33cc` on branch `ifolio-net-worth/ux-upgrade` (return to it with `git checkout 00c33cc`).
 - **Where:** worktree `C:\Users\fadee\.t3\worktrees\InvestmentFolio\ifolio-net-worth-ux-upg-8e6b8b8303a3b5b9`.
 - **Start it:** `cd frontend` then `npx nuxt dev --port 3140`. Open `http://localhost:3140`. The Worker URL is the live read-only one.
 - **Made-up file:** `C:\Users\fadee\Documents\ifolio-ux-preview\demo.iFolio`, passphrase `preview-passphrase`. A clean copy is `demo-original.iFolio` in the same folder. Saving in the app writes to the file you opened.
 - **Switch:** `Now | 1 | 2 | 3` shows on the Net worth page and the Update balances page. 1 and 2 act on Update balances; 3 acts on Net worth. They are independent.
-- **Preview-only code** (removed in step 5): `stores/uxPreview.ts`, `components/UxSwitch.vue`, the `ux.choice` branches in `pages/net-worth/index.vue`, `pages/net-worth/update.vue`.
+- **Preview-only code** (removed in step 5, see the commit after `55f61fd`): `stores/uxPreview.ts`, `components/UxSwitch.vue`, the `ux.choice` branches in `pages/net-worth/index.vue`, `pages/net-worth/update.vue`.
 - **Tested:** 873 frontend and 47 worker tests pass; lint, format and typecheck pass in the commit hooks.
+
+## What changed in the app (step 5)
+
+- Net worth: a Change strip, drag-on-chart ranges and a Change column. The chart now has one point per day.
+- Update balances: one "Save update" bar, typed changes (645k, +0.5%, -200), Enter and arrow keys move between rows, paste a column, due items first.
+- Removed: `stores/uxPreview.ts`, `components/UxSwitch.vue` and every `ux.choice` branch.

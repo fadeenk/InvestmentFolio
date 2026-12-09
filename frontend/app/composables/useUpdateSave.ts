@@ -25,7 +25,7 @@ interface UpdateSaveSource {
   clearInputs: () => void
 }
 
-/** Upgrade 1: save the typed values and the vault file with one action. */
+/** Save the typed values and the vault file with one action. */
 export function useUpdateSave(source: UpdateSaveSource) {
   const vault = useVaultStore()
   const store = useNetWorthStore()

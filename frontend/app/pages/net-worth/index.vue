@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useMetalsStore } from '~/stores/metals.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useUiStore } from '~/stores/ui'
-import { useUxPreviewStore } from '~/stores/uxPreview'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
@@ -18,7 +17,6 @@ const vault = useVaultStore()
 const store = useNetWorthStore()
 const metals = useMetalsStore()
 const ui = useUiStore()
-const ux = useUxPreviewStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 const snapshot = computed(() => store.snapshot)
@@ -52,13 +50,12 @@ const shown = computed(() => {
   return { netWorth: snapshot.value.netWorth, investable: snapshot.value.investable, assetTotal: snapshot.value.assetTotal }
 })
 
-// Preview 3: see what changed between two dates.
-const changeOn = computed(() => ux.choice === '3')
+// See what changed between two dates.
 const changePreset = ref<PresetKey | 'custom'>('2w')
 const customRange = ref<DateRange | null>(null)
 // One point a day, so every date the strip compares is a point on the chart line.
 const DAILY_POINTS = 4000
-const chartPoints = computed(() => (changeOn.value ? buildNetWorthSeries(store.input, todayISO(), DAILY_POINTS) : store.series))
+const chartPoints = computed(() => buildNetWorthSeries(store.input, todayISO(), DAILY_POINTS))
 const change = computed(() => {
   const today = todayISO()
   const range =
@@ -67,7 +64,7 @@ const change = computed(() => {
       : presetRange(changePreset.value === 'custom' ? '2w' : changePreset.value, today, chartPoints.value[0]?.date ?? null)
   return buildNetWorthChange(store.input, range, today)
 })
-const tableChanges = computed(() => (changeOn.value && change.value.status === 'ok' ? change.value.byKey : null))
+const tableChanges = computed(() => (change.value.status === 'ok' ? change.value.byKey : null))
 
 function selectPreset(key: PresetKey): void {
   changePreset.value = key
@@ -139,8 +136,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
           :below-total="snapshot.belowTotal"
           :after-tax="isAfterTax"
         />
-        <div class="flex flex-wrap items-center gap-2">
-          <UxSwitch />
+        <div class="flex flex-wrap gap-2">
           <div role="group" aria-label="Value view" class="flex gap-1">
             <UButton
               label="Market value"
@@ -183,14 +179,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         </p>
       </div>
 
-      <NetWorthChange
-        v-if="changeOn && !isEmpty"
-        :change="change"
-        :preset="changePreset"
-        :after-tax-view="isAfterTax"
-        @select="selectPreset"
-        @reset="selectPreset('2w')"
-      />
+      <NetWorthChange v-if="!isEmpty" :change="change" :preset="changePreset" :after-tax-view="isAfterTax" @select="selectPreset" @reset="selectPreset('2w')" />
 
       <NetWorthReminders v-if="store.reminders.length > 0" :reminders="store.reminders" />
 
@@ -200,7 +189,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         <span v-if="metals.lastError" role="alert" class="text-[var(--color-signal-red)]">{{ metals.lastError }}</span>
       </div>
 
-      <NetWorthChart :key="changeOn ? 'daily' : 'normal'" :points="chartPoints" @range-selected="changeOn && onChartRange($event)" />
+      <NetWorthChart :points="chartPoints" @range-selected="onChartRange($event)" />
 
       <NetWorthAfterTaxTable
         v-if="isAfterTax && afterTax"

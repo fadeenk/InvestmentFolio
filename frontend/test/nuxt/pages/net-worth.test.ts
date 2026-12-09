@@ -57,6 +57,7 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<input :type="type ?? \'text\'" :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   },
+  UIcon: { template: '<span />' },
   NetWorthChart: { template: '<div data-testid="chart" />' },
   NetWorthItemForm: { template: '<div data-testid="item-form" />' },
 }
@@ -256,34 +257,49 @@ describe('update balances page', () => {
 
     await wrapper.find('input[aria-label="New value for Sample house"]').setValue('520,000')
     await wrapper.find('input[aria-label="New value for Sample mortgage"]').setValue('295000')
-    const save = wrapper.findAll('button').find((b) => b.text() === 'Save values')
-    await save!.trigger('click')
+    await wrapper.find('[data-testid="save-update"]').trigger('click')
+    await flushPromises()
 
     const latest = vault.payload!.valuations.filter((v) => v.date !== '2020-01-01')
     expect(latest.map((v) => v.value).sort((a, b) => a - b)).toEqual([295000, 520000])
     expect(new Set(latest.map((v) => v.date)).size).toBe(1)
-    expect(wrapper.text()).toContain('Saved 2 values')
+    // The test vault has no file handle, so the file is downloaded. Share 75% of the house: +15,000, and +5,000 from the mortgage.
+    expect(wrapper.find('[data-testid="save-success"]').text()).toContain('Values saved')
+    expect(wrapper.find('[data-testid="save-success"]').text()).toContain('+$20,000.00')
     expect((wrapper.find('input[aria-label="New value for Sample house"]').element as HTMLInputElement).value).toBe('')
     expect(vault.isDirty).toBe(true)
   })
 
-  it('shows an error and saves nothing when a value is not a number', async () => {
+  it('reads a change from the last value and shows what Net worth becomes', async () => {
+    const vault = useVaultStore()
+    wrapper = mount(UpdateBalancesPage, { global: { stubs } })
+
+    await wrapper.find('input[aria-label="New value for Sample house"]').setValue('+10%')
+
+    expect(wrapper.text()).toContain('= $550,000.00')
+    expect(wrapper.find('[data-testid="save-bar-text"]').text()).toContain('+$37,500.00')
+    await wrapper.find('[data-testid="save-update"]').trigger('click')
+    await flushPromises()
+    expect(vault.payload!.valuations.some((v) => v.value === 550000)).toBe(true)
+  })
+
+  it('marks a value that is not a number in its own row, saves nothing and keeps the other text', async () => {
     const vault = useVaultStore()
     wrapper = mount(UpdateBalancesPage, { global: { stubs } })
 
     await wrapper.find('input[aria-label="New value for Sample house"]').setValue('abc')
-    const save = wrapper.findAll('button').find((b) => b.text() === 'Save values')
-    await save!.trigger('click')
+    await wrapper.find('input[aria-label="New value for Sample mortgage"]').setValue('295000')
 
-    expect(wrapper.find('[role="alert"]').text()).toContain('not a valid value')
+    expect(wrapper.find('input[aria-label="New value for Sample house"]').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('[data-testid="save-update"]').attributes('disabled')).toBeDefined()
+    expect((wrapper.find('input[aria-label="New value for Sample mortgage"]').element as HTMLInputElement).value).toBe('295000')
     expect(vault.payload!.valuations).toHaveLength(4)
   })
 
   it('does not enable Save until a value is typed', () => {
     wrapper = mount(UpdateBalancesPage, { global: { stubs } })
 
-    const save = wrapper.findAll('button').find((b) => b.text() === 'Save values')
-    expect(save!.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="save-update"]').attributes('disabled')).toBeDefined()
   })
 })
 

@@ -60,7 +60,12 @@ const oneDateNote = computed(() => (props.change.earliest ? `Values start on ${s
           :data-testid="`change-chip-${p.key}`"
           @click="emit('select', p.key)"
         />
-        <UButton v-if="isCustom" label="Custom" size="xs" color="neutral" variant="solid" :aria-pressed="true" data-testid="change-chip-custom" />
+        <span
+          v-if="isCustom"
+          data-testid="change-chip-custom"
+          class="rounded-sm border border-(--ui-border-inverted) bg-(--ui-bg-inverted) px-2 py-1 text-xs font-medium text-(--ui-text-inverted)"
+          >Custom</span
+        >
       </div>
       <UButton v-if="isCustom" label="Reset" size="xs" color="neutral" variant="ghost" data-testid="change-reset" @click="emit('reset')" />
       <span v-if="change.status === 'ok'" data-testid="change-dates" class="ml-auto text-xs font-[var(--font-mono)] text-(--ui-text)">{{ datesLabel }}</span>

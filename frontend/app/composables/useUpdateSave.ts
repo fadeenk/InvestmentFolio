@@ -1,6 +1,5 @@
 import { computed, ref } from 'vue'
 import type { Ref } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import type { BalanceEntry } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
@@ -9,10 +8,6 @@ import { useVaultStore } from '~/stores/vault.store'
 export type SaveOutcome =
   | { kind: 'saved'; count: number; savedAt: string; downloaded: boolean; netWorth: number; change: number }
   | { kind: 'error'; message: string; kept: { count: number; change: number } | null }
-
-// Module state: while the file is saved, the app shell hides the page and builds it again, so the page cannot keep these.
-const saving = ref(false)
-const outcome = ref<SaveOutcome | null>(null)
 
 interface UpdateSaveSource {
   entries: Ref<readonly BalanceEntry[]>
@@ -29,13 +24,12 @@ interface UpdateSaveSource {
 export function useUpdateSave(source: UpdateSaveSource) {
   const vault = useVaultStore()
   const store = useNetWorthStore()
-
-  onBeforeRouteLeave(() => {
-    outcome.value = null
-  })
+  const saving = ref(false)
+  const outcome = ref<SaveOutcome | null>(null)
 
   const retryFile = computed(() => outcome.value?.kind === 'error' && outcome.value.kept !== null)
-  const canSave = computed(() => !saving.value && source.invalidCount.value === 0 && (source.typedCount.value > 0 || retryFile.value))
+  // Another save (prices, fund data) may be writing the file: two writes at once can leave the older copy on disk.
+  const canSave = computed(() => !saving.value && !vault.isSaving && source.invalidCount.value === 0 && (source.typedCount.value > 0 || retryFile.value))
 
   async function saveUpdate(): Promise<void> {
     if (!canSave.value) return
@@ -54,7 +48,7 @@ export function useUpdateSave(source: UpdateSaveSource) {
         await vault.saveVault()
       } catch (err) {
         const reason = err instanceof Error ? err.message : 'Save failed'
-        outcome.value = { kind: 'error', message: `The values are saved in the open file, but the file was not saved: ${reason}`, kept: { count, change } }
+        outcome.value = { kind: 'error', message: `The values are in the open file on screen, but writing the file failed: ${reason}`, kept: { count, change } }
         return
       }
       outcome.value = {

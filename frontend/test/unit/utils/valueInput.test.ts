@@ -159,4 +159,10 @@ describe('formatSignedCurrency', () => {
     expect(formatSignedCurrency(-300.5)).toBe('-$300.50')
     expect(formatSignedCurrency(0)).toBe('$0.00')
   })
+
+  it('rejects a value above 10 trillion as a typo', () => {
+    expect(parseValueInput('999999999999b', null)).toEqual({ status: 'error', reason: 'That number is too large.' })
+    expect(parseValueInput('9999999999999', null)).toMatchObject({ status: 'ok' })
+    expect(parseValueInput('10000000000001', null)).toMatchObject({ status: 'error' })
+  })
 })

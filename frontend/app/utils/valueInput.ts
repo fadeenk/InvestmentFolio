@@ -15,6 +15,9 @@ export type ParsedValue =
   | { status: 'ok'; value: number; derived: boolean }
   | { status: 'error'; reason: string }
 
+/** Above this a value is a typo, and cents stay exact. */
+const MAX_VALUE = 1e13
+
 const SUFFIX_FACTOR: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 }
 
 const NUMBER_TEXT = /^([+-])?(\d+(?:\.\d*)?|\.\d+)(%|[kmb])?$/i
@@ -56,7 +59,7 @@ export function parseValueInput(text: string, lastValue: number | null, type: 'a
     else result = lastValue + (sign === '-' ? -size : size)
   }
 
-  if (!Number.isFinite(result)) return { status: 'error', reason: 'That number is too large.' }
+  if (!Number.isFinite(result) || Math.abs(result) > MAX_VALUE) return { status: 'error', reason: 'That number is too large.' }
   const value = roundCents(result)
   if (type === 'debt' && value < 0) return { status: 'error', reason: DEBT_NEGATIVE_REASON }
   return { status: 'ok', value, derived: sign !== '' || suffix !== '' }

@@ -21,7 +21,7 @@ useSeoMeta({
   ogDescription: description,
 })
 
-const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED)
+const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 
 const settingsOpen = computed({
   get: () => ui.activeModal === 'auth-settings',

@@ -48,10 +48,10 @@ function rateLabel(line: DebtLine): string {
               <th
                 v-if="changes"
                 scope="col"
-                title="Effect on net worth"
+                title="A balance that went down raises net worth, so it shows +"
                 class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase"
               >
-                Change
+                Net worth effect
               </th>
               <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">As of</th>
               <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>

@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NetWorthPage from '~/pages/net-worth/index.vue'
@@ -545,5 +546,156 @@ describe('update balances page: due values', () => {
     wrapper = mount(UpdateBalancesPage, { global: { stubs } })
 
     expect(wrapper.findAll('[data-testid="due-badge"]')).toHaveLength(2)
+  })
+})
+
+function isoDaysAgo(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() - days)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+describe('update balances page: save, paste and keys', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    seed()
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+    vi.restoreAllMocks()
+  })
+
+  const field = (w: ReturnType<typeof mount>, name: string) => w.find(`input[aria-label="New value for ${name}"]`)
+
+  it('keeps the values when the file cannot be written, and "Save file again" saves the file without a second copy of the values', async () => {
+    const vault = useVaultStore()
+    const saveVault = vi.spyOn(vault, 'saveVault').mockRejectedValueOnce(new Error('Permission denied')).mockResolvedValue(undefined)
+    wrapper = mount(UpdateBalancesPage, { global: { stubs } })
+
+    await field(wrapper, 'Sample house').setValue('520000')
+    await wrapper.find('[data-testid="save-update"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="save-error"]').text()).toContain('Permission denied')
+    const copies = () => vault.payload!.valuations.filter((v) => v.value === 520000).length
+    expect(copies()).toBe(1)
+    expect(wrapper.find('[data-testid="save-update"]').text()).toBe('Save file again')
+    expect(wrapper.find('[data-testid="save-update"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('[data-testid="save-update"]').trigger('click')
+    await flushPromises()
+
+    expect(saveVault).toHaveBeenCalledTimes(2)
+    expect(copies()).toBe(1)
+    expect(wrapper.find('[data-testid="save-success"]').text()).toContain('Values saved')
+  })
+
+  it('does not save while another save is writing the file', async () => {
+    const vault = useVaultStore()
+    wrapper = mount(UpdateBalancesPage, { global: { stubs } })
+    await field(wrapper, 'Sample house').setValue('520000')
+
+    vault.status = VaultStatus.SAVING
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-testid="save-update"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('fills the row and the rows below from a pasted column, skips blank lines and shows how far each value is from the last', async () => {
+    wrapper = mount(UpdateBalancesPage, { global: { stubs } })
+
+    // Order on screen: house, startup, loan (all old, so first), then the mortgage.
+    await field(wrapper, 'Sample house').trigger('paste', { clipboardData: { getData: () => '510000\n\n\n150000' } })
+    await flushPromises()
+
+    expect((field(wrapper, 'Sample house').element as HTMLInputElement).value).toBe('510000')
+    expect((field(wrapper, 'Sample startup').element as HTMLInputElement).value).toBe('')
+    expect((field(wrapper, 'Sample mortgage').element as HTMLInputElement).value).toBe('150000')
+    expect(wrapper.find('[data-testid="paste-note"]').text()).toContain('Pasted 2 values from Sample house')
+    // The mortgage fell from 300,000 to 150,000: a jump the user should check.
+    expect(wrapper.text()).toContain('-50.0% from last')
+  })
+
+  it('moves between rows with Enter, Shift+Enter and the arrow keys, and Enter does not save', async () => {
+    wrapper = mount(UpdateBalancesPage, { global: { stubs }, attachTo: document.body })
+    const vault = useVaultStore()
+    const house = field(wrapper, 'Sample house')
+    await house.setValue('520000')
+
+    await house.trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(field(wrapper, 'Sample startup').element)
+    await field(wrapper, 'Sample startup').trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(field(wrapper, 'Loan to a friend').element)
+    await field(wrapper, 'Loan to a friend').trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(field(wrapper, 'Sample startup').element)
+    await field(wrapper, 'Sample startup').trigger('keydown', { key: 'Enter', shiftKey: true })
+    expect(document.activeElement).toBe(house.element)
+    expect(vault.payload!.valuations).toHaveLength(4)
+  })
+
+  it('lists old values first', () => {
+    const house = useVaultStore().payload!.assets.find((a) => a.displayName === 'Sample house')!
+    useNetWorthStore().saveBalances(todayISO(), [{ itemId: house.id, value: 510000 }])
+
+    wrapper = mount(UpdateBalancesPage, { global: { stubs } })
+
+    const labels = wrapper.findAll('input[aria-label^="New value for"]').map((i) => i.attributes('aria-label'))
+    expect(labels.indexOf('New value for Sample startup')).toBeLessThan(labels.indexOf('New value for Sample house'))
+  })
+})
+
+describe('net worth page: change strip', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    seed()
+    // The house is worth 500,000 (2020), then 520,000 ten days ago: +15,000 at a 75% Share.
+    const house = useVaultStore().payload!.assets.find((a) => a.displayName === 'Sample house')!
+    useNetWorthStore().saveBalances(isoDaysAgo(10), [{ itemId: house.id, value: 520000 }])
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  it('shows the change of the last 2 weeks and what moved it, and the tables show the same change', () => {
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const strip = wrapper.find('[data-testid="change-strip"]')
+    expect(strip.text()).toContain('$15,000.00')
+    expect(strip.text()).toContain('Sample house')
+    expect(wrapper.find('[data-testid="item-change"]').text()).toContain('$15,000.00')
+  })
+
+  it('a chip changes the range, a chart drag makes a custom range, and Reset goes back', async () => {
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    await wrapper.find('[data-testid="change-chip-all"]').trigger('click')
+    expect(wrapper.find('[data-testid="change-chip-all"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-testid="change-chip-2w"]').attributes('aria-pressed')).toBe('false')
+
+    const chart = wrapper.findComponent('[data-testid="chart"]') as VueWrapper
+    chart.vm.$emit('range-selected', { from: Date.parse(isoDaysAgo(30)), to: Date.parse(isoDaysAgo(0)) })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="change-chip-custom"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="change-reset"]').trigger('click')
+    expect(wrapper.find('[data-testid="change-chip-custom"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="change-chip-2w"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('does not show a Change column for the items under the total', () => {
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const section = wrapper.findAll('section').find((s) => s.text().includes('Under the total'))
+    expect(section).toBeDefined()
+    expect(section!.find('[data-testid="item-change"]').exists()).toBe(false)
   })
 })

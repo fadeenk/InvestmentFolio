@@ -66,7 +66,7 @@ const buttonLabel = computed(() => (props.outcome?.kind === 'error' && props.out
           <span class="font-[var(--font-mono)] font-semibold" :class="changeClass(change)"> ({{ formatSignedCurrency(change) }})</span>
         </template>
         <template v-else-if="outcome?.kind === 'saved'">
-          <span class="flex items-start gap-1.5 text-[var(--color-accent-text)]" data-testid="save-success">
+          <span id="update-save-status" tabindex="-1" class="flex items-start gap-1.5 text-[var(--color-accent-text)] outline-none" data-testid="save-success">
             <UIcon name="i-lucide-check" class="mt-0.5 h-3 w-3 shrink-0" />
             <span>
               <template v-if="outcome.downloaded">Values saved. The file was downloaded.</template>

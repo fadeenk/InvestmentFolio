@@ -9,6 +9,8 @@ defineProps<{
   error?: string | null
   /** What a typed change comes to, like "= $645,000". */
   hint?: string | null
+  /** The hint is amber: the value is far from the last one. */
+  warn?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -34,7 +36,8 @@ defineExpose({ focus })
   <div ref="root" class="flex flex-col items-end gap-0.5">
     <UInput
       :model-value="modelValue"
-      inputmode="decimal"
+      inputmode="text"
+      enterkeyhint="next"
       placeholder="No change"
       size="xs"
       variant="outline"
@@ -50,6 +53,13 @@ defineExpose({ focus })
       @paste="emit('paste', $event)"
     />
     <p v-if="error" :id="messageId" class="text-2xs max-w-56 text-right text-[var(--color-signal-red)]">{{ error }}</p>
-    <p v-else-if="hint" :id="messageId" class="text-2xs text-right font-[var(--font-mono)] text-(--ui-text-muted)">{{ hint }}</p>
+    <p
+      v-else-if="hint"
+      :id="messageId"
+      class="text-2xs text-right font-[var(--font-mono)]"
+      :class="warn ? 'text-[var(--color-signal-amber)]' : 'text-(--ui-text-muted)'"
+    >
+      {{ hint }}
+    </p>
   </div>
 </template>

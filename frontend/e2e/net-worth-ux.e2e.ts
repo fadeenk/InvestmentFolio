@@ -84,6 +84,7 @@ test.describe('on a phone', () => {
     expect(button).not.toBeNull()
     expect(button!.x).toBeGreaterThanOrEqual(0)
     expect(button!.x + button!.width).toBeLessThanOrEqual(390)
-    expect(button!.y + button!.height).toBeLessThanOrEqual(844)
+    // The bottom tab bar is 56px high and covers the foot of the screen.
+    expect(button!.y + button!.height).toBeLessThanOrEqual(844 - 56)
   })
 })

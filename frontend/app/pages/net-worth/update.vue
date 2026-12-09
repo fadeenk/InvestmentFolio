@@ -60,7 +60,11 @@ const {
 
 async function saveUpdate(): Promise<void> {
   pasteNote.value = null
+  pastedKeys.value = new Set()
   await saveValuesAndFile()
+  // The button is disabled after a save: keep the keyboard on the result.
+  await nextTick()
+  document.getElementById('update-save-status')?.focus()
 }
 
 // ── Keyboard and paste ──────────────────────────────────────────────────────────
@@ -92,6 +96,34 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 }
 
 const pasteNote = ref<string | null>(null)
+/** Rows filled by a paste: they show how far each value is from the last one. */
+const pastedKeys = ref<Set<string>>(new Set())
+
+function changeFromLast(row: UpdateRow): number | null {
+  const entry = entries.value.find((e) => e.itemId === row.id)
+  if (!entry || row.lastValue === null || row.lastValue === 0) return null
+  return ((entry.value - row.lastValue) / Math.abs(row.lastValue)) * 100
+}
+
+/** The hint under a field. A pasted value also shows its change from the last value, so a paste into the wrong row stands out. */
+function rowHint(row: UpdateRow): string | null {
+  const base = hintFor(row.key)
+  const pct = pastedKeys.value.has(row.key) ? changeFromLast(row) : null
+  const entry = entries.value.find((e) => e.itemId === row.id)
+  if (pct === null || !entry) return base
+  return `= ${formatCurrency(entry.value)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% from last)`
+}
+
+function isJump(row: UpdateRow): boolean {
+  const pct = pastedKeys.value.has(row.key) ? changeFromLast(row) : null
+  return pct !== null && Math.abs(pct) > 25
+}
+
+function onInput(row: UpdateRow, value: string): void {
+  inputs.value[row.key] = value
+  pasteNote.value = null
+  pastedKeys.value.delete(row.key)
+}
 
 /** Text with several lines fills this row and the rows below it. */
 function onPaste(event: ClipboardEvent, index: number): void {
@@ -110,12 +142,13 @@ function onPaste(event: ClipboardEvent, index: number): void {
       return
     }
     inputs.value[row.key] = part
+    pastedKeys.value.add(row.key)
     filled++
     lastIndex = index + offset
   })
 
   const from = shownRows.value[index]?.name ?? 'this row'
-  pasteNote.value = `Pasted ${filled} ${filled === 1 ? 'value' : 'values'} from ${from}.${dropped > 0 ? ` ${dropped} did not fit: there are no more rows.` : ''}`
+  pasteNote.value = `Pasted ${filled} ${filled === 1 ? 'value' : 'values'} from ${from}. Check each row: the amber ones moved more than 25%.${dropped > 0 ? ` ${dropped} did not fit: there are no more rows.` : ''}`
   void nextTick(() => focusRow(lastIndex))
 }
 </script>
@@ -189,8 +222,9 @@ function onPaste(event: ClipboardEvent, index: number): void {
                     :model-value="inputs[row.key] ?? ''"
                     :label="`New value for ${row.name}`"
                     :error="errorFor(row.key)"
-                    :hint="hintFor(row.key)"
-                    @update:model-value="inputs[row.key] = $event"
+                    :hint="rowHint(row)"
+                    :warn="isJump(row)"
+                    @update:model-value="onInput(row, $event)"
                     @keydown="onKeydown($event, i)"
                     @paste="onPaste($event, i)"
                   />

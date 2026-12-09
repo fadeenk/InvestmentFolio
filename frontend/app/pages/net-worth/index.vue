@@ -8,7 +8,7 @@ import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
 import { buildJewelry, goldPricePerGram, isJewelry, silverPricePerGram } from '~/utils/jewelry'
 import { METAL_LABELS } from '~/utils/metals'
-import { buildNetWorthSeries, todayISO } from '~/utils/netWorth'
+import { buildNetWorthSeries, earliestDataDate, todayISO } from '~/utils/netWorth'
 import type { AssetLine } from '~/utils/netWorth'
 import { buildNetWorthChange, nearestDate, presetRange } from '~/utils/netWorthChange'
 import type { DateRange, PresetKey } from '~/utils/netWorthChange'
@@ -53,18 +53,19 @@ const shown = computed(() => {
 // See what changed between two dates.
 const changePreset = ref<PresetKey | 'custom'>('2w')
 const customRange = ref<DateRange | null>(null)
-// One point a day, so every date the strip compares is a point on the chart line.
-const DAILY_POINTS = 4000
-const chartPoints = computed(() => buildNetWorthSeries(store.input, todayISO(), DAILY_POINTS))
+// One point a day for the last year or so, so the dates the strip compares are points on the chart line.
+const CHART_POINTS = 400
+const chartPoints = computed(() => buildNetWorthSeries(store.input, todayISO(), CHART_POINTS))
 const change = computed(() => {
   const today = todayISO()
   const range =
     changePreset.value === 'custom' && customRange.value
       ? customRange.value
-      : presetRange(changePreset.value === 'custom' ? '2w' : changePreset.value, today, chartPoints.value[0]?.date ?? null)
+      : presetRange(changePreset.value === 'custom' ? '2w' : changePreset.value, today, earliestDataDate(store.input))
   return buildNetWorthChange(store.input, range, today)
 })
-const tableChanges = computed(() => (change.value.status === 'ok' ? change.value.byKey : null))
+// The after-tax view has no Change column, and an item under the total never moves Net worth.
+const tableChanges = computed(() => (!isAfterTax.value && change.value.status === 'ok' ? change.value.byKey : null))
 
 function selectPreset(key: PresetKey): void {
   changePreset.value = key
@@ -223,7 +224,6 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         v-if="belowTotalAssets.length > 0"
         title="Under the total (not counted in net worth)"
         :lines="belowTotalAssets"
-        :changes="tableChanges"
         @edit="openForm('asset', $event)"
       />
 

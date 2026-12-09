@@ -102,3 +102,10 @@ Both build on the 2-week update (job 2) and on reading the result (job 1).
 - Net worth: a Change strip, drag-on-chart ranges and a Change column. The chart now has one point per day.
 - Update balances: one "Save update" bar, typed changes (645k, +0.5%, -200), Enter and arrow keys move between rows, paste a column, due items first.
 - Removed: `stores/uxPreview.ts`, `components/UxSwitch.vue` and every `ux.choice` branch.
+
+## Review (step 5)
+
+- Checks in CI order pass: lint, format, typecheck, 883 frontend and 47 worker tests, 10 Playwright e2e tests.
+- Reviewers found real problems (double save, page rebuild while saving, paste rows, Change labels for debts). The fix commit is `ea890cd`.
+- The Gemini 4 Hydrogen gate did not run: its quota is used up. Opus 5.5 reviewed instead. Fadee decides if a Gemini gate pass is needed before merge.
+- Known and left as is: ESLint `--fix` and Prettier disagree on `<input />` in two older files.

@@ -4,7 +4,7 @@ Guide: AiTooltip/ux-upgrade, `ux-upgrade/SKILL.md` v2.0 at commit `5fd5b60` (MIT
 
 ## Where we are
 
-Step 4 is next: build the 3 upgrades into a preview (switch `Now | 1 | 2 | 3`). Fadee confirmed step 1 ("overall yes go"). Steps 2 and 3 are done.
+Step 4 is done: the preview is built. Next: Fadee tries it and says which upgrades he wants ("Which ones do you want in your app?"). Then step 5. Fadee confirmed step 1 ("overall yes go").
 
 ## The app
 
@@ -89,4 +89,10 @@ Both build on the 2-week update (job 2) and on reading the result (job 1).
 
 ## The preview
 
-Not built yet.
+- **Last preview commit:** `00c33cc` on branch `ifolio-net-worth/ux-upgrade` (return to it with `git checkout 00c33cc`).
+- **Where:** worktree `C:\Users\fadee\.t3\worktrees\InvestmentFolio\ifolio-net-worth-ux-upg-8e6b8b8303a3b5b9`.
+- **Start it:** `cd frontend` then `npx nuxt dev --port 3140`. Open `http://localhost:3140`. The Worker URL is the live read-only one.
+- **Made-up file:** `C:\Users\fadee\Documents\ifolio-ux-preview\demo.iFolio`, passphrase `preview-passphrase`. A clean copy is `demo-original.iFolio` in the same folder. Saving in the app writes to the file you opened.
+- **Switch:** `Now | 1 | 2 | 3` shows on the Net worth page and the Update balances page. 1 and 2 act on Update balances; 3 acts on Net worth. They are independent.
+- **Preview-only code** (removed in step 5): `stores/uxPreview.ts`, `components/UxSwitch.vue`, the `ux.choice` branches in `pages/net-worth/index.vue`, `pages/net-worth/update.vue`.
+- **Tested:** 873 frontend and 47 worker tests pass; lint, format and typecheck pass in the commit hooks.

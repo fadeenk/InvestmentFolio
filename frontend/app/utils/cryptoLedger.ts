@@ -12,6 +12,8 @@
 //   • A TRANSFER_OUT and a TRANSFER_IN with the same linkId move the lots and their
 //     cost to the other wallet, with no gain. The coins that the network fee took
 //     (out quantity minus in quantity) are sold at the out price.
+//   • A linked pair of two different coins is a coin migration (MATIC to POL): every lot
+//     moves to the new coin with its date and cost, its quantity scaled by in ÷ out.
 //   • A TRANSFER_OUT with no partner leaves the user's wallets: its lots go, with no gain.
 //     A TRANSFER_IN with no partner is a purchase at its price.
 //   • Crypto is left out of the wash-sale check, so every lot has isWashSale false.
@@ -306,7 +308,18 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
       const partner = tx.linkId ? links.get(tx.linkId)?.in : undefined
       if (!partner || !tx.linkId) continue // the coins left the user's wallets: no gain
 
-      const arriving = Math.min(quantity, Math.abs(partner.quantity ?? 0))
+      const partnerQuantity = Math.abs(partner.quantity ?? 0)
+      if (partner.symbol.toUpperCase() !== symbol) {
+        // A coin migration: every lot moves to the new coin, its quantity scaled by the swap ratio.
+        const ratio = partnerQuantity / quantity
+        pendingMoves.set(
+          tx.linkId,
+          pieces.map((piece) => ({ ...piece, quantity: piece.quantity * ratio })),
+        )
+        continue
+      }
+
+      const arriving = Math.min(quantity, partnerQuantity)
       const moving: Piece[] = []
       let room = arriving
       for (const piece of pieces) {

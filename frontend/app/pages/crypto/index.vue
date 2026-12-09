@@ -77,7 +77,8 @@ async function refreshPrices(): Promise<void> {
             <template v-if="result.error">failed. {{ result.error }}</template>
             <template v-else>
               {{ result.added }} added, {{ result.duplicates }} already in the file{{ skippedText(result)
-              }}<template v-if="result.withoutPrice > 0">, {{ result.withoutPrice }} with no USD price</template>
+              }}<template v-if="result.uncategorized > 0">, {{ result.uncategorized }} uncategorized: check</template
+              ><template v-if="result.withoutPrice > 0">, {{ result.withoutPrice }} with no USD price</template>
             </template>
           </li>
         </ul>
@@ -99,6 +100,8 @@ async function refreshPrices(): Promise<void> {
         </ul>
         <p v-if="crypto.warnings.length > 20" class="mt-1 text-xs text-(--ui-text-muted)">And {{ crypto.warnings.length - 20 }} more.</p>
       </section>
+
+      <CryptoUncategorized />
 
       <CryptoCoinsTable :coins="crypto.coins" @set-worthless="crypto.setWorthless" />
 

@@ -31,7 +31,10 @@ function unlink(linkId: string): void {
           <tbody>
             <tr v-for="pair in shown" :key="pair.linkId" class="border-b border-(--ui-border)/60">
               <td class="px-3 py-2 text-(--ui-text-muted)">{{ ui.formatDate(pair.date) }}</td>
-              <td class="px-3 py-2 font-medium text-(--ui-text)">{{ formatQuantity(pair.quantity) }} {{ pair.symbol }}</td>
+              <td class="px-3 py-2 font-medium text-(--ui-text)">
+                {{ formatQuantity(pair.quantity) }} {{ pair.symbol
+                }}<template v-if="pair.toSymbol !== pair.symbol"> &rarr; {{ pair.toSymbol }} (coin migration)</template>
+              </td>
               <td class="px-3 py-2 text-(--ui-text)">{{ pair.fromName }} &rarr; {{ pair.toName }}</td>
               <td class="px-3 py-2 text-right">
                 <UButton

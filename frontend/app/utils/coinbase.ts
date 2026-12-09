@@ -138,6 +138,13 @@ export interface CoinbaseFetchResult {
   requests: number
   /** Fiat wallets that were left out. */
   fiatAccountsSkipped: number
+  /** The id of every account in `/v2/accounts`, fiat wallets too. */
+  accountIds: string[]
+}
+
+export interface CoinbaseFetchOptions {
+  /** Read every page of every account, also pages of records already in the file. */
+  fullRead?: boolean
 }
 
 async function getPage<T>(connection: CoinbaseConnection, ctx: ProxyContext, path: string, query: Record<string, string>): Promise<Page<T>> {
@@ -184,28 +191,32 @@ async function getAll<T>(
 /**
  * Read every coin account of the key and the transactions of each (fiat wallets are left out). Transactions
  * come newest first, so paging an account stops at the first page whose records are each already in
- * `knownExternalIds` or of a type that is never saved.
+ * `knownExternalIds` or of a type that is never saved, unless `fullRead` asks for every page.
  */
 export async function fetchCoinbaseRecords(
   connection: CoinbaseConnection,
   ctx: ProxyContext,
   knownExternalIds: ReadonlySet<string>,
+  options: CoinbaseFetchOptions = {},
 ): Promise<CoinbaseFetchResult> {
   const accounts = await getAll<CoinbaseAccountRecord>(connection, ctx, '/v2/accounts')
   let requests = accounts.requests
   const records: CoinbaseTransactionRecord[] = []
   const coinAccounts = accounts.items.filter((account) => !isFiatAccount(account))
+  const isDone = (page: CoinbaseTransactionRecord[]): boolean =>
+    page.length > 0 && page.every((r) => knownExternalIds.has(`coinbase:${r.id}`) || !isMappedCoinbaseType(r.type))
 
   for (const account of coinAccounts) {
-    const result = await getAll<CoinbaseTransactionRecord>(
-      connection,
-      ctx,
-      `/v2/accounts/${account.id}/transactions`,
-      (page) => page.length > 0 && page.every((r) => knownExternalIds.has(`coinbase:${r.id}`) || !isMappedCoinbaseType(r.type)),
-    )
+    const result = await getAll<CoinbaseTransactionRecord>(connection, ctx, `/v2/accounts/${account.id}/transactions`, options.fullRead ? undefined : isDone)
     requests += result.requests
     records.push(...result.items)
     await sleep(ctx.delayMs ?? 250)
   }
-  return { records, accounts: coinAccounts.length, requests, fiatAccountsSkipped: accounts.items.length - coinAccounts.length }
+  return {
+    records,
+    accounts: coinAccounts.length,
+    requests,
+    fiatAccountsSkipped: accounts.items.length - coinAccounts.length,
+    accountIds: accounts.items.map((account) => account.id),
+  }
 }

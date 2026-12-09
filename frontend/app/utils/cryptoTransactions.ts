@@ -120,6 +120,12 @@ interface CoinbaseMoney {
   currency: string
 }
 
+/** The other side of a Coinbase record. A Coinbase account has `resource` `account`. */
+export interface CoinbaseParty {
+  id?: string | null
+  resource?: string | null
+}
+
 /** One entry of Coinbase's `/v2/accounts/{id}/transactions`. Only the fields iFolio reads. */
 export interface CoinbaseTransactionRecord {
   id: string
@@ -131,13 +137,28 @@ export interface CoinbaseTransactionRecord {
   description?: string | null
   trade?: { id: string } | null
   details?: { title?: string | null } | null
+  from?: CoinbaseParty | null
+  to?: CoinbaseParty | null
+}
+
+export interface CoinbaseBuildOptions {
+  /** The ids of every account in `/v2/accounts` of the key. A `transfer` to or from one of them stays inside Coinbase. */
+  coinbaseAccountIds?: ReadonlySet<string>
 }
 
 export interface CoinbaseBuildResult {
   transactions: NewCryptoTransaction[]
   /** Records that were not turned into transactions, counted by the reason (a Coinbase type, `pending`, `non-usd`). */
   skipped: Record<string, number>
+  /** Transactions marked `uncategorized` (Coinbase `tx`): the user should check them. */
+  uncategorized: number
 }
+
+/**
+ * Raise this when a Coinbase rule starts to save records that it skipped before. A connection with an older
+ * `rulesVersion` reads every page once at its next Sync, because paging stops early at records already in the file.
+ */
+export const COINBASE_RULES_VERSION = 1
 
 /** Coinbase lists staked ETH as ETH2, which is redeemable one for one. Both count as ETH, so a move between them is not a record. */
 const COIN_ALIASES: Record<string, string> = { ETH2: 'ETH' }
@@ -150,6 +171,12 @@ const COINBASE_TRADE_TYPES = new Set(['buy', 'sell', 'trade', 'advanced_trade_fi
 const COINBASE_MOVE_TYPES = new Set(['send', 'exchange_deposit', 'exchange_withdrawal', 'pro_deposit', 'pro_withdrawal'])
 const COINBASE_STAKING_TYPES = new Set(['staking_reward', 'inflation_reward'])
 const COINBASE_EARN_TYPES = new Set(['earn_payout', 'interest'])
+/** Coinbase: "default transaction type, uncategorized". A transfer by its sign that the user should check. */
+const COINBASE_UNCATEGORIZED_TYPE = 'tx'
+/** Coinbase: a move between two of the user's own Coinbase accounts. */
+const COINBASE_OWN_TRANSFER_TYPE = 'transfer'
+/** Coinbase: a token migration (a coin rename), out of the old coin and into the new one. */
+const COINBASE_MIGRATION_TYPE = 'asset_migration'
 
 function canonicalCoin(code: string): string {
   const symbol = code.toUpperCase()
@@ -158,27 +185,143 @@ function canonicalCoin(code: string): string {
 
 /** Whether a Coinbase record type can become a transaction. A record of another type is never saved. */
 export function isMappedCoinbaseType(type: string): boolean {
-  return COINBASE_TRADE_TYPES.has(type) || COINBASE_MOVE_TYPES.has(type) || COINBASE_STAKING_TYPES.has(type) || COINBASE_EARN_TYPES.has(type)
+  return (
+    COINBASE_TRADE_TYPES.has(type) ||
+    COINBASE_MOVE_TYPES.has(type) ||
+    COINBASE_STAKING_TYPES.has(type) ||
+    COINBASE_EARN_TYPES.has(type) ||
+    type === COINBASE_UNCATEGORIZED_TYPE ||
+    type === COINBASE_OWN_TRANSFER_TYPE ||
+    type === COINBASE_MIGRATION_TYPE
+  )
 }
 
 function coinbaseType(type: string, signedAmount: number): TransactionType | null {
   if (COINBASE_TRADE_TYPES.has(type)) return signedAmount > 0 ? TransactionType.Buy : TransactionType.Sell
-  if (COINBASE_MOVE_TYPES.has(type)) return signedAmount > 0 ? TransactionType.TRANSFER_IN : TransactionType.TRANSFER_OUT
+  if (COINBASE_MOVE_TYPES.has(type) || type === COINBASE_UNCATEGORIZED_TYPE || type === COINBASE_OWN_TRANSFER_TYPE || type === COINBASE_MIGRATION_TYPE) {
+    return signedAmount > 0 ? TransactionType.TRANSFER_IN : TransactionType.TRANSFER_OUT
+  }
   if (COINBASE_STAKING_TYPES.has(type)) return TransactionType.Staking
   if (COINBASE_EARN_TYPES.has(type)) return TransactionType.Earn
   return null
 }
 
-export function buildCoinbaseTransactions(records: readonly CoinbaseTransactionRecord[], accountId: string): CoinbaseBuildResult {
+/** The two legs of one Coinbase move are dated within this long of each other. */
+const COINBASE_PAIR_WINDOW_MS = 60_000
+
+function signedAmountOf(record: CoinbaseTransactionRecord): number {
+  return Number(record.amount.amount)
+}
+
+function createdMs(record: CoinbaseTransactionRecord): number {
+  const ts = new Date(record.created_at).getTime()
+  return Number.isFinite(ts) ? ts : 0
+}
+
+/** A completed record that moves a non-zero amount, so it can be one leg of a pair. */
+function isLeg(record: CoinbaseTransactionRecord): boolean {
+  const signed = signedAmountOf(record)
+  return record.status === 'completed' && Number.isFinite(signed) && signed !== 0
+}
+
+/** The id of the account on the other side of a leg: the receiver of an out leg, the sender of an in leg. */
+function otherAccountId(record: CoinbaseTransactionRecord): string | null {
+  const party = signedAmountOf(record) < 0 ? record.to : record.from
+  return party?.id || null
+}
+
+/**
+ * The ids of the `transfer` records that move coins between two accounts of the key. Both legs stay inside the
+ * one Coinbase Asset, so neither becomes a record. A leg pairs by its other account id; two legs that name no
+ * account pair when they mirror each other (same coin, opposite amounts, the same moment).
+ */
+function ownTransferIds(records: readonly CoinbaseTransactionRecord[], coinbaseAccountIds: ReadonlySet<string>): Set<string> {
+  const legs = records.filter((r) => r.type === COINBASE_OWN_TRANSFER_TYPE && isLeg(r))
+  const own = new Set<string>()
+  for (const leg of legs) {
+    const other = otherAccountId(leg)
+    if (other && coinbaseAccountIds.has(other)) own.add(leg.id)
+  }
+
+  const anonymous = legs.filter((leg) => !otherAccountId(leg))
+  for (const out of anonymous) {
+    const amount = signedAmountOf(out)
+    if (amount > 0 || own.has(out.id)) continue
+    const mirror = anonymous.find(
+      (leg) =>
+        !own.has(leg.id) &&
+        signedAmountOf(leg) > 0 &&
+        canonicalCoin(leg.amount.currency) === canonicalCoin(out.amount.currency) &&
+        Math.abs(signedAmountOf(leg) + amount) <= Math.abs(amount) * 1e-9 &&
+        Math.abs(createdMs(leg) - createdMs(out)) <= COINBASE_PAIR_WINDOW_MS,
+    )
+    if (mirror) {
+      own.add(out.id)
+      own.add(mirror.id)
+    }
+  }
+  return own
+}
+
+/** Coinbase token migrations: the old coin and the coin that replaced it. */
+const COINBASE_MIGRATIONS: Record<string, string> = { MATIC: 'POL', DAI: 'USDS', MKR: 'SKY' }
+
+/**
+ * The link id of each `asset_migration` leg that has its partner: an out leg of a known old coin and an in leg of
+ * its new coin, dated within a minute. A leg with no partner gets none, so it counts as a transfer by its sign.
+ */
+function migrationLinks(records: readonly CoinbaseTransactionRecord[]): Map<string, string> {
+  const legs = records.filter((r) => r.type === COINBASE_MIGRATION_TYPE && isLeg(r))
+  const links = new Map<string, string>()
+  for (const out of legs) {
+    if (signedAmountOf(out) > 0) continue
+    const newCoin = COINBASE_MIGRATIONS[canonicalCoin(out.amount.currency)]
+    if (!newCoin) continue
+    let best: CoinbaseTransactionRecord | null = null
+    let bestGap = Number.POSITIVE_INFINITY
+    for (const leg of legs) {
+      if (links.has(leg.id) || signedAmountOf(leg) < 0 || canonicalCoin(leg.amount.currency) !== newCoin) continue
+      const gap = Math.abs(createdMs(leg) - createdMs(out))
+      if (gap <= COINBASE_PAIR_WINDOW_MS && gap < bestGap) {
+        best = leg
+        bestGap = gap
+      }
+    }
+    if (best) {
+      const linkId = `coinbase-migration:${out.id}`
+      links.set(out.id, linkId)
+      links.set(best.id, linkId)
+    }
+  }
+  return links
+}
+
+function coinbaseLinkId(record: CoinbaseTransactionRecord, migrations: ReadonlyMap<string, string>): string | null {
+  if (record.type === 'trade' && record.trade?.id) return `coinbase-trade:${record.trade.id}`
+  return migrations.get(record.id) ?? null
+}
+
+export function buildCoinbaseTransactions(
+  records: readonly CoinbaseTransactionRecord[],
+  accountId: string,
+  options: CoinbaseBuildOptions = {},
+): CoinbaseBuildResult {
   const transactions: NewCryptoTransaction[] = []
   const skipped: Record<string, number> = {}
+  let uncategorized = 0
   const skip = (reason: string): void => {
     skipped[reason] = (skipped[reason] ?? 0) + 1
   }
+  const ownTransfers = ownTransferIds(records, options.coinbaseAccountIds ?? new Set())
+  const migrations = migrationLinks(records)
 
   for (const record of records) {
     if (record.status !== 'completed') {
       skip('pending')
+      continue
+    }
+    if (ownTransfers.has(record.id)) {
+      skip('transfer between own Coinbase accounts')
       continue
     }
     const signed = Number(record.amount.amount)
@@ -202,7 +345,7 @@ export function buildCoinbaseTransactions(records: readonly CoinbaseTransactionR
     }
 
     const usd = Math.abs(Number(record.native_amount.amount))
-    transactions.push({
+    const tx: NewCryptoTransaction = {
       externalId: `coinbase:${record.id}`,
       accountId,
       type,
@@ -216,10 +359,15 @@ export function buildCoinbaseTransactions(records: readonly CoinbaseTransactionR
       importSource: ImportSource.COINBASE_SYNC,
       notes: null,
       matchedLotIds: [],
-      linkId: record.type === 'trade' && record.trade?.id ? `coinbase-trade:${record.trade.id}` : null,
-    })
+      linkId: coinbaseLinkId(record, migrations),
+    }
+    if (record.type === COINBASE_UNCATEGORIZED_TYPE) {
+      tx.uncategorized = true
+      uncategorized++
+    }
+    transactions.push(tx)
   }
-  return { transactions, skipped }
+  return { transactions, skipped, uncategorized }
 }
 
 // ── Etherscan ─────────────────────────────────────────────────────────────────

@@ -175,6 +175,11 @@ export interface CoinbaseConnection extends ExchangeConnectionBase {
   keyName: string
   /** PEM text of the EC private key. */
   privateKey: string
+  /**
+   * The Coinbase rules (`COINBASE_RULES_VERSION`) of the last full read. When the rules are newer, the next Sync
+   * reads every page once, so records that older rules skipped come in. Missing before the first full read.
+   */
+  rulesVersion?: number
 }
 
 /** One Ethereum address read through Etherscan. */
@@ -325,6 +330,11 @@ export interface Transaction {
    * user's own wallets (a TRANSFER_OUT and a TRANSFER_IN). Crypto accounts only.
    */
   linkId?: string | null
+  /**
+   * The source did not say what this record is (a Coinbase `tx`), so Sync saved it as a transfer by its sign.
+   * The Crypto page asks the user to check it. Crypto accounts only.
+   */
+  uncategorized?: boolean
   /**
    * For SELL transactions: IDs of the tax lots this sale was matched against.
    * Populated after lot matching is run.

@@ -27,6 +27,8 @@ interface FakeServices {
     status?: number
     /** Ids of fiat wallets (USD), which the fake lists as `fiat` accounts. */
     fiatAccounts?: string[]
+    /** Records of an account in pages, newest first. Replaces `records` for that account. */
+    pages?: Record<string, CoinbaseTransactionRecord[][]>
   }
   etherscan?: { normal?: EtherscanNormalTx[]; tokens?: EtherscanTokenTx[] }
   /** Yahoo candles by symbol; a symbol that is missing answers 404. Only the candles inside the requested `range` come back. */
@@ -43,8 +45,8 @@ function fakeFetch(services: FakeServices, log: string[] = []): typeof fetch {
     const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status })
 
     if (url.endsWith('/api/proxy/coinbase')) {
-      const { path } = JSON.parse(String(init?.body)) as { path: string }
-      log.push(`coinbase ${path}`)
+      const { path, query } = JSON.parse(String(init?.body)) as { path: string; query: Record<string, string> }
+      log.push(`coinbase ${path}${query.starting_after ? ` after ${query.starting_after}` : ''}`)
       const coinbase = services.coinbase
       if (!coinbase) return json({ error: 'no service' }, 500)
       if (coinbase.status && coinbase.status !== 200) return json({ errors: [{ message: 'Unauthorized' }] }, coinbase.status)
@@ -54,6 +56,13 @@ function fakeFetch(services: FakeServices, log: string[] = []): typeof fetch {
         return json({ data: [...fiat, ...coinAccounts], pagination: {} })
       }
       const accountId = /accounts\/([^/]+)\/transactions/.exec(path)?.[1] ?? ''
+      const pages = coinbase.pages?.[accountId]
+      if (pages) {
+        const index = query.starting_after ? pages.findIndex((page) => page[page.length - 1]?.id === query.starting_after) + 1 : 0
+        const page = pages[index] ?? []
+        const next = index + 1 < pages.length ? page[page.length - 1]?.id : null
+        return json({ data: page, pagination: { next_starting_after: next } })
+      }
       return json({ data: coinbase.records[accountId] ?? [], pagination: {} })
     }
 
@@ -757,5 +766,138 @@ describe('crypto store: transfer pairs and unlinking', () => {
     expect(second?.transfersLinked).toBe(0)
     expect(crypto.transferPairs).toEqual([])
     expect(vault.payload!.positions.find((p) => p.accountId === 'w2')).toMatchObject({ avgCost: 2000 })
+  })
+})
+
+describe('crypto store: Coinbase tx, transfer and asset_migration records', () => {
+  const KEY = { accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY }
+  const withParty = (record: CoinbaseTransactionRecord, side: 'from' | 'to', id: string): CoinbaseTransactionRecord => ({
+    ...record,
+    [side]: { id, resource: 'account' },
+  })
+
+  function services(): FakeServices {
+    return {
+      coinbase: {
+        accounts: ['acc-matic', 'acc-pol', 'acc-btc', 'acc-btc-vault'],
+        records: {
+          'acc-matic': [
+            coinbaseRecord('mig-out', 'asset_migration', 'MATIC', '-100', '-40.00', '2025-10-15T14:00:00Z'),
+            coinbaseRecord('buy-matic', 'buy', 'MATIC', '100', '50.00', '2024-01-10T12:00:00Z'),
+          ],
+          'acc-pol': [coinbaseRecord('mig-in', 'asset_migration', 'POL', '100', '40.00', '2025-10-15T14:00:02Z')],
+          'acc-btc': [
+            withParty(coinbaseRecord('own-out', 'transfer', 'BTC', '-0.5', '-15000.00', '2024-03-02T12:00:00Z'), 'to', 'acc-btc-vault'),
+            coinbaseRecord('mystery', 'tx', 'BTC', '0.01', '300.00', '2024-03-05T12:00:00Z'),
+            coinbaseRecord('buy-btc', 'buy', 'BTC', '1', '20000.00', '2024-03-01T12:00:00Z'),
+          ],
+          'acc-btc-vault': [withParty(coinbaseRecord('own-in', 'transfer', 'BTC', '0.5', '15000.00', '2024-03-02T12:00:00Z'), 'from', 'acc-btc')],
+        },
+      },
+      history: { 'BTC-USD': [{ date: '2024-03-05', close: 31000 }] },
+    }
+  }
+
+  it('saves a tx as a transfer to check, drops a move between own accounts, and carries MATIC lots to POL', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+
+    const result = await crypto.syncAll(fakeFetch(services()))
+
+    expect(result?.connections[0]).toMatchObject({ added: 5, uncategorized: 1, error: null })
+    expect(result?.connections[0]!.skipped).toEqual({ 'transfer between own Coinbase accounts': 2 })
+    const payload = vault.payload!
+    expect(payload.positions.map((p) => [p.symbol, p.quantity, p.avgCost]).sort()).toEqual([
+      ['BTC', 1.01, 20099.009901],
+      ['POL', 100, 0.5],
+    ])
+    expect(payload.closedLots).toEqual([])
+    expect(crypto.uncategorizedRecords.map((r) => [r.externalId, r.type])).toEqual([['coinbase:mystery', TransactionType.TRANSFER_IN]])
+    expect(crypto.transferPairs).toEqual([expect.objectContaining({ symbol: 'MATIC', toSymbol: 'POL', quantity: 100 })])
+  })
+
+  it('lets the user make an uncategorized record income, priced from Yahoo', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    await crypto.syncAll(fakeFetch(services()))
+    const mystery = crypto.uncategorizedRecords[0]!
+
+    crypto.categorizeRecord(mystery.id, TransactionType.Staking)
+
+    const tx = vault.payload!.transactions.find((t) => t.id === mystery.id)!
+    expect(tx).toMatchObject({ type: TransactionType.Staking, uncategorized: false, price: 31000 })
+    expect(crypto.uncategorizedRecords).toEqual([])
+    expect(vault.payload!.dividends.map((d) => [d.incomeType, d.amount])).toEqual([[TransactionType.Staking, 310]])
+  })
+
+  it('keeps a record as a transfer when the user says so, and refuses income for coins that left', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    const extra = services()
+    extra.coinbase!.records['acc-btc']!.unshift(coinbaseRecord('gone', 'tx', 'BTC', '-0.001', '-30.00', '2024-03-06T12:00:00Z'))
+    await crypto.syncAll(fakeFetch(extra))
+    const [incoming, outgoing] = [...crypto.uncategorizedRecords].sort((a, b) => a.date.localeCompare(b.date))
+
+    expect(() => crypto.categorizeRecord(outgoing!.id, TransactionType.Earn)).toThrow('coins that arrived')
+    crypto.categorizeRecord(incoming!.id, 'transfer')
+
+    expect(vault.payload!.transactions.find((t) => t.id === incoming!.id)).toMatchObject({ type: TransactionType.TRANSFER_IN, uncategorized: false })
+    expect(crypto.uncategorizedRecords.map((r) => r.id)).toEqual([outgoing!.id])
+  })
+
+  it('unlinks the other leg when a linked record becomes income', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    await crypto.syncAll(fakeFetch(services()))
+    const mystery = crypto.uncategorizedRecords[0]!
+    vault.mutatePayload((p) => {
+      const tx = p.transactions.find((t) => t.id === mystery.id)!
+      tx.linkId = 'transfer-x'
+      p.transactions.push({ ...tx, id: 'partner', externalId: null, type: TransactionType.TRANSFER_OUT, accountId: 'w2', uncategorized: false })
+    })
+
+    crypto.categorizeRecord(mystery.id, TransactionType.Mining)
+
+    expect(vault.payload!.transactions.find((t) => t.id === mystery.id)!.linkId).toBeNull()
+    expect(vault.payload!.transactions.find((t) => t.id === 'partner')!.linkId).toBe('unlinked:partner')
+  })
+
+  it('reads every page once with the new rules, then stops at known pages again', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection(KEY)
+    const old = [coinbaseRecord('old-buy', 'buy', 'BTC', '1', '20000.00', '2024-01-01T12:00:00Z')]
+    const older = [coinbaseRecord('old-tx', 'tx', 'BTC', '0.1', '2000.00', '2023-12-01T12:00:00Z')]
+    vault.mutatePayload((p) => {
+      p.transactions.push({
+        id: 'loaded',
+        externalId: 'coinbase:old-buy',
+        accountId: 'w1',
+        type: TransactionType.Buy,
+        assetType: AssetType.Crypto,
+        symbol: 'BTC',
+        description: '',
+        quantity: 1,
+        price: 20000,
+        date: '2024-01-01T12:00:00',
+        fees: 0,
+        importSource: ImportSource.COINBASE_SYNC,
+        importedAt: '2024-01-02T00:00:00.000Z',
+        notes: null,
+        matchedLotIds: [],
+        linkId: null,
+      })
+    })
+    const fake = { coinbase: { accounts: ['acc-btc'], records: {}, pages: { 'acc-btc': [old, older] } } }
+    const log: string[] = []
+
+    const first = await crypto.syncAll(fakeFetch(fake, log))
+
+    expect(first?.connections[0]).toMatchObject({ added: 1, uncategorized: 1 })
+    expect(log.filter((l) => l.includes('/transactions'))).toHaveLength(2)
+    expect(vault.payload!.exchangeConnections[0]).toMatchObject({ rulesVersion: expect.any(Number) })
+
+    const log2: string[] = []
+    await crypto.syncAll(fakeFetch(fake, log2))
+    expect(log2.filter((l) => l.includes('/transactions'))).toHaveLength(1)
   })
 })

@@ -193,6 +193,40 @@ describe('fetchCoinbaseRecords', () => {
     expect(result.records).toHaveLength(2)
   })
 
+  it('returns the id of every account of the key, fiat wallets too', async () => {
+    const fetchImpl = fakeWorker(
+      {
+        '/v2/accounts': () => ({ data: [{ id: 'usd-wallet', type: 'fiat' }, { id: 'acc-1' }, { id: 'acc-vault', type: 'vault' }] }),
+        '/v2/accounts/acc-1/transactions': () => ({ data: [], pagination: {} }),
+        '/v2/accounts/acc-vault/transactions': () => ({ data: [], pagination: {} }),
+      },
+      [],
+    )
+
+    const result = await fetchCoinbaseRecords(connection, { workerBase: 'https://worker.example', fetchImpl, delayMs: 0 }, new Set())
+
+    expect(result.accountIds).toEqual(['usd-wallet', 'acc-1', 'acc-vault'])
+  })
+
+  it('reads every page when asked for a full read, even pages it already has', async () => {
+    const calls: Call[] = []
+    const fetchImpl = fakeWorker(
+      {
+        '/v2/accounts': () => ({ data: [{ id: 'acc-1' }] }),
+        '/v2/accounts/acc-1/transactions': (q) =>
+          q.starting_after ? { data: [record('older')], pagination: {} } : { data: [record('old-1')], pagination: { next_starting_after: 'old-1' } },
+      },
+      calls,
+    )
+
+    const result = await fetchCoinbaseRecords(connection, { workerBase: 'https://worker.example', fetchImpl, delayMs: 0 }, new Set(['coinbase:old-1']), {
+      fullRead: true,
+    })
+
+    expect(calls.filter((c) => c.path.endsWith('/transactions'))).toHaveLength(2)
+    expect(result.records.map((r) => r.id)).toEqual(['old-1', 'older'])
+  })
+
   it('keeps paging when a page holds a new record', async () => {
     const calls: Call[] = []
     const fetchImpl = fakeWorker(

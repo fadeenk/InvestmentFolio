@@ -279,6 +279,7 @@ Other types on a crypto account are ignored.
 
 - **Coin-for-coin trade.** Two records with one `linkId`: a `Sell` of the coin given and a `Buy` of the coin received, both at the USD value of the trade. The sale realizes gain or loss; the purchase opens a lot with that USD value as cost. A fee goes on the `Buy` leg, so it adds to the new lot's cost.
 - **Transfer between own wallets.** A `TRANSFER_OUT` and a `TRANSFER_IN` with one `linkId`. The engine takes the lots from the source wallet (LIFO) and opens the same lots in the destination wallet with the original purchase date and cost. There is no gain. The coins that the network fee took (out quantity minus in quantity) are sold at the price on the out record, so a fee is a small disposal. A transfer in is never treated as earlier than its transfer out.
+- **Coin migration.** A linked `TRANSFER_OUT` and `TRANSFER_IN` of two different coins is a coin rename (MATIC to POL). Every lot of the old coin moves to the new coin in the same wallet with its purchase date and cost. Its quantity is multiplied by the ratio in quantity ÷ out quantity (MKR to SKY is 1 to 24,000), so no coins count as extra and none as a fee. There is no gain and no income.
 - **A transfer with no partner.** A `TRANSFER_OUT` with no matching in-record leaves the user's wallets: its lots go and nothing is realized (as in the tracker). A `TRANSFER_IN` with no partner is a purchase at its price.
 - **Pairing.** Sync pairs the legs by itself (`autoLinkTransfers`): same coin, different wallets, the in leg arrives from 1 hour before to 3 days after the out leg, and its quantity is between 90% and 100% of the out quantity. Each leg pairs once, with the closest in time. A load script writes its own `linkId` values. The Crypto page lists every pair and can unlink one: each leg then stands alone, and Sync does not pair them again (an unlinked leg gets the `linkId` `unlinked:<id>`).
 - **Income.** `Staking`, `Earn`, `Airdrop` and `Mining` records are income at quantity × price (the USD value that day). Each one writes an `IncomeRecord` (tax year from the record date) and opens a lot whose cost is that income.
@@ -317,13 +318,16 @@ Keys live only in the encrypted file (ADR 0002). The Sync summary is saved in `l
 
 The key is a Coinbase CDP key with "view" permission. The browser signs an ES256 JWT for each request (`sub` and `kid` = the key name, `iss` = `cdp`, `exp` = `nbf` + 120 seconds, `uri` = `GET api.coinbase.com<path>`) and posts it to the Worker. It reads `/v2/accounts` and `/v2/accounts/{id}/transactions`, newest first, 100 a page by cursor (`starting_after`). Paging an account stops at a page whose records are each already in the file or of a type that is never saved. The key may be a SEC1 `EC PRIVATE KEY` or a PKCS8 `PRIVATE KEY` in PEM form.
 
-| Coinbase type                                                                      | iFolio record                                       |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `buy`, `sell`, `advanced_trade_fill`, `trade`                                      | `Buy` if the amount is positive, else `Sell`        |
-| `trade` (coin for coin)                                                            | the same, and both legs share `coinbase-trade:<id>` |
-| `send`, `exchange_deposit`, `exchange_withdrawal`, `pro_deposit`, `pro_withdrawal` | `TRANSFER_IN` or `TRANSFER_OUT` by the sign         |
-| `staking_reward`, `inflation_reward`                                               | `Staking`                                           |
-| `earn_payout`, `interest`                                                          | `Earn`                                              |
+| Coinbase type                                                                      | iFolio record                                                 |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `buy`, `sell`, `advanced_trade_fill`, `trade`                                      | `Buy` if the amount is positive, else `Sell`                  |
+| `trade` (coin for coin)                                                            | the same, and both legs share `coinbase-trade:<id>`           |
+| `send`, `exchange_deposit`, `exchange_withdrawal`, `pro_deposit`, `pro_withdrawal` | `TRANSFER_IN` or `TRANSFER_OUT` by the sign                   |
+| `staking_reward`, `inflation_reward`                                               | `Staking`                                                     |
+| `earn_payout`, `interest`                                                          | `Earn`                                                        |
+| `tx` (uncategorized)                                                               | `TRANSFER_IN` or `TRANSFER_OUT` by the sign, to check         |
+| `transfer` (between two Coinbase accounts of the key)                              | no record; a lone leg as `send`                               |
+| `asset_migration` (coin rename)                                                    | linked `TRANSFER_OUT` and `TRANSFER_IN`; a lone leg as `send` |
 
 The USD value is the record's `native_amount`. Coinbase rounds it to cents, so a small reward would get a price of 0 or one that is far off. An income record therefore takes the Yahoo price of the day when Yahoo has one, and any other record takes it when its own price is 0 (`applyMarketPrices`). A record with no price at all is saved with price 0 and counted on the page.
 
@@ -333,7 +337,15 @@ The fiat wallet (USD) is not read, and a record in a fiat currency is not a reco
 
 The `fee` of a buy or a sell is not a field of the v2 transaction. The record's `native_amount` is the amount that left or reached the account, so it already includes any fee, and `fees` on a Coinbase record is 0.
 
-A record that is not completed, not in USD, empty or of another type is skipped and counted by reason on the Crypto page. A live check against a real account showed these types with no rule: `fiat_deposit` and `fiat_withdrawal` (USD is not kept), `staking_transfer` and `retail_eth2_deprecation` (see above), and `asset_migration`, `tx` and `transfer`. The last three are skipped until the user decides what they are. Paging an account stops at a page whose records are each already in the file or of a type that is never saved.
+A record that is not completed, not in USD, empty or of another type is skipped and counted by reason on the Crypto page. A live check against a real account showed these types with no rule: `fiat_deposit` and `fiat_withdrawal` (USD is not kept), and `staking_transfer` and `retail_eth2_deprecation` (see above). Paging an account stops at a page whose records are each already in the file or of a type that is never saved.
+
+Three more types have these rules (decided 2026-12-08):
+
+- **`tx`.** Coinbase calls it "default transaction type, uncategorized". It becomes `TRANSFER_IN` or `TRANSFER_OUT` by the sign, like `send`: with no partner, coins that arrived are a purchase at their USD value and coins that left go with no gain (11.4). It is not income. Sync saves it with `uncategorized: true`, the Sync summary counts it as "uncategorized: check", and the Crypto page lists it. The user keeps it as a transfer or makes coins that arrived `Staking`, `Earn`, `Airdrop` or `Mining`. Income takes the Yahoo price of the day when there is one, and a link to another leg is undone first.
+- **`transfer`.** A move between two of the user's own Coinbase accounts. A leg whose other account (`to` on an out leg, `from` on an in leg) is in `/v2/accounts` is not a record, because both accounts are in the one Coinbase Asset (as `vault_withdrawal`). Two legs that name no account and mirror each other (same coin, opposite amounts, within a minute) are not records either. Both count as `transfer between own Coinbase accounts`. A lone leg whose other account is not in `/v2/accounts` (a removed wallet) counts like `send`.
+- **`asset_migration`.** A token migration: an out leg of the old coin and an in leg of the new coin. Sync pairs an out leg of a known old coin with an in leg of its new coin dated within a minute (`MATIC` to `POL`, `DAI` to `USDS`, `MKR` to `SKY`) and gives both `coinbase-migration:<out id>`. The ledger then moves the lots (11.4, coin migration). A lone leg counts like `send`.
+
+A Coinbase connection keeps `rulesVersion`, the version of these rules at its last Sync. When the rules are newer, the next Sync reads every page of every account once, so records that older rules skipped come in; later Syncs stop paging early again. The field is optional, so the file format stays at schemaVersion 6.
 
 ### 11.8 Etherscan
 
@@ -392,7 +404,7 @@ Chosen as minor and reversible, from the brief and this spec:
 - Yahoo prices are saved as `{ date, close }` only. "Price is old" starts after 7 days.
 - The balance history of a crypto Asset is weekly, then daily for the last 30 days.
 - The Crypto page (`/crypto`) holds Sync, prices, coins, accounts and connections. The report is `/crypto/tax`.
-- Unmapped Coinbase types are skipped and counted, not guessed (`asset_migration`, `tx` and `transfer` showed up in a live check).
+- Unmapped Coinbase types are skipped and counted, not guessed. The user decided `tx`, `transfer` and `asset_migration` on 2026-12-08 (11.7).
 - Staked ETH (`ETH2`) counts as ETH.
 - Income records take the Yahoo price of the day when there is one, because Coinbase rounds USD values to cents.
 - A connection has an optional `startDate`. It is how a loaded history and Sync avoid adding the same records twice.

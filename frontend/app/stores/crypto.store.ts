@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useVaultStore } from './vault.store'
-import { AccountType, AssetKind, Bank, ImportSource, TransactionType, ValuationMode } from '@/types/enums'
+import { AccountType, AssetKind, Bank, CRYPTO_INCOME_TYPES, ImportSource, TransactionType, ValuationMode } from '@/types/enums'
+import type { CryptoIncomeType } from '@/types/enums'
 import type { Account, CoinbaseConnection, EtherscanConnection, ExchangeConnection, PricePoint, Transaction, VaultPayload } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { fetchCoinbaseRecords } from '@/utils/coinbase'
@@ -12,6 +13,7 @@ import type { PriceInfo } from '@/utils/cryptoPrices'
 import { buildCryptoReport, cryptoTaxYears } from '@/utils/cryptoReport'
 import type { CryptoTaxReport } from '@/utils/cryptoReport'
 import {
+  COINBASE_RULES_VERSION,
   applyMarketPrices,
   autoLinkTransfers,
   buildCoinbaseTransactions,
@@ -40,6 +42,8 @@ export interface ConnectionResult {
   skipped: Record<string, number>
   /** Transactions saved with no USD price. */
   withoutPrice: number
+  /** New records the source did not categorize (Coinbase `tx`), saved as transfers for the user to check. */
+  uncategorized: number
   requests: number
   error: string | null
 }
@@ -60,10 +64,27 @@ export interface TransferPair {
   linkId: string
   date: string
   symbol: string
+  /** The coin that arrived. It differs from `symbol` for a coin migration (MATIC to POL). */
+  toSymbol: string
   quantity: number
   fromName: string
   toName: string
 }
+
+/** A synced record that the source did not categorize, as the Crypto page lists it. */
+export interface UncategorizedRecord {
+  id: string
+  externalId: string | null
+  date: string
+  symbol: string
+  quantity: number
+  type: TransactionType
+  accountName: string
+  description: string
+}
+
+/** What the user can make an uncategorized record: income of one kind, or a transfer as Sync saved it. */
+export type RecordCategory = CryptoIncomeType | 'transfer'
 
 export interface CoinRow {
   symbol: string
@@ -204,12 +225,33 @@ export const useCryptoStore = defineStore('crypto', () => {
         linkId,
         date: pair.out.date.slice(0, 10),
         symbol: pair.out.symbol.toUpperCase(),
+        toSymbol: pair.in.symbol.toUpperCase(),
         quantity: Math.abs(pair.out.quantity ?? 0),
         fromName: names.get(pair.out.accountId) ?? 'Unknown',
         toName: names.get(pair.in.accountId) ?? 'Unknown',
       })
     }
     return pairs.sort((a, b) => b.date.localeCompare(a.date))
+  })
+
+  const uncategorizedRecords = computed<UncategorizedRecord[]>(() => {
+    const p = vault.payload
+    if (!p) return []
+    const ids = cryptoAccountIds(p)
+    const names = new Map(p.assets.map((a) => [a.id, a.displayName]))
+    return p.transactions
+      .filter((tx) => tx.uncategorized === true && ids.has(tx.accountId))
+      .map((tx) => ({
+        id: tx.id,
+        externalId: tx.externalId,
+        date: tx.date,
+        symbol: tx.symbol.toUpperCase(),
+        quantity: Math.abs(tx.quantity ?? 0),
+        type: tx.type,
+        accountName: names.get(tx.accountId) ?? 'Unknown',
+        description: tx.description,
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date))
   })
 
   const warnings = computed<LedgerWarning[]>(() => (vault.payload ? computeCryptoLedger(vault.payload).warnings : []))
@@ -468,6 +510,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       duplicates: 0,
       skipped: {},
       withoutPrice: 0,
+      uncategorized: 0,
       requests: 0,
       error: null,
     }
@@ -479,8 +522,9 @@ export const useCryptoStore = defineStore('crypto', () => {
 
       if (connection.provider === 'coinbase') {
         progress.value = `Reading ${accountName} from Coinbase…`
-        const fetched = await fetchCoinbaseRecords(connection, ctx, known)
-        const built = buildCoinbaseTransactions(fetched.records, connection.accountId)
+        const fullRead = (connection.rulesVersion ?? 0) < COINBASE_RULES_VERSION
+        const fetched = await fetchCoinbaseRecords(connection, ctx, known, { fullRead })
+        const built = buildCoinbaseTransactions(fetched.records, connection.accountId, { coinbaseAccountIds: new Set(fetched.accountIds) })
         incoming = keepFromStartDate(built.transactions, connection.startDate, built.skipped)
         result.skipped = built.skipped
         result.requests = fetched.requests
@@ -524,6 +568,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       const { fresh, duplicates } = onlyNew(incoming, known)
       result.added = fresh.length
       result.duplicates = duplicates
+      result.uncategorized = fresh.filter((tx) => tx.uncategorized).length
       const now = new Date().toISOString()
 
       vault.mutatePayload((payload) => {
@@ -532,6 +577,7 @@ export const useCryptoStore = defineStore('crypto', () => {
         if (stored) {
           stored.lastSyncedAt = now
           if (stored.provider === 'etherscan') stored.lastBlock = Math.max(stored.lastBlock, lastBlock)
+          if (stored.provider === 'coinbase') stored.rulesVersion = COINBASE_RULES_VERSION
         }
       })
     } catch (err) {
@@ -626,6 +672,31 @@ export const useCryptoStore = defineStore('crypto', () => {
     })
   }
 
+  /**
+   * Settle an uncategorized record. `transfer` keeps it as Sync saved it. An income type makes coins that arrived
+   * income at the Yahoo price of the day (else the record's own price); a link to another leg is undone first.
+   */
+  function categorizeRecord(transactionId: string, category: RecordCategory): void {
+    vault.mutatePayload((p) => {
+      const tx = p.transactions.find((t) => t.id === transactionId && t.uncategorized === true)
+      if (!tx) throw new Error('Record not found.')
+      if (category !== 'transfer') {
+        if (!(CRYPTO_INCOME_TYPES as readonly string[]).includes(category)) throw new Error('Choose Staking, Earn, Mining or Airdrop.')
+        if (tx.type !== TransactionType.TRANSFER_IN) throw new Error('Only coins that arrived can be income.')
+        if (tx.linkId) {
+          for (const other of p.transactions) {
+            if (other.id !== tx.id && other.linkId === tx.linkId) other.linkId = `unlinked:${other.id}`
+          }
+          tx.linkId = null
+        }
+        tx.type = category
+        applyMarketPrices([tx], buildPriceLookup(p))
+      }
+      tx.uncategorized = false
+      recalculateDerivedDataFromTransactions(p)
+    })
+  }
+
   return {
     state,
     progress,
@@ -649,5 +720,7 @@ export const useCryptoStore = defineStore('crypto', () => {
     refreshPrices,
     syncAll,
     unlinkTransfer,
+    uncategorizedRecords,
+    categorizeRecord,
   }
 })

@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CryptoConnections from '~/components/crypto/CryptoConnections.vue'
 import CryptoTransfers from '~/components/crypto/CryptoTransfers.vue'
+import CryptoUncategorized from '~/components/crypto/CryptoUncategorized.vue'
 import CryptoPage from '~/pages/crypto/index.vue'
 import CryptoTaxPage from '~/pages/crypto/tax.vue'
 import { useCryptoStore } from '~/stores/crypto.store'
@@ -147,6 +148,7 @@ describe('crypto page', () => {
           duplicates: 2,
           skipped: { fiat_deposit: 3 },
           withoutPrice: 0,
+          uncategorized: 2,
           requests: 5,
           error: null,
         },
@@ -158,7 +160,7 @@ describe('crypto page', () => {
     wrapper = mount(CryptoPage, { global: { stubs } })
 
     const text = wrapper.find('[data-testid="sync-result"]').text()
-    expect(text).toContain('4 added, 2 already in the file, skipped 3 fiat_deposit')
+    expect(text).toContain('4 added, 2 already in the file, skipped 3 fiat_deposit, 2 uncategorized: check')
     expect(text).toContain('Yahoo has no price for OBSCURE')
     expect(text).toContain('1 transfer(s)')
     expect(text).toContain('Could not read the price of SLOW')
@@ -288,12 +290,79 @@ describe('crypto transfers', () => {
     expect(useVaultStore().payload!.transactions.filter((t) => t.linkId === 'L1')).toHaveLength(2)
   })
 
+  it('names both coins of a coin migration', () => {
+    useVaultStore().payload!.transactions = [
+      cryptoTx({ accountId: 'w1', type: OUT, symbol: 'MATIC', quantity: 10, price: 0.4, date: '2025-10-15T14:00:00', linkId: 'coinbase-migration:m' }),
+      cryptoTx({ accountId: 'w1', type: IN, symbol: 'POL', quantity: 10, price: 0.4, date: '2025-10-15T14:00:02', linkId: 'coinbase-migration:m' }),
+    ]
+
+    wrapper = mount(CryptoTransfers, { global: { stubs } })
+
+    expect(wrapper.find('[data-testid="transfers"]').text()).toContain('10 MATIC → POL (coin migration)')
+  })
+
   it('shows nothing when there are no transfers', () => {
     useVaultStore().payload!.transactions = []
 
     wrapper = mount(CryptoTransfers, { global: { stubs } })
 
     expect(wrapper.find('[data-testid="transfers"]').exists()).toBe(false)
+  })
+})
+
+describe('uncategorized records', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    unlock((payload) => {
+      payload.transactions.push(
+        cryptoTx({ id: 'u-in', accountId: 'w1', type: IN, symbol: 'BTC', quantity: 0.01, price: 30000, date: '2024-04-01T12:00:00', uncategorized: true }),
+        cryptoTx({ id: 'u-out', accountId: 'w1', type: OUT, symbol: 'BTC', quantity: 0.001, price: 30000, date: '2024-04-02T12:00:00', uncategorized: true }),
+      )
+    })
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  function buttonsOf(testId: string) {
+    return wrapper!.find(`[data-testid="${testId}"]`).findAll('button')
+  }
+
+  it('lists each record with the choices it allows', () => {
+    wrapper = mount(CryptoUncategorized, { global: { stubs } })
+
+    const text = wrapper.find('[data-testid="uncategorized"]').text()
+    expect(text).toContain('0.01 BTC')
+    expect(buttonsOf('uncategorized-u-in').map((b) => b.text())).toEqual(['Keep as transfer', 'Staking', 'Earn', 'Airdrop', 'Mining'])
+    expect(buttonsOf('uncategorized-u-out').map((b) => b.text())).toEqual(['Keep as transfer'])
+  })
+
+  it('makes a record income when the user picks a type', async () => {
+    wrapper = mount(CryptoUncategorized, { global: { stubs } })
+
+    await buttonsOf('uncategorized-u-in')
+      .find((b) => b.text() === 'Mining')!
+      .trigger('click')
+
+    const payload = useVaultStore().payload!
+    expect(payload.transactions.find((t) => t.id === 'u-in')).toMatchObject({ type: TransactionType.Mining, uncategorized: false })
+    expect(wrapper.find('[data-testid="uncategorized-u-in"]').exists()).toBe(false)
+  })
+
+  it('shows nothing when every record is settled', async () => {
+    wrapper = mount(CryptoUncategorized, { global: { stubs } })
+
+    for (const id of ['u-in', 'u-out']) {
+      await buttonsOf(`uncategorized-${id}`)
+        .find((b) => b.text() === 'Keep as transfer')!
+        .trigger('click')
+    }
+
+    expect(wrapper.find('[data-testid="uncategorized"]').exists()).toBe(false)
   })
 })
 

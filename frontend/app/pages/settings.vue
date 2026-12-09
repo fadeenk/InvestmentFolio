@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useAccountFilter } from '~/composables/useAccountFilter'
 import { maskAccountNumber } from '~/utils/accounts'
 import { useDataStore } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
@@ -68,15 +69,20 @@ const importStatusLabel = computed(() => {
   return 'Idle'
 })
 
-const orderedAccounts = computed(() => dataStore.allAccounts)
+// The import list and the account list hide closed accounts like the account filters; the import choice resets when hidden.
+const { accounts: orderedAccounts, showClosed, closedCount } = useAccountFilter(importAccountId)
 
 const accountOptions = computed(() => {
+  // A saved default that is now hidden stays in the list, so the menu does not go blank.
+  const saved = displayPreferences.value.defaultAccountFilter
+  const shownIds = new Set(orderedAccounts.value.map((a) => a.id))
+  const listed = dataStore.allAccounts.filter((a) => a.id === saved || shownIds.has(a.id))
   return [
     {
       id: 'ALL',
       label: 'All accounts',
     },
-    ...dataStore.allAccounts.map((account) => ({
+    ...listed.map((account) => ({
       id: account.id,
       label: account.displayName,
     })),
@@ -152,19 +158,19 @@ function addAccount(): void {
   resetForm()
 }
 
+/** Swap the account with its shown neighbour. The order covers every account, so a hidden closed account keeps its place. */
 function moveAccount(accountId: string, direction: -1 | 1): void {
-  const accountIds = orderedAccounts.value.map((a) => a.id)
-  const index = accountIds.findIndex((id) => id === accountId)
-  if (index === -1) return
-  const target = index + direction
-  if (target < 0 || target >= accountIds.length) return
+  const shownIds = orderedAccounts.value.map((a) => a.id)
+  const neighbourId = shownIds[shownIds.indexOf(accountId) + direction]
+  if (!shownIds.includes(accountId) || neighbourId === undefined) return
 
-  const idAtIndex = accountIds[index]
-  const idAtTarget = accountIds[target]
-  if (idAtIndex === undefined || idAtTarget === undefined) return
+  const accountIds = dataStore.allAccounts.map((a) => a.id)
+  const index = accountIds.indexOf(accountId)
+  const target = accountIds.indexOf(neighbourId)
+  if (index === -1 || target === -1) return
 
-  accountIds[index] = idAtTarget
-  accountIds[target] = idAtIndex
+  accountIds[index] = neighbourId
+  accountIds[target] = accountId
 
   dataStore.reorderAccounts(accountIds)
 }
@@ -330,7 +336,7 @@ async function changePassphrase(): Promise<void> {
       <div class="mt-3 grid gap-3 md:grid-cols-2">
         <USelect
           v-model="importAccountId"
-          :items="[{ label: 'Select account', value: null }, ...dataStore.allAccounts.map((a) => ({ label: a.displayName, value: a.id }))]"
+          :items="[{ label: 'Select account', value: null }, ...orderedAccounts.map((a) => ({ label: a.displayName, value: a.id }))]"
           aria-label="Select account for import"
           size="xs"
           variant="outline"
@@ -405,9 +411,17 @@ async function changePassphrase(): Promise<void> {
 
     <!-- Account management section -->
     <section>
-      <h2 class="text-2xs mb-3 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Account management</h2>
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-2xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Account management</h2>
+        <USwitch v-if="closedCount > 0" v-model="showClosed" size="xs" :label="`Show closed accounts (${closedCount})`" aria-label="Show closed accounts" />
+      </div>
       <div class="space-y-2">
-        <div v-for="(account, index) in orderedAccounts" :key="account.id" class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2">
+        <div
+          v-for="(account, index) in orderedAccounts"
+          :key="account.id"
+          class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2"
+          data-testid="managed-account"
+        >
           <div class="flex items-center justify-between gap-2">
             <div>
               <p class="text-sm font-medium text-(--ui-text)">{{ account.displayName }}</p>

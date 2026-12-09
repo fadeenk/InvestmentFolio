@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AccountType, AssetKind, Bank, ValuationMode } from '~/types/enums'
+import { AccountType, AssetKind, Bank, Metal, ValuationMode, WeightUnit } from '~/types/enums'
 import type { Asset, Debt, Valuation } from '~/types/vault'
 import { buildAfterTax } from '~/utils/afterTax'
 import { buildItemsCsv, buildValuationsCsv, toCsv } from '~/utils/exportCsv'
@@ -130,7 +130,7 @@ describe('buildItemsCsv', () => {
     const rows = lines(csvFor(sample()))
 
     expect(rows[0]).toBe(
-      'Type,Kind,Name,Owner,Share %,Investable,In total,Market value,Counted value,After-tax counted value,Value date,Closed on,Interest rate %,Notes',
+      'Type,Kind,Name,Owner,Share %,Investable,In total,Market value,Counted value,After-tax counted value,Value date,Closed on,Interest rate %,Metal,Purity %,Weight (g),Bought on,Cost,Sold price,Net,Notes',
     )
     expect(rows).toHaveLength(1 + 4 + 1)
   })
@@ -139,18 +139,18 @@ describe('buildItemsCsv', () => {
     const rows = lines(csvFor(sample()))
 
     // Half of a house worth 400,000 counts 200,000; the sale cost of 8% leaves 184,000. A note that starts with = gets an apostrophe.
-    expect(rows).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,184000,2025-06-01,,,"\'=HYPERLINK(""x"")"')
+    expect(rows).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,184000,2025-06-01,,,,,,,,,,"\'=HYPERLINK(""x"")"')
   })
 
   it('marks an Asset shown under the total or closed as not in the total, and leaves the after-tax value of a closed Asset empty', () => {
     const rows = lines(csvFor(sample()))
 
-    expect(rows).toContain('Asset,Money lent out,Sample loan,Me,100,No,No,500,500,500,2025-06-01,,,')
-    expect(rows).toContain('Asset,Vehicle,Sample sold car,Me,100,No,No,0,0,,,2025-02-01,,')
+    expect(rows).toContain('Asset,Money lent out,Sample loan,Me,100,No,No,500,500,500,2025-06-01,,,,,,,,,,')
+    expect(rows).toContain('Asset,Vehicle,Sample sold car,Me,100,No,No,0,0,,,2025-02-01,,,,,,,,,')
   })
 
   it('writes a Debt with its balance', () => {
-    expect(lines(csvFor(sample()))).toContain('Debt,Debt,Sample mortgage,Me,100,No,Yes,300000,300000,,2025-06-01,,2.625,')
+    expect(lines(csvFor(sample()))).toContain('Debt,Debt,Sample mortgage,Me,100,No,Yes,300000,300000,,2025-06-01,,2.625,,,,,,,,')
   })
 
   it('marks a closed Debt as not in the total', () => {
@@ -166,7 +166,7 @@ describe('buildItemsCsv', () => {
       notes: '',
     })
 
-    expect(lines(csvFor(input))).toContain('Debt,Debt,Sample paid-off loan,Me,100,No,No,0,0,,,2025-03-01,,')
+    expect(lines(csvFor(input))).toContain('Debt,Debt,Sample paid-off loan,Me,100,No,No,0,0,,,2025-03-01,,,,,,,,,')
   })
 
   it('leaves out account numbers', () => {
@@ -176,7 +176,39 @@ describe('buildItemsCsv', () => {
   it('works with no after-tax result', () => {
     const csv = buildItemsCsv(buildNetWorth(sample(), TODAY, TODAY), null)
 
-    expect(lines(csv)).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,,2025-06-01,,,"\'=HYPERLINK(""x"")"')
+    expect(lines(csv)).toContain('Asset,Property,"Sample house, ""main""",Me,50,No,Yes,400000,200000,,2025-06-01,,,,,,,,,,"\'=HYPERLINK(""x"")"')
+  })
+
+  it('writes the metal, purchase, sale and net of jewelry', () => {
+    const input = sample()
+    const jewelry = (id: string, displayName: string, extra: Partial<Asset>): Asset =>
+      ({
+        id,
+        kind: AssetKind.PreciousMetals,
+        displayName,
+        ownerId: 'o1',
+        sharePct: 100,
+        investable: false,
+        valuationMode: ValuationMode.Calculated,
+        currency: 'USD',
+        closedOn: null,
+        notes: '',
+        ...extra,
+      }) as Asset
+    input.assets.push(
+      jewelry('ring', 'Sample ring', {
+        metal: { metal: Metal.Gold, weight: 10, unit: WeightUnit.Gram, purityPct: 87.5 },
+        purchasedOn: '2020-03-01',
+        purchaseCost: 600,
+      }),
+      jewelry('chain', 'Sample sold chain', { valuationMode: ValuationMode.Typed, closedOn: '2025-01-10', purchaseCost: 900, soldPrice: 1250 }),
+    )
+    // 3110.34768 per troy ounce is 100 per gram of pure gold, so the ring is worth 875.
+    const snapshot = buildNetWorth({ ...input, priceHistory: { 'GC=F': [{ date: '2025-06-30', close: 3110.34768 }] } }, TODAY, TODAY)
+    const rows = lines(buildItemsCsv(snapshot, null))
+
+    expect(rows).toContain('Asset,Precious metals,Sample ring,Me,100,No,Yes,875,875,,2025-06-30,,,Gold,87.5,10,2020-03-01,600,,275,')
+    expect(rows).toContain('Asset,Precious metals,Sample sold chain,Me,100,No,No,0,0,,,2025-01-10,,,,,,900,1250,350,')
   })
 })
 

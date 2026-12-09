@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore } from '~/stores/data.store'
 import { TransactionType } from '~/types/enums'
 import type { IncomeRecord } from '~/types/vault'
@@ -10,7 +11,7 @@ const selectedYear = computed({
   get: () => dataStore.selectedYear,
   set: (year: number) => dataStore.setSelectedTaxYear(year),
 })
-const selectedAccountId = ref<string>('ALL')
+const { selected: selectedAccountId, showClosed, items: accountItems, closedCount } = useAccountFilter(ref<string | null>(null))
 
 const availableYears = computed(() => {
   if (dataStore.availableYears.length > 0) return dataStore.availableYears
@@ -138,7 +139,7 @@ function monthLabel(month: number): string {
     </div>
 
     <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-      <div class="grid gap-3 sm:grid-cols-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
         <USelect
           v-model="selectedYear"
           :items="availableYears.map((y) => ({ label: String(y), value: y }))"
@@ -146,15 +147,9 @@ function monthLabel(month: number): string {
           size="xs"
           variant="outline"
           color="neutral"
+          class="w-32"
         />
-        <USelect
-          v-model="selectedAccountId"
-          :items="[{ label: 'All accounts', value: 'ALL' }, ...dataStore.allAccounts.map((a) => ({ label: a.displayName, value: a.id }))]"
-          aria-label="Filter by account"
-          size="xs"
-          variant="outline"
-          color="neutral"
-        />
+        <AccountFilter v-model:selected="selectedAccountId" v-model:show-closed="showClosed" :items="accountItems" :closed-count="closedCount" />
       </div>
     </div>
 

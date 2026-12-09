@@ -6,7 +6,7 @@ import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
-import { buildJewelry, goldPricePerGram, isJewelry } from '~/utils/jewelry'
+import { buildJewelry, goldPricePerGram, isJewelry, silverPricePerGram } from '~/utils/jewelry'
 import { METAL_LABELS } from '~/utils/metals'
 import type { AssetLine } from '~/utils/netWorth'
 
@@ -25,6 +25,7 @@ function byKindThenName(a: AssetLine, b: AssetLine): number {
 // Jewelry has its own section, held and sold items both.
 const jewelry = computed(() => buildJewelry(snapshot.value.assets))
 const goldPerGram = computed(() => goldPricePerGram(vault.payload?.priceHistory))
+const silverPerGram = computed(() => silverPricePerGram(vault.payload?.priceHistory))
 const hasJewelry = computed(() => jewelry.value.rows.length > 0)
 const countedAssets = computed(() => snapshot.value.assets.filter((l) => !l.isClosed && !l.belowTotal && !isJewelry(l.asset)).sort(byKindThenName))
 const belowTotalAssets = computed(() => snapshot.value.assets.filter((l) => !l.isClosed && l.belowTotal).sort(byKindThenName))
@@ -124,6 +125,16 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
           <UButton label="Update balances" icon="i-lucide-refresh-cw" size="xs" color="primary" to="/net-worth/update" />
           <UButton label="Add asset" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="openForm('asset')" />
           <UButton label="Add debt" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="openForm('debt')" />
+          <!-- The Jewelry section has this button once a piece exists. -->
+          <UButton
+            v-if="!hasJewelry"
+            label="Add jewelry"
+            icon="i-lucide-plus"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            @click="openForm('asset', null, true)"
+          />
         </div>
       </div>
 
@@ -165,6 +176,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         v-if="hasJewelry"
         :section="jewelry"
         :gold-per-gram="goldPerGram"
+        :silver-per-gram="silverPerGram"
         @edit="openForm('asset', $event)"
         @add="openForm('asset', null, true)"
       />

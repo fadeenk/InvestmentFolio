@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useUiStore } from '~/stores/ui'
-import type { JewelrySection } from '~/utils/jewelry'
-import { karatOf } from '~/utils/jewelry'
+import type { JewelryRow, JewelrySection } from '~/utils/jewelry'
 import { METAL_LABELS } from '~/utils/metals'
 
 defineProps<{
   section: JewelrySection
   /** Gold per gram from the newest saved close, or null when none is saved. */
   goldPerGram: { k24: number; k21: number; asOf: string } | null
+  /** Pure silver per gram from the newest saved close, or null when none is saved. */
+  silverPerGram: { perGram: number; asOf: string } | null
 }>()
 
 const emit = defineEmits<{ edit: [id: string]; add: [] }>()
@@ -16,10 +17,9 @@ const ui = useUiStore()
 
 const GRAMS = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
-function purityLabel(purityPct: number | null): string {
-  if (purityPct === null) return ''
-  const karat = karatOf(purityPct)
-  return karat === null ? `${purityPct}%` : `${karat}K (${purityPct}%)`
+function purityLabel(row: JewelryRow): string {
+  if (row.purityPct === null) return ''
+  return row.karat === null ? `${row.purityPct}%` : `${row.karat}K (${row.purityPct}%)`
 }
 
 function money(value: number | null): string {
@@ -41,6 +41,9 @@ const NUM = 'px-3 py-2.5 text-right font-[var(--font-mono)] whitespace-nowrap'
       <div class="flex flex-wrap items-center gap-3 text-xs text-(--ui-text-muted)">
         <span v-if="goldPerGram" data-testid="gold-per-gram">
           Gold per gram: 24K {{ formatCurrency(goldPerGram.k24) }} &middot; 21K {{ formatCurrency(goldPerGram.k21) }} ({{ ui.formatDate(goldPerGram.asOf) }})
+        </span>
+        <span v-if="silverPerGram" data-testid="silver-per-gram">
+          Silver per gram: {{ formatCurrency(silverPerGram.perGram) }} ({{ ui.formatDate(silverPerGram.asOf) }})
         </span>
         <UButton label="Add jewelry" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="emit('add')" />
       </div>
@@ -78,7 +81,7 @@ const NUM = 'px-3 py-2.5 text-right font-[var(--font-mono)] whitespace-nowrap'
                   <template v-else>Typed value</template>
                 </p>
               </td>
-              <td class="px-3 py-2.5 whitespace-nowrap">{{ purityLabel(row.purityPct) }}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap">{{ purityLabel(row) }}</td>
               <td :class="NUM">{{ row.grams === null ? '' : GRAMS.format(row.grams) }}</td>
               <td class="px-3 py-2.5 whitespace-nowrap">{{ date(row.purchasedOn) }}</td>
               <td :class="NUM">{{ money(row.cost) }}</td>

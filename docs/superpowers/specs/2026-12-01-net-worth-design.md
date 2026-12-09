@@ -620,6 +620,7 @@ The Dashboard and Positions pages filter by account. The filter is one menu with
 - The Portfolio value and Performance charts always sum every account, so hiding a closed account does not drop its balances from before it closed. The overview cards, the Allocation chart and the Income chart also count every account: a closed account holds nothing today, and its past income is real.
 - The switch "Show closed accounts (n)" shows them again. It appears only when an account is closed. The choice is saved in the browser, not in the file.
 - When the selected account becomes hidden, the filter goes back to all accounts.
+- The same switch hides closed accounts in the account filters of the Transactions and Income pages (each page keeps its own choice), and in the Settings account list and import list. Moving an account up or down in Settings swaps it with the next shown account, so a hidden account keeps its place. The Settings default account filter keeps a saved account that is closed, so the menu does not go blank.
 - The main column of the layout can shrink below the width of its content (`min-w-0`), so a wide child cannot push the page past the screen.
 - A Playwright test (`frontend/e2e/accounts-layout.e2e.ts`) opens a made-up file with many long account names and checks that each control's right edge is inside the filter bar, the bar inside the page column and the column inside the window.
 
@@ -649,4 +650,7 @@ Jewelry is a precious-metals Asset with its investable flag off (ADR 0003). The 
 - **Value.** A weighed item is priced as in 15.3, but only on and after its purchase date. Before it, the item uses its typed Valuations (usually none, so 0). A sold item is worth 0 from its sale date, as any closed Asset.
 - **Net.** Net is empty when the cost is not known, and for a sold item with no sold price. It is not taxed: the after-tax view keeps jewelry at market value (16).
 - **Totals and breakdowns.** Nothing changes: jewelry counts in Net worth, not in Investable assets, and is "Other" in the asset-class breakdown.
-- **Not in this Task.** The Net worth CSV has no purchase or sale columns yet. Silver jewelry is priced, but the header shows only the gold price per gram.
+- **CSV.** The Net worth CSV has the columns Metal, Purity %, Weight (g), Bought on, Cost, Sold price and Net, before Notes. They are filled for every precious-metals Asset, with the values of the Jewelry section; the sale date is "Closed on".
+- **Silver.** The section header also shows the price per gram of pure silver from the newest saved `SI=F` close. Karat is for gold only: a silver item shows its purity in percent, and the form's purity help for silver gives no karat.
+- **Before the first piece.** While the file has no jewelry, the page header has the button "Add jewelry". After the first piece, the button is in the Jewelry section.
+- **No value yet.** A held item with no value yet (no Valuation, or no price on or after its purchase date) has an empty Net.

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { createColumnHelper, createTable, getCoreRowModel } from '@tanstack/table-core'
+import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore } from '~/stores/data.store'
 import { useUiStore } from '~/stores/ui'
 import type { ImportSource } from '~/types/enums'
@@ -42,7 +43,7 @@ const dataStore = useDataStore()
 const uiStore = useUiStore()
 
 const activeTab = ref<TransactionTab>('ALL')
-const selectedAccountId = ref<string>('ALL')
+const { selected: selectedAccountId, showClosed, items: accountItems, closedCount } = useAccountFilter(ref<string | null>(null))
 const selectedType = ref<string>('ALL')
 const symbolFilter = ref('')
 const dateFrom = ref('')
@@ -349,17 +350,9 @@ function deleteTransaction(id: string): void {
       />
     </div>
 
-    <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-        <USelect
-          v-model="selectedAccountId"
-          :items="[{ label: 'All', value: 'ALL' }, ...dataStore.allAccounts.map((a) => ({ label: a.displayName, value: a.id }))]"
-          placeholder="Account"
-          aria-label="Filter by account"
-          size="xs"
-          variant="outline"
-          color="neutral"
-        />
+    <div class="space-y-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
+      <AccountFilter v-model:selected="selectedAccountId" v-model:show-closed="showClosed" :items="accountItems" :closed-count="closedCount" />
+      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <USelect
           v-model="selectedType"
           :items="[{ label: 'All', value: 'ALL' }, ...typeOptions.map((t) => ({ label: t, value: t }))]"

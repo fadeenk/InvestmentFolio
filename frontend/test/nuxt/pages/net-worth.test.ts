@@ -168,6 +168,54 @@ describe('net worth page', () => {
     expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$85,875.00')
   })
 
+  it('offers Add jewelry before the first piece exists, and only in the Jewelry section after', () => {
+    seed()
+
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+    expect(wrapper.findAll('button').filter((b) => b.text() === 'Add jewelry')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="jewelry"]').exists()).toBe(false)
+
+    useNetWorthStore().addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample ring', investable: false })
+    wrapper.unmount()
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const addButtons = wrapper.findAll('button').filter((b) => b.text() === 'Add jewelry')
+    expect(addButtons).toHaveLength(1)
+    expect(
+      wrapper
+        .find('[data-testid="jewelry"]')
+        .findAll('button')
+        .some((b) => b.text() === 'Add jewelry'),
+    ).toBe(true)
+  })
+
+  it('shows the silver price next to the gold price, no karat for silver, and no Net for a piece with no value yet', () => {
+    seed()
+    const store = useNetWorthStore()
+    const vault = useVaultStore()
+    // 31.1034768 per troy ounce is 1 per gram of pure silver.
+    vault.payload!.priceHistory['SI=F'] = [{ date: '2025-06-01', close: 31.1034768 }]
+    vault.payload!.priceHistory['GC=F'] = [{ date: '2025-06-01', close: 3110.34768 }]
+    store.addAsset({
+      kind: AssetKind.PreciousMetals,
+      displayName: 'Sample silver tray',
+      investable: false,
+      metal: { metal: Metal.Silver, weight: 500, unit: WeightUnit.Gram, purityPct: 100 },
+      purchaseCost: 300,
+    })
+    store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample new ring', investable: false, purchaseCost: 200 })
+
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const section = wrapper.find('[data-testid="jewelry"]')
+    expect(section.find('[data-testid="silver-per-gram"]').text()).toContain('Silver per gram: $1.00')
+    const rows = section.findAll('[data-testid="jewelry-row"]')
+    expect(rows.map((r) => r.find('p').text())).toEqual(['Sample new ring', 'Sample silver tray'])
+    expect(rows[1]!.text()).toContain('100%')
+    expect(rows[1]!.text()).not.toContain('24K')
+    expect(section.findAll('[data-testid="jewelry-net"]').map((c) => c.text())).toEqual(['', '$200.00'])
+  })
+
   it('shows the Update balances button', () => {
     seed()
 

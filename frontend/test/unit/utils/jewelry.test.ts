@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AssetKind, Metal, ValuationMode, WeightUnit } from '~/types/enums'
 import type { OtherAsset, PricePoint } from '~/types/vault'
-import { buildJewelry, goldPricePerGram, isJewelry, karatOf } from '~/utils/jewelry'
+import { buildJewelry, goldPricePerGram, isJewelry, karatOf, silverPricePerGram } from '~/utils/jewelry'
 import { METAL_SYMBOLS } from '~/utils/metals'
 import { buildNetWorth } from '~/utils/netWorth'
 import type { NetWorthInput } from '~/utils/netWorth'
@@ -83,6 +83,22 @@ describe('buildJewelry', () => {
     expect(rows.map((r) => r.net)).toEqual([null, null])
   })
 
+  it('leaves the net empty for a held item that has no value yet', () => {
+    const { rows } = section([metals('n', 'Sample new ring', { purchaseCost: 200 })])
+
+    expect(rows[0]).toMatchObject({ cost: 200, net: null })
+  })
+
+  it('gives a karat only to gold: a silver piece has none', () => {
+    const silver = { valuationMode: ValuationMode.Calculated, metal: { metal: Metal.Silver, weight: 50, unit: WeightUnit.Gram, purityPct: 100 } }
+    const { rows } = section([metals('g', 'Sample gold ring', weighed(5, 87.5)), metals('s', 'Sample silver tray', silver)])
+
+    expect(rows.map((r) => [r.line.asset.displayName, r.karat])).toEqual([
+      ['Sample gold ring', 21],
+      ['Sample silver tray', null],
+    ])
+  })
+
   it('keeps a typed item with no weight, valued by its Valuation', () => {
     const { rows } = section([metals('t', 'Sample watch', { purchaseCost: 300 })], [{ id: 'v', itemId: 't', date: '2026-01-01', value: 450 }])
 
@@ -137,5 +153,23 @@ describe('goldPricePerGram', () => {
 
   it('is null when no gold price is saved', () => {
     expect(goldPricePerGram({})).toBeNull()
+  })
+})
+
+describe('silverPricePerGram', () => {
+  it('gives pure silver per gram from the newest saved close', () => {
+    // 31.1034768 per troy ounce is 1 per gram.
+    const prices = {
+      [METAL_SYMBOLS[Metal.Silver]]: [
+        { date: '2026-06-09', close: 30 },
+        { date: '2026-06-10', close: 31.1034768 },
+      ],
+    }
+
+    expect(silverPricePerGram(prices)).toEqual({ perGram: 1, asOf: '2026-06-10' })
+  })
+
+  it('is null when no silver price is saved', () => {
+    expect(silverPricePerGram(GOLD_PRICES)).toBeNull()
   })
 })

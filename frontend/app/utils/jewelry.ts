@@ -22,6 +22,8 @@ export interface JewelryRow {
   metal: Metal | null
   /** Percent of pure metal; null when the item has no weight. */
   purityPct: number | null
+  /** Karat of a gold item whose purity is a whole karat; null for any other metal or purity. */
+  karat: number | null
   /** Weight in grams; null when the item has no weight. */
   grams: number | null
   purchasedOn: string | null
@@ -31,7 +33,10 @@ export interface JewelryRow {
   isSold: boolean
   soldOn: string | null
   soldPrice: number | null
-  /** Sold price (or today's value of an item still held) minus cost; null without a cost, or for a sold item with no sold price. */
+  /**
+   * Sold price (or today's value of an item still held) minus cost; null without a cost, for a sold item with
+   * no sold price, and for a held item with no value yet.
+   */
   net: number | null
 }
 
@@ -48,31 +53,35 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-/** The Jewelry rows of a snapshot. Sold items are the closed ones; `closedOn` is the sale date. */
-export function buildJewelry(lines: readonly AssetLine[]): JewelrySection {
-  const rows: JewelryRow[] = []
-  for (const line of lines) {
-    const { asset } = line
-    if (!isJewelry(asset) || isAccountAsset(asset)) continue
-    const holding = metalOf(asset)
-    const grams = holding ? (holding.unit === WeightUnit.Gram ? holding.weight : holding.weight * GRAMS_PER_TROY_OUNCE) : null
-    const cost = asset.purchaseCost ?? null
-    const soldPrice = line.isClosed ? (asset.soldPrice ?? null) : null
-    const endValue = line.isClosed ? soldPrice : line.value
-    rows.push({
-      line,
-      metal: holding?.metal ?? null,
-      purityPct: holding?.purityPct ?? null,
-      grams: grams === null ? null : round2(grams),
-      purchasedOn: asset.purchasedOn ?? null,
-      cost,
-      costPerGram: cost !== null && grams ? round2(cost / grams) : null,
-      isSold: line.isClosed,
-      soldOn: line.isClosed ? asset.closedOn : null,
-      soldPrice,
-      net: cost !== null && endValue !== null ? round2(endValue - cost) : null,
-    })
+/** The Jewelry row of one precious-metals line: weight, purchase, sale and net. Sold means closed; `closedOn` is the sale date. */
+export function jewelryRow(line: AssetLine): JewelryRow {
+  const { asset } = line
+  const other = isAccountAsset(asset) ? null : asset
+  const holding = other ? metalOf(other) : undefined
+  const grams = holding ? (holding.unit === WeightUnit.Gram ? holding.weight : holding.weight * GRAMS_PER_TROY_OUNCE) : null
+  const cost = other?.purchaseCost ?? null
+  const soldPrice = line.isClosed ? (other?.soldPrice ?? null) : null
+  // An item still held with no value yet (no Valuation, or no price on its dates) has no end value to compare.
+  const endValue = line.isClosed ? soldPrice : line.asOf === null ? null : line.value
+  return {
+    line,
+    metal: holding?.metal ?? null,
+    purityPct: holding?.purityPct ?? null,
+    karat: holding?.metal === Metal.Gold ? karatOf(holding.purityPct) : null,
+    grams: grams === null ? null : round2(grams),
+    purchasedOn: other?.purchasedOn ?? null,
+    cost,
+    costPerGram: cost !== null && grams ? round2(cost / grams) : null,
+    isSold: line.isClosed,
+    soldOn: line.isClosed ? asset.closedOn : null,
+    soldPrice,
+    net: cost !== null && endValue !== null ? round2(endValue - cost) : null,
   }
+}
+
+/** The Jewelry rows of a snapshot. */
+export function buildJewelry(lines: readonly AssetLine[]): JewelrySection {
+  const rows = lines.filter((line) => isJewelry(line.asset) && !isAccountAsset(line.asset)).map(jewelryRow)
   rows.sort((a, b) => Number(a.isSold) - Number(b.isSold) || a.line.asset.displayName.localeCompare(b.line.asset.displayName))
   const held = rows.filter((r) => !r.isSold)
   return {
@@ -86,6 +95,12 @@ export function buildJewelry(lines: readonly AssetLine[]): JewelrySection {
 export function karatOf(purityPct: number): number | null {
   const karat = (purityPct * 24) / 100
   return Math.abs(karat - Math.round(karat)) < 0.05 ? Math.round(karat) : null
+}
+
+/** The newest saved price per gram of pure silver, or null when no silver price is saved. */
+export function silverPricePerGram(priceHistory: Record<string, PricePoint[]> | undefined): { perGram: number; asOf: string } | null {
+  const close = metalCloseOn(priceHistory, Metal.Silver, '9999-12-31')
+  return close ? { perGram: round2(close.price / GRAMS_PER_TROY_OUNCE), asOf: close.date } : null
 }
 
 /** The newest saved gold price per gram of pure (24K) and 21K gold, or null when no gold price is saved. */

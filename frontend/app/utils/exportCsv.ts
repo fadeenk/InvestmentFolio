@@ -6,9 +6,12 @@
 // spreadsheet could read as a formula gets a leading apostrophe.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { AssetKind } from '@/types/enums'
 import type { AfterTaxResult } from '@/utils/afterTax'
 import { ASSET_KIND_LABELS } from '@/utils/assetKinds'
-import type { NetWorthInput, NetWorthSnapshot } from '@/utils/netWorth'
+import { jewelryRow } from '@/utils/jewelry'
+import { METAL_LABELS } from '@/utils/metals'
+import type { AssetLine, NetWorthInput, NetWorthSnapshot } from '@/utils/netWorth'
 
 export type CsvCell = string | number | boolean | null
 
@@ -42,10 +45,29 @@ const ITEM_HEADER = [
   'Value date',
   'Closed on',
   'Interest rate %',
+  'Metal',
+  'Purity %',
+  'Weight (g)',
+  'Bought on',
+  'Cost',
+  'Sold price',
+  'Net',
   'Notes',
 ]
 
-/** One row for each Asset and Debt. Counted value is the market value × Share. After-tax value is for open Assets only. */
+const NO_METAL: CsvCell[] = [null, null, null, null, null, null, null]
+
+/** The metal, purchase, sale and net cells of a precious-metals Asset (jewelry or not); empty for any other line. */
+function metalCells(line: AssetLine): CsvCell[] {
+  if (line.asset.kind !== AssetKind.PreciousMetals) return NO_METAL
+  const row = jewelryRow(line)
+  return [row.metal ? METAL_LABELS[row.metal] : null, row.purityPct, row.grams, row.purchasedOn, row.cost, row.soldPrice, row.net]
+}
+
+/**
+ * One row for each Asset and Debt. Counted value is the market value × Share. After-tax value is for open Assets only.
+ * A precious-metals Asset also has its metal, purchase, sale and net, as in the Jewelry section.
+ */
 export function buildItemsCsv(snapshot: NetWorthSnapshot, afterTax: AfterTaxResult | null): string {
   const afterTaxById = new Map((afterTax?.rows ?? []).map((r) => [r.assetId, r.afterTax]))
   const rows: CsvCell[][] = [ITEM_HEADER]
@@ -65,6 +87,7 @@ export function buildItemsCsv(snapshot: NetWorthSnapshot, afterTax: AfterTaxResu
       line.asOf,
       asset.closedOn,
       null,
+      ...metalCells(line),
       asset.notes,
     ])
   }
@@ -84,6 +107,7 @@ export function buildItemsCsv(snapshot: NetWorthSnapshot, afterTax: AfterTaxResu
       line.asOf,
       debt.closedOn,
       debt.interestRatePct,
+      ...NO_METAL,
       debt.notes,
     ])
   }

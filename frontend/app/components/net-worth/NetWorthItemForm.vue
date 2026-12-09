@@ -70,6 +70,10 @@ const modeItems = [
   { label: 'Typed by me', value: ValuationMode.Typed },
 ]
 const metalItems = Object.values(Metal).map((m) => ({ label: METAL_LABELS[m], value: m as Metal }))
+// Karat is a measure of gold only.
+const purityHelp = computed(() =>
+  form.metal === Metal.Gold ? '24 karat is 100. 21 karat is 87.5. 14 karat is 58.5. A 999 bar is 99.9.' : 'Sterling silver is 92.5. A 999 bar is 99.9.',
+)
 const unitItems = Object.values(WeightUnit).map((u) => ({ label: WEIGHT_UNIT_LABELS[u], value: u as WeightUnit }))
 const linkItems = computed(() => [
   { label: 'None', value: null as string | null },
@@ -330,7 +334,7 @@ function remove(): void {
             <UFormField label="Weight">
               <UInput v-model="form.metalWeight" inputmode="decimal" placeholder="Optional" aria-label="Metal weight" class="w-full" />
             </UFormField>
-            <UFormField label="Purity %" help="24 karat is 100. 21 karat is 87.5. 14 karat is 58.5. A 999 bar is 99.9.">
+            <UFormField label="Purity %" :help="purityHelp">
               <UInput v-model="form.metalPurity" inputmode="decimal" aria-label="Metal purity percent" class="w-full" />
             </UFormField>
           </div>

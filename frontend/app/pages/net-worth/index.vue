@@ -3,17 +3,22 @@ import { computed, ref, watch } from 'vue'
 import { useMetalsStore } from '~/stores/metals.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useUiStore } from '~/stores/ui'
+import { useUxPreviewStore } from '~/stores/uxPreview'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
 import { buildJewelry, goldPricePerGram, isJewelry, silverPricePerGram } from '~/utils/jewelry'
 import { METAL_LABELS } from '~/utils/metals'
+import { buildNetWorthSeries, todayISO } from '~/utils/netWorth'
 import type { AssetLine } from '~/utils/netWorth'
+import { buildNetWorthChange, nearestDate, presetRange } from '~/utils/netWorthChange'
+import type { DateRange, PresetKey } from '~/utils/netWorthChange'
 
 const vault = useVaultStore()
 const store = useNetWorthStore()
 const metals = useMetalsStore()
 const ui = useUiStore()
+const ux = useUxPreviewStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 const snapshot = computed(() => store.snapshot)
@@ -46,6 +51,37 @@ const shown = computed(() => {
   }
   return { netWorth: snapshot.value.netWorth, investable: snapshot.value.investable, assetTotal: snapshot.value.assetTotal }
 })
+
+// Preview 3: see what changed between two dates.
+const changeOn = computed(() => ux.choice === '3')
+const changePreset = ref<PresetKey | 'custom'>('2w')
+const customRange = ref<DateRange | null>(null)
+// One point a day, so every date the strip compares is a point on the chart line.
+const DAILY_POINTS = 4000
+const chartPoints = computed(() => (changeOn.value ? buildNetWorthSeries(store.input, todayISO(), DAILY_POINTS) : store.series))
+const change = computed(() => {
+  const today = todayISO()
+  const range =
+    changePreset.value === 'custom' && customRange.value
+      ? customRange.value
+      : presetRange(changePreset.value === 'custom' ? '2w' : changePreset.value, today, chartPoints.value[0]?.date ?? null)
+  return buildNetWorthChange(store.input, range, today)
+})
+const tableChanges = computed(() => (changeOn.value && change.value.status === 'ok' ? change.value.byKey : null))
+
+function selectPreset(key: PresetKey): void {
+  changePreset.value = key
+  customRange.value = null
+}
+
+function onChartRange(range: { from: number; to: number }): void {
+  const dates = chartPoints.value.map((p) => p.date)
+  const from = nearestDate(dates, range.from)
+  const to = nearestDate(dates, range.to)
+  if (!from || !to || from >= to) return
+  customRange.value = { from, to }
+  changePreset.value = 'custom'
+}
 
 // Metal prices are read when the page opens (once a day), and on demand.
 watch(
@@ -103,7 +139,8 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
           :below-total="snapshot.belowTotal"
           :after-tax="isAfterTax"
         />
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <UxSwitch />
           <div role="group" aria-label="Value view" class="flex gap-1">
             <UButton
               label="Market value"
@@ -146,6 +183,15 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         </p>
       </div>
 
+      <NetWorthChange
+        v-if="changeOn && !isEmpty"
+        :change="change"
+        :preset="changePreset"
+        :after-tax-view="isAfterTax"
+        @select="selectPreset"
+        @reset="selectPreset('2w')"
+      />
+
       <NetWorthReminders v-if="store.reminders.length > 0" :reminders="store.reminders" />
 
       <div v-if="metals.held.length > 0" data-testid="metal-prices" class="flex flex-wrap items-center gap-3 text-xs text-(--ui-text-muted)">
@@ -154,7 +200,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         <span v-if="metals.lastError" role="alert" class="text-[var(--color-signal-red)]">{{ metals.lastError }}</span>
       </div>
 
-      <NetWorthChart :points="store.series" />
+      <NetWorthChart :key="changeOn ? 'daily' : 'normal'" :points="chartPoints" @range-selected="changeOn && onChartRange($event)" />
 
       <NetWorthAfterTaxTable
         v-if="isAfterTax && afterTax"
@@ -168,6 +214,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         v-else-if="countedAssets.length > 0 || !hasJewelry"
         title="Assets"
         :lines="countedAssets"
+        :changes="tableChanges"
         empty-text="No assets counted yet."
         @edit="openForm('asset', $event)"
       />
@@ -181,17 +228,24 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         @add="openForm('asset', null, true)"
       />
 
-      <NetWorthDebtsTable v-if="openDebts.length > 0" title="Debts" :lines="openDebts" @edit="openForm('debt', $event)" />
+      <NetWorthDebtsTable v-if="openDebts.length > 0" title="Debts" :lines="openDebts" :changes="tableChanges" @edit="openForm('debt', $event)" />
 
       <NetWorthAssetsTable
         v-if="belowTotalAssets.length > 0"
         title="Under the total (not counted in net worth)"
         :lines="belowTotalAssets"
+        :changes="tableChanges"
         @edit="openForm('asset', $event)"
       />
 
-      <NetWorthAssetsTable v-if="closedAssets.length > 0" title="Closed assets" :lines="closedAssets" @edit="openForm('asset', $event)" />
-      <NetWorthDebtsTable v-if="closedDebts.length > 0" title="Closed debts" :lines="closedDebts" @edit="openForm('debt', $event)" />
+      <NetWorthAssetsTable
+        v-if="closedAssets.length > 0"
+        title="Closed assets"
+        :lines="closedAssets"
+        :changes="tableChanges"
+        @edit="openForm('asset', $event)"
+      />
+      <NetWorthDebtsTable v-if="closedDebts.length > 0" title="Closed debts" :lines="closedDebts" :changes="tableChanges" @edit="openForm('debt', $event)" />
 
       <NetWorthItemForm v-model:open="formOpen" :mode="formMode" :item-id="formItemId" :jewelry="formJewelry" />
     </template>

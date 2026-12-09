@@ -9,10 +9,25 @@ const props = withDefaults(
   { height: 260 },
 )
 
+// The x range (timestamps) the user drags or zooms to. Nothing listens unless a page asks.
+const emit = defineEmits<{ rangeSelected: [range: { from: number; to: number }] }>()
+
+type ZoomConfig = { xaxis?: { min?: unknown; max?: unknown } }
+
+function emitRange(config: ZoomConfig): void {
+  const min = config.xaxis?.min
+  const max = config.xaxis?.max
+  if (typeof min === 'number' && typeof max === 'number' && Number.isFinite(min) && Number.isFinite(max)) emit('rangeSelected', { from: min, to: max })
+}
+
 const options = computed(() => ({
   chart: {
     type: 'area' as const,
     zoom: { enabled: true, type: 'x' as const },
+    events: {
+      zoomed: (_chart: unknown, config: ZoomConfig) => emitRange(config),
+      selection: (_chart: unknown, config: ZoomConfig) => emitRange(config),
+    },
     toolbar: { show: true, tools: { download: true, selection: true, zoom: true, pan: true, reset: true } },
     background: 'transparent',
     foreColor: 'var(--color-text-muted, #6b7280)',

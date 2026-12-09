@@ -2,14 +2,20 @@
 import { useUiStore } from '~/stores/ui'
 import type { DebtLine } from '~/utils/netWorth'
 
-defineProps<{
+const props = defineProps<{
   title: string
   lines: DebtLine[]
+  /** Effect on Net worth of each item over a range, by `debt:<id>`: a Debt that went down is positive. Leave out to hide the Change column. */
+  changes?: Record<string, number> | null
 }>()
 
 const emit = defineEmits<{ edit: [id: string] }>()
 
 const ui = useUiStore()
+
+function changeOf(line: DebtLine): number {
+  return props.changes?.[`debt:${line.debt.id}`] ?? 0
+}
 
 function asOfLabel(line: DebtLine): string {
   const closedOn = line.debt.closedOn
@@ -29,7 +35,7 @@ function rateLabel(line: DebtLine): string {
   <section>
     <h2 class="text-2xs mb-2 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">{{ title }}</h2>
     <div class="overflow-hidden rounded-sm border border-(--ui-border)">
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border) bg-(--ui-bg-elevated)">
@@ -39,6 +45,14 @@ function rateLabel(line: DebtLine): string {
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Rate</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Balance</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Counted</th>
+              <th
+                v-if="changes"
+                scope="col"
+                title="Effect on net worth"
+                class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase"
+              >
+                Change
+              </th>
               <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">As of</th>
               <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
             </tr>
@@ -59,6 +73,9 @@ function rateLabel(line: DebtLine): string {
               <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)" data-testid="debt-rate">{{ rateLabel(line) }}</td>
               <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(line.value) }}</td>
               <td class="px-3 py-2.5 text-right font-[var(--font-mono)] font-semibold text-(--ui-text)">{{ formatCurrency(line.counted) }}</td>
+              <td v-if="changes" data-testid="item-change" class="px-3 py-2.5 text-right font-[var(--font-mono)]" :class="signClass(changeOf(line))">
+                {{ changeOf(line) === 0 ? '—' : formatChangeCurrency(changeOf(line)) }}
+              </td>
               <td class="px-3 py-2.5 text-(--ui-text-muted)">{{ asOfLabel(line) }}</td>
               <td class="px-3 py-2.5 text-right">
                 <UButton

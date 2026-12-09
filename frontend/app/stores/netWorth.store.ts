@@ -478,6 +478,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
   }
 
   return {
+    input,
     owners,
     snapshot,
     netWorth,

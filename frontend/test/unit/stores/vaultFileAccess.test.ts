@@ -204,6 +204,30 @@ describe('vault file access', () => {
       expect(store.payload!.metadata.lastSavedAt).toBe('2026-12-01T00:00:00.000Z')
     })
 
+    it('drops the handle, and downloads nothing, when a background save meets a refusal', async () => {
+      const { handle, mock } = makeHandle({ state: 'granted' })
+      const store = await openedStore(handle)
+      const createObjectURL = stubDownload()
+      mock.queryPermission.mockImplementation(async () => 'denied')
+
+      await expect(store.saveVault({ downloadFallback: false })).rejects.toThrow()
+
+      expect(store.fileHandle).toBeNull()
+      expect(createObjectURL).not.toHaveBeenCalled()
+    })
+
+    it('writes the new save time into the file', async () => {
+      const { handle } = makeHandle({ state: 'granted' })
+      const store = await openedStore(handle)
+      store.payload!.metadata.lastSavedAt = '2026-12-01T00:00:00.000Z'
+      const encrypt = vi.spyOn(vaultUtils, 'encryptPayload')
+
+      await store.saveVault()
+
+      const saved = encrypt.mock.calls.at(-1)![0]
+      expect(saved.metadata.lastSavedAt).not.toBe('2026-12-01T00:00:00.000Z')
+    })
+
     it('keeps the handle when a save with a download fallback has no click, and tells the user to click Save', async () => {
       const { handle, mock } = makeHandle({ state: 'granted' })
       const store = await openedStore(handle)

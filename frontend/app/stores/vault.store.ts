@@ -151,27 +151,25 @@ export const useVaultStore = defineStore('vault', () => {
     lastError.value = null
     status.value = VaultStatus.SAVING
 
+    const saved = payload.value
+    const previousSavedAt = saved.metadata.lastSavedAt
     try {
       if (!_sessionSalt.value) {
         throw new Error('Session salt not available — please re-open the vault')
       }
       const salt = _sessionSalt.value
-      const { iv, ciphertext } = await encryptPayload(payload.value, _cryptoKey.value)
+      // The time goes into the file, so it is set before the encryption.
+      saved.metadata.lastSavedAt = new Date().toISOString()
+      const { iv, ciphertext } = await encryptPayload(saved, _cryptoKey.value)
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
 
-      const previousSavedAt = payload.value.metadata.lastSavedAt
-      payload.value.metadata.lastSavedAt = new Date().toISOString()
-      try {
-        await _writeBuffer(buffer, options.downloadFallback ?? true)
-      } catch (err) {
-        // The file on disk is the older one: its time stays.
-        payload.value.metadata.lastSavedAt = previousSavedAt
-        throw err
-      }
+      await _writeBuffer(buffer, options.downloadFallback ?? true)
 
       isDirty.value = false
       status.value = VaultStatus.UNLOCKED
     } catch (err) {
+      // The file on disk is the older one: its time stays.
+      saved.metadata.lastSavedAt = previousSavedAt
       status.value = VaultStatus.UNLOCKED
       lastError.value = err instanceof Error ? err.message : 'Save failed'
       throw err
@@ -258,10 +256,12 @@ export const useVaultStore = defineStore('vault', () => {
     if (fileHandle.value) {
       // A refusal ends the handle's use. A missing click (`prompt`) does not: the next click on Save can still ask.
       let keepHandle = false
+      let refused = false
       try {
         const permission = await requestHandlePermission(fileHandle.value, 'readwrite')
         if (permission !== 'granted') {
           keepHandle = permission === 'prompt'
+          refused = permission === 'denied'
           throw new DOMException(
             keepHandle ? 'The browser needs a click to allow writing to the vault file' : 'Permission denied for vault file handle',
             'NotAllowedError',
@@ -272,6 +272,8 @@ export const useVaultStore = defineStore('vault', () => {
         await writable.close()
         return
       } catch (err) {
+        // A refused handle never works again in this session, so a background save drops it too.
+        if (refused) fileHandle.value = null
         if (!downloadFallback) throw err
         const msg = err instanceof Error ? err.message : 'Failed to write to vault file'
         if (keepHandle) {

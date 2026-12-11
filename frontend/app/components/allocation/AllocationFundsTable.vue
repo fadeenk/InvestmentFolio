@@ -32,7 +32,7 @@ function dataLabel(fund: FundRow): string {
       <p class="text-2xs mt-0.5 text-(--ui-text-muted)">Edit a holding to set its class, region or size by hand.</p>
     </div>
     <p v-if="funds.length === 0" class="px-3 py-4 text-xs text-(--ui-text-muted)">No holdings in investment accounts.</p>
-    <div v-else class="overflow-x-auto">
+    <div v-else class="relative overflow-x-auto">
       <table class="min-w-full text-xs">
         <thead>
           <tr class="border-b border-(--ui-border) bg-(--ui-bg-elevated)">

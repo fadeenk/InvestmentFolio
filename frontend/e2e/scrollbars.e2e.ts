@@ -12,6 +12,8 @@ interface ScrollState {
   pageOverflow: number
   /** Width the window scrollbar takes from the page. */
   windowBarWidth: number
+  /** Pixels the scroll column can scroll sideways: its tables scroll inside their own wrappers. */
+  columnOverflowX: number
   /** Every other element that can scroll vertically. */
   scrollers: string[]
 }
@@ -30,6 +32,11 @@ async function scrollState(page: Page): Promise<ScrollState | null> {
       return {
         pageOverflow: Math.max(root.scrollHeight - root.clientHeight, document.body.scrollHeight - document.body.clientHeight),
         windowBarWidth: window.innerWidth - root.clientWidth,
+        columnOverflowX: (() => {
+          let el: HTMLElement | null = document.querySelector('main')
+          while (el && getComputedStyle(el).overflowY !== 'auto') el = el.parentElement
+          return el ? el.scrollWidth - el.clientWidth : 0
+        })(),
         scrollers,
       }
     })
@@ -68,6 +75,7 @@ for (const viewport of [
   { width: 1440, height: 900 },
   { width: 1280, height: 800 },
   { width: 1024, height: 700 },
+  { width: 800, height: 700 },
 ]) {
   test(`a vault with many accounts and positions scrolls in one place only (${viewport.width}x${viewport.height})`, async ({ page }) => {
     await page.setViewportSize(viewport)
@@ -81,7 +89,7 @@ for (const viewport of [
 
       // The fixture must make the page tall, or the test proves nothing.
       if (path === '/allocation') await expect(page.getByTestId('fund-row')).toHaveCount(30)
-      if (path === '/net-worth') expect(await page.locator('main tbody tr').count()).toBeGreaterThan(40)
+      if (path === '/net-worth') await expect.poll(() => page.locator('main tbody tr').count()).toBeGreaterThan(40)
 
       for (const where of ['top', 'middle', 'bottom'] as const) {
         await scrollColumnTo(page, where)
@@ -89,6 +97,7 @@ for (const viewport of [
         const at = `${path} at the ${where} of the page`
         expect(state.pageOverflow, `${at}: the window itself scrolls, which adds a second scrollbar`).toBeLessThan(1)
         expect(state.windowBarWidth, `${at}: the window draws a scrollbar`).toBe(0)
+        expect(state.columnOverflowX, `${at}: the scroll column scrolls sideways`).toBeLessThan(1)
         expect(state.scrollers.length, `${at}: scroll areas: ${state.scrollers.join(' | ')}`).toBeLessThanOrEqual(1)
         if (long) expect(state.scrollers, `${at} is long and scrolls in the app column`).toHaveLength(1)
       }

@@ -27,7 +27,7 @@ function priceNote(coin: CoinRow): string {
   <section>
     <h2 class="text-2xs mb-2 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Coins held</h2>
     <div class="overflow-hidden rounded-sm border border-(--ui-border)">
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border) bg-(--ui-bg-elevated)">

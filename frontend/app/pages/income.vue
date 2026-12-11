@@ -172,7 +172,7 @@ function monthLabel(month: number): string {
       <div class="border-b border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-1.5">
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Year-over-year</span>
       </div>
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border)">
@@ -204,7 +204,7 @@ function monthLabel(month: number): string {
       <div class="border-b border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-1.5">
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Income by security</span>
       </div>
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border)">

@@ -49,7 +49,7 @@ const NUM = 'px-3 py-2.5 text-right font-[var(--font-mono)] whitespace-nowrap'
       </div>
     </div>
     <div class="overflow-hidden rounded-sm border border-(--ui-border)">
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border) bg-(--ui-bg-elevated)">

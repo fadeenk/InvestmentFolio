@@ -381,7 +381,7 @@ function deleteTransaction(id: string): void {
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Transactions</span>
         <span class="text-2xs text-(--ui-text-muted)">{{ table.getRowModel().rows.length }} visible rows</span>
       </div>
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border)">

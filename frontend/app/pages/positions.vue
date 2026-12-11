@@ -66,7 +66,7 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
       <UButton label="Dashboard" to="/dashboard" color="neutral" variant="ghost" size="xs" />
     </div>
 
-    <div class="flex overflow-x-auto rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated)">
+    <div class="relative flex overflow-x-auto rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated)">
       <div class="flex divide-x divide-(--ui-border) text-xs">
         <div class="flex min-w-24 flex-col justify-center px-4 py-3">
           <span class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Total Value</span>
@@ -150,7 +150,7 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Open positions</span>
         <span class="text-2xs text-(--ui-text-muted)">{{ positions.length }} total</span>
       </div>
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border)">
@@ -188,7 +188,7 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
               </tr>
               <tr v-if="isExpanded(position.id)" class="border-b border-(--ui-border)/60 bg-(--ui-bg-elevated)">
                 <td colspan="10" class="px-3 py-3">
-                  <div class="overflow-x-auto">
+                  <div class="relative overflow-x-auto">
                     <table class="min-w-full text-xs">
                       <thead>
                         <tr class="border-b border-(--ui-border)">
@@ -261,7 +261,7 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
           />
         </div>
       </div>
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border)">

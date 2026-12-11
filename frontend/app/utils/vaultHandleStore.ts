@@ -23,13 +23,16 @@ function getDB(): Promise<IDBDatabase> {
 export async function saveHandle(handle: FileSystemFileHandle): Promise<void> {
   const db = await getDB()
   const tx = db.transaction(STORE_NAME, 'readwrite')
-  tx.objectStore(STORE_NAME).put(handle, HANDLE_KEY)
-  localStorage.setItem(LS_FILE_NAME, handle.name)
-  localStorage.setItem(LS_OPENED_AT, new Date().toISOString())
-  return new Promise((resolve, reject) => {
+  const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
   })
+  tx.objectStore(STORE_NAME).put(handle, HANDLE_KEY)
+  await done
+  // The name is kept only with its handle: a name without one would show a file the app cannot reopen.
+  localStorage.setItem(LS_FILE_NAME, handle.name)
+  localStorage.setItem(LS_OPENED_AT, new Date().toISOString())
 }
 
 export async function loadHandle(): Promise<FileSystemFileHandle | null> {
@@ -82,12 +85,13 @@ export function getMeta(): VaultMeta | null {
   }
 }
 
+/** `valid`: the browser still allows reading and saving the remembered file. `expired`: it asks the user first. */
 export async function getHandleStatus(): Promise<'valid' | 'expired' | 'unavailable'> {
   if (!isAvailable()) return 'unavailable'
   const handle = await loadHandle()
   if (!handle) return 'unavailable'
   try {
-    const permission = await handle.queryPermission({ mode: 'read' })
+    const permission = await handle.queryPermission({ mode: 'readwrite' })
     if (permission === 'granted') return 'valid'
     return 'expired'
   } catch {
@@ -95,22 +99,23 @@ export async function getHandleStatus(): Promise<'valid' | 'expired' | 'unavaila
   }
 }
 
-export async function pickAndReRemember(): Promise<FileSystemFileHandle | null> {
+export type HandlePermission = 'granted' | 'denied' | 'prompt'
+
+/**
+ * Ask the browser for access to a remembered file. An access that is already granted needs no click.
+ * `prompt` means the browser wants a click first and none is recent (code that runs long after a click, such as a price refresh).
+ * It is not a refusal: the handle stays usable for a later click.
+ */
+export async function requestHandlePermission(handle: FileSystemFileHandle, mode: 'read' | 'readwrite'): Promise<HandlePermission> {
   try {
-    const [handle] = await window.showOpenFilePicker({
-      types: [
-        {
-          description: 'iFolio Vault',
-          accept: { 'application/octet-stream': ['.iFolio'] },
-        },
-      ],
-    })
-    if (handle) {
-      await saveHandle(handle)
-    }
-    return handle ?? null
+    if ((await handle.queryPermission({ mode })) === 'granted') return 'granted'
+  } catch {
+    // Ask below.
+  }
+  try {
+    return await handle.requestPermission({ mode })
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') return null
+    if (err instanceof DOMException && (err.name === 'SecurityError' || err.name === 'NotAllowedError')) return 'prompt'
     throw err
   }
 }

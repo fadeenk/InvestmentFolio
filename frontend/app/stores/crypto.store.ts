@@ -486,9 +486,8 @@ export const useCryptoStore = defineStore('crypto', () => {
 
   async function saveIfPossible(): Promise<void> {
     if (vault.fileHandle) {
-      await vault.saveVault().catch(() => {
-        // _writeBuffer already set lastError and cleared a stale handle
-      })
+      // No click is near after the reads, so a file the browser will not write stays marked as changed: no download, and the handle stays.
+      await vault.saveVault({ downloadFallback: false }).catch(() => {})
     }
   }
 

@@ -334,6 +334,17 @@ describe('net worth store', () => {
       expect(data.getAccountById(id)!.currentBalance).toBe(0)
     })
 
+    it('gives a calculated account points on weekdays only, by the date in the point', () => {
+      const data = useDataStore()
+      const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.BROKERAGE, displayName: 'Sample brokerage', accountNumber: '0000' })
+
+      generateBalanceHistories(useVaultStore().payload!, new Map())
+
+      const history = data.getAccountById(id)!.balanceHistory!
+      expect(history.length).toBeGreaterThan(5)
+      for (const point of history) expect([0, 6]).not.toContain(new Date(`${point.date}T00:00:00Z`).getUTCDay())
+    })
+
     it('rejects a value dated in the future', () => {
       const store = useNetWorthStore()
       const id = store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Sample car' })

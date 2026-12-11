@@ -55,7 +55,7 @@ export function useUpdateSave(source: UpdateSaveSource) {
         kind: 'saved',
         count,
         savedAt: vault.payload?.metadata.lastSavedAt ?? new Date().toISOString(),
-        downloaded: vault.fileHandle === null,
+        downloaded: vault.fileHandle === null || vault.lastSaveDownloaded,
         netWorth: store.netWorth,
         change,
       }

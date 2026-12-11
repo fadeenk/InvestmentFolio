@@ -155,9 +155,8 @@ export const useMarketStore = defineStore('market', () => {
       })
 
       if (vaultStore.fileHandle) {
-        await vaultStore.saveVault().catch(() => {
-          // _writeBuffer already set lastError and cleared stale handle
-        })
+        // No click is near after the price reads, so a file the browser will not write stays marked as changed: no download, and the handle stays.
+        await vaultStore.saveVault({ downloadFallback: false }).catch(() => {})
       }
 
       syncStatus.value = SyncStatus.SUCCESS
@@ -227,7 +226,7 @@ export function generateBalanceHistories(payload: VaultPayload, symbolToAssetTyp
     const cursor = new Date(startDate.getTime())
     while (cursor <= endDate) {
       const dateStr = cursor.toISOString().slice(0, 10)
-      const dayOfWeek = cursor.getDay()
+      const dayOfWeek = cursor.getUTCDay()
 
       if (dayOfWeek !== 0 && dayOfWeek !== 6) {
         while (txIndex < accountTxs.length) {
@@ -261,7 +260,7 @@ export function generateBalanceHistories(payload: VaultPayload, symbolToAssetTyp
         })
       }
 
-      cursor.setDate(cursor.getDate() + 1)
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
     }
 
     account.balanceHistory = history

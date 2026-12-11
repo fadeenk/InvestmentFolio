@@ -7,8 +7,10 @@ const props = withDefaults(
   defineProps<{
     data: { label: string; value: number }[]
     height?: number
+    /** False when a list beside the chart names the slices: the legend scrolls inside the chart when it has many entries. */
+    legend?: boolean
   }>(),
-  { height: 300 },
+  { height: 300, legend: true },
 )
 
 const series = computed(() => props.data.map((d) => d.value))
@@ -18,7 +20,7 @@ const options = computed(() => ({
   chart: { type: 'donut' as const, background: 'transparent', foreColor: 'var(--color-text-muted, #6b7280)' },
   colors: CHART_SERIES_VARS.slice(0, Math.max(props.data.length, 1)),
   labels: labels.value,
-  legend: { show: true, position: 'bottom' as const, fontSize: '12px', labels: { colors: 'var(--color-text-muted, #6b7280)' } },
+  legend: { show: props.legend, position: 'bottom' as const, fontSize: '12px', labels: { colors: 'var(--color-text-muted, #6b7280)' } },
   tooltip: { y: { formatter: (v: number) => formatCurrency(v) }, theme: 'dark' as const },
   plotOptions: {
     pie: {

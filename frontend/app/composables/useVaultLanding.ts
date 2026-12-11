@@ -1,7 +1,7 @@
 import { readonly, ref, onMounted } from 'vue'
 import { useRouter } from '#imports'
 import { useVaultStore } from '~/stores/vault.store'
-import { getMeta, getHandleStatus, pickAndReRemember, isAvailable } from '~/utils/vaultHandleStore'
+import { getMeta, getHandleStatus, isAvailable } from '~/utils/vaultHandleStore'
 
 export type LandingFlow = 'idle' | 'unlock' | 'open' | 'create'
 export type RememberedState = 'none' | 'valid' | 'expired'
@@ -18,6 +18,8 @@ export function useVaultLanding() {
   const passphraseConfirm = ref('')
   const passphraseError = ref('')
   const isBusy = ref(false)
+  // True until the browser is known: the page is prerendered, and a note must not flash in or cause a hydration mismatch.
+  const pickerSupported = ref(true)
 
   async function determineRememberedState() {
     const meta = getMeta()
@@ -73,16 +75,19 @@ export function useVaultLanding() {
 
     try {
       if (flow.value === 'create') {
-        const handle = await window.showSaveFilePicker({
-          suggestedName: 'folio.iFolio',
-          types: [
-            {
-              description: 'iFolio Vault',
-              accept: { 'application/octet-stream': ['.iFolio'] },
-            },
-          ],
-        })
-        await vault.setFileHandle(handle)
+        // Without the file picker (some browsers, Brave among them, switch it off) the vault is a download.
+        if (typeof window.showSaveFilePicker === 'function') {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: 'folio.iFolio',
+            types: [
+              {
+                description: 'iFolio Vault',
+                accept: { 'application/octet-stream': ['.iFolio'] },
+              },
+            ],
+          })
+          await vault.setFileHandle(handle)
+        }
         await vault.createVault(passphrase.value)
         navigateAfterUnlock()
       } else if (flow.value === 'open') {
@@ -111,19 +116,20 @@ export function useVaultLanding() {
         }
         navigateAfterUnlock()
       } else if (flow.value === 'unlock') {
-        if (rememberedState.value === 'expired') {
-          const handle = await pickAndReRemember()
-          if (!handle) return
-          await vault.openVault(handle, passphrase.value)
-        } else {
-          const handle = await vault.tryQuickOpen()
-          if (!handle) {
-            passphraseError.value = 'Could not access the remembered vault file — please select it manually'
+        // `expired` only means the browser asks for access again after a restart: ask it for the remembered file.
+        const handle = await vault.tryQuickOpen()
+        if (!handle) {
+          await determineRememberedState()
+          if (rememberedState.value === 'none') {
             forgetVault()
-            return
+            passphraseError.value = 'The remembered vault file is no longer available. Select it again.'
+          } else {
+            passphraseError.value = 'The browser did not allow access to the vault file. Allow it, or choose the file again.'
+            flow.value = 'idle'
           }
-          await vault.openVault(handle, passphrase.value)
+          return
         }
+        await vault.openVault(handle, passphrase.value)
         navigateAfterUnlock()
       }
     } catch (err) {
@@ -150,6 +156,7 @@ export function useVaultLanding() {
   }
 
   onMounted(async () => {
+    pickerSupported.value = isAvailable()
     await determineRememberedState()
   })
 
@@ -162,6 +169,7 @@ export function useVaultLanding() {
     passphraseConfirm,
     passphraseError,
     isBusy: readonly(isBusy),
+    pickerSupported: readonly(pickerSupported),
     startFlow,
     cancelFlow,
     executeFlow,

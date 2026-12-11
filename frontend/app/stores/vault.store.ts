@@ -6,7 +6,15 @@ import { deriveKey, randomSalt, encryptPayload, decryptPayload, buildVaultBuffer
 import { backfillClosedLots } from '@/utils/ledger'
 import { accountsOf } from '@/utils/accounts'
 import { createEmptyPayload, normalizePayload } from '@/utils/migrate'
-import { saveHandle, loadHandle, forgetHandle as clearPersistedHandle, getLastFileName, isAvailable as isHandleStoreAvailable } from '@/utils/vaultHandleStore'
+import {
+  saveHandle,
+  loadHandle,
+  forgetHandle as clearPersistedHandle,
+  getLastFileName,
+  isAvailable as isHandleStoreAvailable,
+  requestHandlePermission,
+  type HandlePermission,
+} from '@/utils/vaultHandleStore'
 
 export const useVaultStore = defineStore('vault', () => {
   const status = ref<VaultStatus>(VaultStatus.LOCKED)
@@ -23,6 +31,9 @@ export const useVaultStore = defineStore('vault', () => {
   const lastError = ref<string | null>(null)
 
   const isDirty = ref(false)
+
+  /** True when the last save went to a downloaded file instead of the vault file. */
+  const lastSaveDownloaded = ref(false)
 
   const rememberedFileName = ref<string | null>(getLastFileName())
   const isRemembered = computed(() => rememberedFileName.value !== null)
@@ -72,7 +83,7 @@ export const useVaultStore = defineStore('vault', () => {
         fileHandle.value = null
       } else {
         fileHandle.value = input
-        const permission = await input.requestPermission({ mode: 'readwrite' })
+        const permission = await openPermission(input)
         if (permission !== 'granted') {
           fileHandle.value = null
           throw new DOMException('Permission denied for vault file', 'NotAllowedError')
@@ -226,12 +237,29 @@ export const useVaultStore = defineStore('vault', () => {
     // indicator.
   }
 
+  /** Access to open a file: write access when the user allows it, else read access. Saving asks for write access again. */
+  async function openPermission(handle: FileSystemFileHandle): Promise<HandlePermission> {
+    const write = await requestHandlePermission(handle, 'readwrite')
+    if (write === 'granted') return write
+    if (write === 'prompt') return requestHandlePermission(handle, 'read')
+    // The user refused write access: do not ask again, but read access they gave earlier still opens the file.
+    const read = await handle.queryPermission({ mode: 'read' }).catch(() => 'denied' as const)
+    return read === 'granted' ? 'granted' : 'denied'
+  }
+
   async function _writeBuffer(buffer: ArrayBuffer, downloadFallback = true): Promise<void> {
+    lastSaveDownloaded.value = false
     if (fileHandle.value) {
+      // A refusal ends the handle's use. A missing click (`prompt`) does not: the next click on Save can still ask.
+      let keepHandle = false
       try {
-        const permission = await fileHandle.value.requestPermission({ mode: 'readwrite' })
+        const permission = await requestHandlePermission(fileHandle.value, 'readwrite')
         if (permission !== 'granted') {
-          throw new DOMException('Permission denied for vault file handle', 'NotAllowedError')
+          keepHandle = permission === 'prompt'
+          throw new DOMException(
+            keepHandle ? 'The browser needs a click to allow writing to the vault file' : 'Permission denied for vault file handle',
+            'NotAllowedError',
+          )
         }
         const writable = await fileHandle.value.createWritable()
         await writable.write(buffer)
@@ -239,14 +267,19 @@ export const useVaultStore = defineStore('vault', () => {
         return
       } catch (err) {
         if (!downloadFallback) throw err
-        fileHandle.value = null
         const msg = err instanceof Error ? err.message : 'Failed to write to vault file'
-        lastError.value = `Vault file handle expired: ${msg}. Please re-select your vault file.`
+        if (keepHandle) {
+          lastError.value = `Could not write to the vault file: ${msg}. Click Save to allow it.`
+        } else {
+          fileHandle.value = null
+          lastError.value = `Vault file handle expired: ${msg}. Please re-select your vault file.`
+        }
       }
     }
 
     if (!downloadFallback) throw new Error('No writable vault file handle.')
 
+    lastSaveDownloaded.value = true
     const blob = new Blob([buffer], { type: 'application/octet-stream' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -256,20 +289,23 @@ export const useVaultStore = defineStore('vault', () => {
     URL.revokeObjectURL(url)
   }
 
+  /**
+   * The remembered file handle, with access to read and save it. Call it from a click: after a restart the browser asks the user once.
+   * Null when no handle is stored or the user did not allow access.
+   */
   async function tryQuickOpen(): Promise<FileSystemFileHandle | null> {
     if (!isHandleStoreAvailable()) return null
     const handle = await loadHandle()
     if (!handle) return null
-    const permission = await handle.queryPermission({ mode: 'read' })
-    if (permission === 'granted') return handle
-    const result = await handle.requestPermission({ mode: 'read' })
-    return result === 'granted' ? handle : null
+    const permission = await openPermission(handle)
+    return permission === 'granted' ? handle : null
   }
 
   return {
     status,
     lastError,
     isDirty,
+    lastSaveDownloaded,
     fileHandle,
     isUnlocked,
     isSaving,

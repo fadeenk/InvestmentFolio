@@ -131,4 +131,81 @@ describe('vaultHandleStore', () => {
     localStorage.setItem('ifolio-last-vault-opened-at', '2026-06-15T12:00:00.000Z')
     expect(sut.getLastOpenedAt()).toBe('2026-06-15T12:00:00.000Z')
   })
+
+  describe('requestHandlePermission', () => {
+    const asHandle = () => mockHandle as unknown as FileSystemFileHandle
+
+    beforeEach(() => {
+      mockHandle.queryPermission.mockReset()
+      mockHandle.requestPermission.mockReset()
+    })
+
+    it('needs no request, and no click, when access is already granted', async () => {
+      mockHandle.queryPermission.mockResolvedValue('granted')
+      expect(await sut.requestHandlePermission(asHandle(), 'readwrite')).toBe('granted')
+      expect(mockHandle.requestPermission).not.toHaveBeenCalled()
+    })
+
+    it('asks the browser when access is not granted', async () => {
+      mockHandle.queryPermission.mockResolvedValue('prompt')
+      mockHandle.requestPermission.mockResolvedValue('granted')
+      expect(await sut.requestHandlePermission(asHandle(), 'readwrite')).toBe('granted')
+      expect(mockHandle.requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' })
+    })
+
+    it('returns `denied` when the user refuses', async () => {
+      mockHandle.queryPermission.mockResolvedValue('prompt')
+      mockHandle.requestPermission.mockResolvedValue('denied')
+      expect(await sut.requestHandlePermission(asHandle(), 'read')).toBe('denied')
+    })
+
+    it('returns `prompt`, and does not throw, when the browser wants a click and none is recent', async () => {
+      mockHandle.queryPermission.mockResolvedValue('prompt')
+      mockHandle.requestPermission.mockRejectedValue(new DOMException('User activation is required', 'SecurityError'))
+      expect(await sut.requestHandlePermission(asHandle(), 'readwrite')).toBe('prompt')
+    })
+
+    it('throws any other error', async () => {
+      mockHandle.queryPermission.mockResolvedValue('prompt')
+      mockHandle.requestPermission.mockRejectedValue(new DOMException('gone', 'NotFoundError'))
+      await expect(sut.requestHandlePermission(asHandle(), 'readwrite')).rejects.toThrow('gone')
+    })
+  })
+
+  describe('getHandleStatus', () => {
+    beforeEach(() => {
+      vi.stubGlobal('window', { showOpenFilePicker: vi.fn() })
+      mockHandle.queryPermission.mockReset()
+    })
+
+    it('is `valid` when the browser still allows writing', async () => {
+      await sut.saveHandle(mockHandle as unknown as FileSystemFileHandle)
+      mockHandle.queryPermission.mockResolvedValue('granted')
+      expect(await sut.getHandleStatus()).toBe('valid')
+      expect(mockHandle.queryPermission).toHaveBeenCalledWith({ mode: 'readwrite' })
+    })
+
+    it('is `expired` when the browser asks again after a restart', async () => {
+      await sut.saveHandle(mockHandle as unknown as FileSystemFileHandle)
+      mockHandle.queryPermission.mockResolvedValue('prompt')
+      expect(await sut.getHandleStatus()).toBe('expired')
+    })
+
+    it('is `unavailable` when no handle is stored', async () => {
+      expect(await sut.getHandleStatus()).toBe('unavailable')
+    })
+
+    it('is `unavailable` without the file picker', async () => {
+      vi.stubGlobal('window', {})
+      expect(await sut.getHandleStatus()).toBe('unavailable')
+    })
+  })
+
+  it('saveHandle remembers no file name when the handle cannot be stored', async () => {
+    dbStore.put = vi.fn(() => {
+      throw new DOMException('could not be cloned', 'DataCloneError')
+    }) as unknown as IDBObjectStore['put']
+    await expect(sut.saveHandle(mockHandle as unknown as FileSystemFileHandle)).rejects.toThrow('could not be cloned')
+    expect(localStorage.getItem('ifolio-last-vault-filename')).toBeNull()
+  })
 })

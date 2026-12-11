@@ -236,4 +236,34 @@ describe('dashboard page', () => {
       { date: '2024-03-01', value: 1000 },
     ])
   })
+
+  it('keeps a stock account in the value history on weekend dates that only a crypto account has points for', () => {
+    const vault = useVaultStore()
+    const payload = createPayload()
+    // 2024-06-07 is a Friday, 06-08 a Saturday, 06-09 a Sunday, 06-10 a Monday.
+    payload.assets = [
+      investmentAccount('stock', 'Sample brokerage', null, [
+        ['2024-06-07', 1000],
+        ['2024-06-10', 1010],
+      ]),
+      investmentAccount('coin', 'Sample crypto', null, [
+        ['2024-06-07', 200],
+        ['2024-06-08', 210],
+        ['2024-06-09', 220],
+        ['2024-06-10', 230],
+      ]),
+    ]
+    vault.payload = payload
+    vault.status = VaultStatus.UNLOCKED
+    useDataStore().selectTimeRange(TimeRange.ALL)
+
+    wrapper = mountDashboard()
+
+    expect(JSON.parse(wrapper.find('[data-testid="perf-chart"]').text())).toEqual([
+      { date: '2024-06-07', value: 1200 },
+      { date: '2024-06-08', value: 1210 },
+      { date: '2024-06-09', value: 1220 },
+      { date: '2024-06-10', value: 1240 },
+    ])
+  })
 })

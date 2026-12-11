@@ -1,8 +1,20 @@
 <script setup lang="ts">
 import { useVaultLanding } from '~/composables/useVaultLanding'
 
-const { flow, rememberedState, rememberedFileName, passphrase, passphraseConfirm, passphraseError, isBusy, startFlow, cancelFlow, executeFlow, forgetVault } =
-  useVaultLanding()
+const {
+  flow,
+  rememberedState,
+  rememberedFileName,
+  passphrase,
+  passphraseConfirm,
+  passphraseError,
+  isBusy,
+  pickerSupported,
+  startFlow,
+  cancelFlow,
+  executeFlow,
+  forgetVault,
+} = useVaultLanding()
 
 async function handleUnlock() {
   startFlow('unlock')
@@ -156,8 +168,8 @@ function handleForget() {
           <p class="text-xs font-[var(--font-mono)] text-(--ui-text-muted)">$ ls ~/</p>
           <div class="mt-1 flex items-center gap-2">
             <span class="text-sm font-[var(--font-mono)] text-(--ui-text)">{{ rememberedFileName }}</span>
-            <span class="h-2 w-2 rounded-full bg-[var(--color-signal-amber)]" title="expired" />
-            <span class="text-xs text-(--ui-text-muted)">(expired)</span>
+            <span class="h-2 w-2 rounded-full bg-[var(--color-signal-amber)]" title="the browser asks for access" />
+            <span class="text-xs text-(--ui-text-muted)">(the browser asks for access)</span>
           </div>
         </div>
 
@@ -197,17 +209,36 @@ function handleForget() {
         </p>
 
         <div class="flex gap-2">
-          <UButton label="Re-select &amp; unlock" color="primary" size="sm" :loading="isBusy" @click="handleReSelect" />
+          <UButton label="Unlock" color="primary" size="sm" :loading="isBusy" @click="handleReSelect" />
           <UButton label="Forget" color="neutral" variant="ghost" size="sm" :disabled="isBusy" @click="handleForget" />
+          <UButton label="Different file" color="neutral" variant="outline" size="sm" :disabled="isBusy" @click="handleDifferentFile" />
         </div>
       </template>
 
       <!-- IDLE STATE: Fresh (no remembered vault) -->
       <template v-else>
+        <p
+          v-if="passphraseError"
+          role="alert"
+          :class="[
+            'mb-4 rounded-sm border',
+            'border-[var(--color-signal-red)]/30',
+            'bg-[var(--color-signal-red)]/10',
+            'px-3 py-2 text-xs',
+            'font-[var(--font-mono)]',
+            'text-[var(--color-signal-red)]',
+          ]"
+        >
+          &gt; {{ passphraseError }}
+        </p>
         <div class="flex flex-col gap-3">
           <UButton label="$ create" color="primary" variant="outline" size="sm" block @click="startFlow('create')" />
           <UButton label="$ open vault" color="neutral" variant="ghost" size="sm" block @click="startFlow('open')" />
         </div>
+        <p v-if="!pickerSupported" class="mt-4 text-xs text-(--ui-text-muted)" data-testid="no-file-picker-note">
+          This browser does not let iFolio remember or save to a file. Each save downloads a copy. In Brave, turn on brave://flags/#file-system-access-api to
+          change this.
+        </p>
       </template>
     </div>
   </div>

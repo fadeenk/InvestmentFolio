@@ -87,7 +87,8 @@ function dismissBanner() {
 
     <!-- Unlocked state: sidebar + top strip + content -->
     <template v-else>
-      <div class="flex h-screen">
+      <!-- The app scrolls in one column below. The page itself never scrolls, so the browser shows no second scrollbar. -->
+      <div class="flex h-dvh overflow-hidden">
         <!-- Desktop sidebar (hidden on mobile) -->
         <AppSidebar class="hidden md:block" />
 
@@ -128,7 +129,7 @@ function dismissBanner() {
 
           <!-- Scrollable page content -->
           <div class="min-h-0 flex-1 overflow-y-auto">
-            <UMain>
+            <UMain class="min-h-0">
               <NuxtPage />
             </UMain>
           </div>

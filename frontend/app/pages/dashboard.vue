@@ -6,6 +6,7 @@ import { useMarketStore } from '~/stores/market.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { TimeRange, TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
+import { sumBalanceHistories } from '~/utils/portfolioHistory'
 import type { PortfolioSummary } from '~/types/vault'
 
 const vault = useVaultStore()
@@ -123,19 +124,7 @@ const historyAccounts = computed(() => {
   return allAccounts.value.filter((a) => a.id === accountFilter.value)
 })
 
-const portfolioValueChartData = computed(() => {
-  const cutoff = cutoffDate(selectedTimeRange.value)
-  const byDate = new Map<string, number>()
-  for (const account of historyAccounts.value) {
-    for (const bp of account.balanceHistory ?? []) {
-      if (bp.date < cutoff) continue
-      byDate.set(bp.date, (byDate.get(bp.date) ?? 0) + bp.balance)
-    }
-  }
-  return Array.from(byDate.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, value]) => ({ date, value }))
-})
+const portfolioValueChartData = computed(() => sumBalanceHistories(historyAccounts.value, cutoffDate(selectedTimeRange.value)))
 
 const allocationChartData = computed(() => {
   return dataStore.allocation.map((slice) => ({

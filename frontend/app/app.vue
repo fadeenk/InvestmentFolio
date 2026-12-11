@@ -128,7 +128,9 @@ function dismissBanner() {
           </div>
 
           <!-- Scrollable page content -->
-          <div class="min-h-0 flex-1 overflow-y-auto">
+          <!-- `relative`: absolute children (the `sr-only` table header labels) scroll and clip with this column.
+               Without it they stick to the page and stretch it, and the browser adds a second scrollbar. -->
+          <div class="relative min-h-0 flex-1 overflow-y-auto">
             <UMain class="min-h-0">
               <NuxtPage />
             </UMain>

@@ -159,8 +159,15 @@ export const useVaultStore = defineStore('vault', () => {
       const { iv, ciphertext } = await encryptPayload(payload.value, _cryptoKey.value)
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
 
+      const previousSavedAt = payload.value.metadata.lastSavedAt
       payload.value.metadata.lastSavedAt = new Date().toISOString()
-      await _writeBuffer(buffer, options.downloadFallback ?? true)
+      try {
+        await _writeBuffer(buffer, options.downloadFallback ?? true)
+      } catch (err) {
+        // The file on disk is the older one: its time stays.
+        payload.value.metadata.lastSavedAt = previousSavedAt
+        throw err
+      }
 
       isDirty.value = false
       status.value = VaultStatus.UNLOCKED
@@ -241,10 +248,9 @@ export const useVaultStore = defineStore('vault', () => {
   async function openPermission(handle: FileSystemFileHandle): Promise<HandlePermission> {
     const write = await requestHandlePermission(handle, 'readwrite')
     if (write === 'granted') return write
-    if (write === 'prompt') return requestHandlePermission(handle, 'read')
-    // The user refused write access: do not ask again, but read access they gave earlier still opens the file.
+    // Without write access, read access given earlier still opens the file. Never ask a second time: the user may have dismissed the first question.
     const read = await handle.queryPermission({ mode: 'read' }).catch(() => 'denied' as const)
-    return read === 'granted' ? 'granted' : 'denied'
+    return read === 'granted' ? 'granted' : write
   }
 
   async function _writeBuffer(buffer: ArrayBuffer, downloadFallback = true): Promise<void> {

@@ -103,12 +103,15 @@ export type HandlePermission = 'granted' | 'denied' | 'prompt'
 
 /**
  * Ask the browser for access to a remembered file. An access that is already granted needs no click.
- * `prompt` means the browser wants a click first and none is recent (code that runs long after a click, such as a price refresh).
+ * `prompt` means the browser wants a click first and none is recent (code that runs long after a click, such as a price refresh),
+ * or the user dismissed the question.
  * It is not a refusal: the handle stays usable for a later click.
  */
 export async function requestHandlePermission(handle: FileSystemFileHandle, mode: 'read' | 'readwrite'): Promise<HandlePermission> {
   try {
-    if ((await handle.queryPermission({ mode })) === 'granted') return 'granted'
+    // `granted` needs no click. `denied` is a refusal: asking again without a click would throw and look like a missing click.
+    const current = await handle.queryPermission({ mode })
+    if (current !== 'prompt') return current
   } catch {
     // Ask below.
   }

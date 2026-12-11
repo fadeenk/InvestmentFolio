@@ -97,6 +97,16 @@ describe('vault file access', () => {
       expect(store.fileHandle).not.toBeNull()
     })
 
+    it('asks no second question when the user dismisses the write question', async () => {
+      const store = useVaultStore()
+      const { handle, mock } = makeHandle({ state: 'prompt', answer: 'prompt', clicked: true })
+
+      await expect(store.openVault(handle, 'pass')).rejects.toThrow('Permission denied')
+
+      expect(mock.requestPermission).toHaveBeenCalledTimes(1)
+      expect(mock.requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' })
+    })
+
     it('does not open, and does not keep the handle, when the user refuses access', async () => {
       const store = useVaultStore()
       const { handle } = makeHandle({ state: 'prompt', answer: 'denied', clicked: true })
@@ -180,6 +190,18 @@ describe('vault file access', () => {
       mock.queryPermission.mockImplementation(async () => 'granted')
       await store.saveVault()
       expect(write).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the time of the file on disk when a save cannot write', async () => {
+      const { handle, mock } = makeHandle({ state: 'granted' })
+      const store = await openedStore(handle)
+      store.payload!.metadata.lastSavedAt = '2026-12-01T00:00:00.000Z'
+      mock.queryPermission.mockImplementation(async () => 'prompt')
+      mock.requestPermission.mockRejectedValue(new DOMException('User activation is required', 'SecurityError'))
+
+      await expect(store.saveVault({ downloadFallback: false })).rejects.toThrow()
+
+      expect(store.payload!.metadata.lastSavedAt).toBe('2026-12-01T00:00:00.000Z')
     })
 
     it('keeps the handle when a save with a download fallback has no click, and tells the user to click Save', async () => {

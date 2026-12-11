@@ -26,11 +26,6 @@ async function handleDifferentFile() {
   await executeFlow()
 }
 
-async function handleReSelect() {
-  startFlow('unlock')
-  await executeFlow()
-}
-
 function handleForget() {
   forgetVault()
 }
@@ -188,7 +183,7 @@ function handleForget() {
                 base: 'w-full bg-transparent font-[var(--font-mono)] text-sm text-(--ui-text) placeholder:text-(--ui-text-disabled) focus:outline-none',
               }"
               :disabled="isBusy"
-              @keydown.enter="handleReSelect"
+              @keydown.enter="handleUnlock"
             />
           </div>
         </div>
@@ -209,7 +204,7 @@ function handleForget() {
         </p>
 
         <div class="flex gap-2">
-          <UButton label="Unlock" color="primary" size="sm" :loading="isBusy" @click="handleReSelect" />
+          <UButton label="Unlock" color="primary" size="sm" :loading="isBusy" @click="handleUnlock" />
           <UButton label="Forget" color="neutral" variant="ghost" size="sm" :disabled="isBusy" @click="handleForget" />
           <UButton label="Different file" color="neutral" variant="outline" size="sm" :disabled="isBusy" @click="handleDifferentFile" />
         </div>

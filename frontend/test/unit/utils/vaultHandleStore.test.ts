@@ -153,6 +153,13 @@ describe('vaultHandleStore', () => {
       expect(mockHandle.requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' })
     })
 
+    it('returns `denied` without asking again when the browser already holds a refusal', async () => {
+      mockHandle.queryPermission.mockResolvedValue('denied')
+      mockHandle.requestPermission.mockRejectedValue(new DOMException('User activation is required', 'SecurityError'))
+      expect(await sut.requestHandlePermission(asHandle(), 'readwrite')).toBe('denied')
+      expect(mockHandle.requestPermission).not.toHaveBeenCalled()
+    })
+
     it('returns `denied` when the user refuses', async () => {
       mockHandle.queryPermission.mockResolvedValue('prompt')
       mockHandle.requestPermission.mockResolvedValue('denied')

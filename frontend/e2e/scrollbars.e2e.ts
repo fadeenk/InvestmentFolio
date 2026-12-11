@@ -30,8 +30,8 @@ async function verticalScrollers(page: Page): Promise<string[] | null> {
     .evaluate(() => {
       const found: string[] = []
       const root = document.documentElement
-      if (root.scrollHeight > root.clientHeight && getComputedStyle(root).overflowY !== 'hidden') found.push('document')
-      if (document.body.scrollHeight > document.body.clientHeight && getComputedStyle(document.body).overflowY !== 'hidden') found.push('document')
+      const pageScrolls = [root, document.body].some((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== 'hidden')
+      if (pageScrolls) found.push('document')
       for (const el of document.querySelectorAll<HTMLElement>('body *')) {
         const { overflowY } = getComputedStyle(el)
         if (overflowY !== 'auto' && overflowY !== 'scroll') continue

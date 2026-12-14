@@ -13,7 +13,7 @@ import {
   ValuationMode,
   WeightUnit,
 } from '~/types/enums'
-import { buildBreakdowns, holdingSymbols, isFundDataStale, looksLikeTicker, wantedSymbols } from '~/utils/allocation'
+import { buildBreakdowns, holdingSymbols, institutionOf, isFundDataStale, looksLikeTicker, taxTreatmentOf, wantedSymbols } from '~/utils/allocation'
 import type { AllocationInput, BreakdownRow } from '~/utils/allocation'
 import { TODAY, account, otherAsset, position, profile, profiles, valuation } from '../../helpers/allocation'
 
@@ -410,5 +410,16 @@ describe('looksLikeTicker', () => {
     expect(looksLikeTicker('BRK-B')).toBe(true)
     expect(looksLikeTicker('Sample HSA Fund')).toBe(false)
     expect(looksLikeTicker('ABCDEFGHIJKLMNOPQ')).toBe(false)
+  })
+})
+
+describe('Vestwell accounts', () => {
+  it('shows the institution as Vestwell and sorts the 401(k) types by their tax treatment', () => {
+    const traditional = account({ id: 'v1', bank: Bank.VESTWELL, type: AccountType.TRADITIONAL401K, currentBalance: 300 })
+    const roth = account({ id: 'v2', bank: Bank.VESTWELL, type: AccountType.Roth401K, currentBalance: 200 })
+
+    expect(institutionOf(traditional)).toBe('Vestwell')
+    expect(taxTreatmentOf(traditional)).toBe(TaxTreatment.TaxDeferred)
+    expect(taxTreatmentOf(roth)).toBe(TaxTreatment.TaxFree)
   })
 })

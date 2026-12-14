@@ -596,6 +596,22 @@ describe('normalizePayload: v4 to v5 (after-tax rates, reminders, metals)', () =
   })
 })
 
+describe('normalizePayload: v6 to v7 (Vestwell bank)', () => {
+  const v6 = {
+    schemaVersion: 6,
+    owners: [{ id: 'o1', name: 'Me' }],
+    assets: [{ id: 'a1', kind: AssetKind.Investment, displayName: 'Sample 401(k)', bank: Bank.VESTWELL, type: AccountType.TRADITIONAL401K }],
+  }
+
+  it('reports a migration and keeps a Vestwell account as it is', () => {
+    const { payload, migrated } = normalizePayload(v6)
+
+    expect(migrated).toBe(true)
+    expect(payload.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(payload.assets[0]).toMatchObject({ bank: Bank.VESTWELL, type: AccountType.TRADITIONAL401K })
+  })
+})
+
 describe('normalizePayload: v5 to v6 (debt interest rate)', () => {
   const v5 = { schemaVersion: 5, owners: [{ id: 'o1', name: 'Me' }], assets: [], debts: [{ id: 'd1', displayName: 'Sample mortgage' }] }
 

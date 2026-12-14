@@ -22,7 +22,8 @@ export type CsvSchema = {
   filterRow?: (row: CsvRow) => boolean
 }
 
-export const CSV_SCHEMAS_BY_BANK: Record<Bank, CsvSchema> = {
+/** One schema per bank whose file holds one account. A Vestwell file holds two, so `utils/vestwell.ts` reads it. */
+export const CSV_SCHEMAS_BY_BANK: Record<Exclude<Bank, Bank.VESTWELL>, CsvSchema> = {
   [Bank.OTHER]: {
     requiredColumns: ['date', 'type', 'action', 'symbol', 'amount', 'price', 'fees', 'total'],
     mapRow: (row) => {
@@ -301,5 +302,6 @@ export function normalizeDate(rawDate: string): string {
 
 export function getCsvSchemaForAccount(account: Account | undefined): CsvSchema {
   const bank = account?.bank ?? Bank.OTHER
+  if (bank === Bank.VESTWELL) throw new Error('A Vestwell file is read by parseVestwellCsv, not by a CSV schema')
   return CSV_SCHEMAS_BY_BANK[bank]
 }

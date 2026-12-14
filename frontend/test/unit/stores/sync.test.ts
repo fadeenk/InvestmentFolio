@@ -171,6 +171,117 @@ describe('sync store csv import schemas', () => {
     expect(tx?.fees).toBe(0.22)
   })
 
+  describe('Vestwell file', () => {
+    const HEADER = 'Transaction Type,Security Ticker,Security Name,Dollars,Units,Unit Price,Trade Date,Settlement Date,Contribution Year,Funding Source'
+    const FILE = [
+      HEADER,
+      'Employee Contribution,,,$200.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral',
+      'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Employee Roth',
+      'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$200.00,4.000,$50.00,12/05/2026,12/05/2026,2026,Salary Deferral',
+      'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$100.00,2.000,$50.00,12/05/2026,12/05/2026,2026,Employee Roth',
+      'Asset Fee,,,-$1.00,0,,12/06/2026,12/06/2026,2026,Salary Deferral',
+      'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$1.00,-0.020,$50.00,12/06/2026,12/06/2026,2026,Salary Deferral',
+    ].join('\n')
+
+    function initVestwellVault(): void {
+      initVault(Bank.VESTWELL)
+      const payload = useVaultStore().payload!
+      const first = payload.assets[0]!
+      if (first.kind !== AssetKind.Investment) throw new Error('expected an investment account')
+      first.type = AccountType.TRADITIONAL401K
+      payload.assets.push({ ...first, id: 'acc-2', displayName: 'Vestwell Roth', type: AccountType.Roth401K })
+    }
+
+    const importFile = (text: string, accountId = 'acc-1') => useSyncStore().importCsv(new File([text], 'vestwell.csv', { type: 'text/csv' }), accountId)
+
+    beforeEach(() => {
+      setActivePinia(createPinia())
+      initVestwellVault()
+    })
+
+    it('fills both accounts from one file whichever Vestwell account was picked', async () => {
+      const result = await importFile(FILE, 'acc-2')
+
+      expect(result.errors).toEqual([])
+      expect(result.added).toBe(6)
+      const payload = useVaultStore().payload!
+      const byAccount = (id: string) => payload.transactions.filter((t) => t.accountId === id).length
+      expect(byAccount('acc-1')).toBe(4)
+      expect(byAccount('acc-2')).toBe(2)
+    })
+
+    it('builds each account from its own rows, with the cash all invested or paid out', async () => {
+      await importFile(FILE)
+
+      const payload = useVaultStore().payload!
+      const trad = payload.positions.find((p) => p.accountId === 'acc-1')
+      const roth = payload.positions.find((p) => p.accountId === 'acc-2')
+      expect(trad).toMatchObject({ symbol: '97184W251', quantity: 3.98, currentPrice: 50 })
+      expect(roth).toMatchObject({ symbol: '97184W251', quantity: 2, currentPrice: 50 })
+      const accounts = payload.assets.filter((a) => a.kind === AssetKind.Investment)
+      expect(accounts.map((a) => (a.kind === AssetKind.Investment ? a.cashBalance : null))).toEqual([0, 0])
+    })
+
+    it('saves the file price of a fund with no public ticker and a stand-in for its data', async () => {
+      await importFile(FILE)
+
+      const payload = useVaultStore().payload!
+      expect(payload.priceHistory['97184W251']).toEqual([
+        { date: '2026-12-05', close: 50 },
+        { date: '2026-12-06', close: 50 },
+      ])
+      expect(payload.fundOverrides['97184W251']).toEqual({ proxy: 'VOO' })
+    })
+
+    it('keeps a stand-in that the user already chose', async () => {
+      useVaultStore().payload!.fundOverrides['97184W251'] = { proxy: 'SPY' }
+      await importFile(FILE)
+      expect(useVaultStore().payload!.fundOverrides['97184W251']).toEqual({ proxy: 'SPY' })
+    })
+
+    it('adds nothing when the same file is imported again', async () => {
+      await importFile(FILE)
+      const again = await importFile(FILE)
+
+      expect(again.errors).toEqual([])
+      expect(again.added).toBe(0)
+      expect(again.duplicates).toBe(6)
+      expect(useVaultStore().payload!.transactions).toHaveLength(6)
+    })
+
+    it('keeps two identical rows of one file', async () => {
+      const row = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
+      const result = await importFile([HEADER, row, row].join('\n'))
+      expect(result.added).toBe(2)
+    })
+
+    it('rejects a file with a missing column and changes nothing', async () => {
+      const before = JSON.stringify(useVaultStore().payload)
+      const result = await importFile(FILE.replace('Funding Source', 'Source'))
+
+      expect(result.added).toBe(0)
+      expect(result.errors[0]).toContain('Funding Source')
+      expect(JSON.stringify(useVaultStore().payload)).toBe(before)
+    })
+
+    it('rejects the whole file for one bad row and changes nothing', async () => {
+      const before = JSON.stringify(useVaultStore().payload)
+      const result = await importFile(`${FILE}\nEmployer Match,,,$5.00,0,,12/07/2026,12/07/2026,2026,Salary Deferral`)
+
+      expect(result.added).toBe(0)
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toContain('Row 7')
+      expect(JSON.stringify(useVaultStore().payload)).toBe(before)
+    })
+
+    it('leaves the import status as an error after a rejected file, not as importing', async () => {
+      const store = useSyncStore()
+      await importFile('Dollars\n1')
+      expect(store.isSyncing).toBe(false)
+      expect(store.lastError).toContain('Missing required column')
+    })
+  })
+
   it('validates required columns for account bank format', async () => {
     initVault(Bank.OPTUM)
     const store = useSyncStore()

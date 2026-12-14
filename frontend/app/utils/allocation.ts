@@ -93,7 +93,7 @@ export interface Breakdowns {
 
 // ── Sorting an Asset ──────────────────────────────────────────────────────────
 
-const BANK_LABELS: Record<string, string> = { SCHWAB: 'Schwab', OPTUM: 'Optum', OTHER: 'Other institution' }
+const BANK_LABELS: Record<string, string> = { SCHWAB: 'Schwab', OPTUM: 'Optum', VESTWELL: 'Vestwell', OTHER: 'Other institution' }
 export const HELD_DIRECTLY = 'Held directly'
 
 export function institutionOf(asset: Asset): string {

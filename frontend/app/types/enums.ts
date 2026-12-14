@@ -2,6 +2,7 @@
 export enum Bank {
   SCHWAB = 'SCHWAB',
   OPTUM = 'OPTUM',
+  VESTWELL = 'VESTWELL',
   OTHER = 'OTHER',
 }
 

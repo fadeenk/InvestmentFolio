@@ -41,6 +41,7 @@ const passphraseSaving = ref(false)
 const importAccountId = ref<string | null>(null)
 const importFile = ref<File | null>(null)
 const importErrors = ref<string[]>([])
+const importsVestwell = computed(() => dataStore.allAccounts.find((a) => a.id === importAccountId.value)?.bank === Bank.VESTWELL)
 
 const themeOptions = [Theme.LIGHT, Theme.DARK, Theme.SYSTEM]
 const currencyOptions = ['USD']
@@ -354,6 +355,10 @@ async function changePassphrase(): Promise<void> {
           @change="onImportFileChange"
         />
       </div>
+      <p v-if="importsVestwell" class="mt-3 text-xs text-(--ui-text-muted)">
+        A Vestwell file fills both of your Vestwell accounts: each row goes to the Traditional or the Roth 401(k) by its Funding Source. The whole file is
+        rejected if any column or row is wrong.
+      </p>
       <div
         v-if="importErrors.length > 0"
         role="alert"

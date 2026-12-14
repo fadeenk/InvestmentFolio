@@ -3,10 +3,11 @@ import { computed, ref } from 'vue'
 import { useDataStore } from './data.store'
 import { useUiStore } from './ui'
 import { useVaultStore } from './vault.store'
-import { ImportSource } from '@/types/enums'
+import { Bank, ImportSource } from '@/types/enums'
 import { SyncStatus } from '@/types/vault'
 import type { Transaction } from '@/types/vault'
 import { parseCsvText, getCsvSchemaForAccount, toTransactionType, toAssetType, normalizeDate } from '@/utils/csv'
+import { parseVestwellCsv } from '@/utils/vestwell'
 
 export interface SyncSummary {
   startedAt: string
@@ -44,13 +45,15 @@ export const useSyncStore = defineStore('sync', () => {
 
     try {
       const text = await file.text()
+      const account = vaultStore.accounts.find((item) => item.id === accountId)
+      if (account?.bank === Bank.VESTWELL) return importVestwell(text, startedAt)
+
       let rows = parseCsvText(text)
 
       if (rows.length === 0) {
         return { added: 0, duplicates: 0, errors: ['CSV file does not contain data rows'] }
       }
 
-      const account = vaultStore.accounts.find((item) => item.id === accountId)
       const schema = getCsvSchemaForAccount(account)
 
       const firstRow = rows[0] ?? {}
@@ -122,6 +125,50 @@ export const useSyncStore = defineStore('sync', () => {
       uiStore.setBanner('error', message)
       return { added: 0, duplicates: 0, errors: [message] }
     }
+  }
+
+  /**
+   * A Vestwell file fills the Traditional and the Roth 401(k) of the vault by its Funding Source column, whichever
+   * Vestwell account was picked. The file is read in full before anything is saved: one bad row imports nothing.
+   */
+  function importVestwell(text: string, startedAt: string): { added: number; duplicates: number; errors: string[] } {
+    const parsed = parseVestwellCsv(text, vaultStore.accounts)
+    if (!parsed.ok) {
+      lastError.value = parsed.errors.join(' ')
+      syncStatus.value = SyncStatus.ERROR
+      uiStore.setBanner('error', 'The Vestwell file was rejected and nothing was imported.')
+      return { added: 0, duplicates: 0, errors: parsed.errors }
+    }
+
+    const { transactions, prices, proxies } = parsed.value
+    // Prices and stand-in funds go in first so the Positions that the import builds use the file's prices.
+    vaultStore.mutatePayload((p) => {
+      for (const [symbol, points] of Object.entries(prices)) {
+        const byDate = new Map((p.priceHistory[symbol] ?? []).map((point) => [point.date, point]))
+        for (const point of points) byDate.set(point.date, point)
+        p.priceHistory[symbol] = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))
+      }
+      for (const [symbol, proxy] of Object.entries(proxies)) {
+        p.fundOverrides[symbol] ??= { proxy }
+      }
+    })
+
+    const added = dataStore.insertMany(transactions)
+    const duplicates = transactions.length - added
+    vaultStore.mutatePayload((p) => {
+      p.lastSyncSummary = {
+        startedAt,
+        completedAt: new Date().toISOString(),
+        accountsSynced: new Set(transactions.map((t) => t.accountId)).size,
+        transactionsAdded: added,
+        positionsUpdated: 0,
+        deduplicatedCount: duplicates,
+        errors: [],
+      }
+    })
+    syncStatus.value = SyncStatus.SUCCESS
+    uiStore.setBanner('success', `Imported ${added} Vestwell transactions.`)
+    return { added, duplicates, errors: [] }
   }
 
   return {

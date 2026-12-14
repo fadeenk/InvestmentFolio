@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // utils/migrate.ts
 //
-// Turns a decrypted payload into the current shape (schemaVersion 6).
+// Turns a decrypted payload into the current shape (schemaVersion 7).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
 //   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
@@ -10,7 +10,9 @@
 //     Google Sheets client ID.
 //   • v5 files: each Debt gains an interest rate (null). A precious-metals
 //     Asset may gain a purchase date, a cost and a sold price (all optional).
-//   • v6 files (also those written by a load script): missing fields get
+//   • v6 files: the bank list gains Vestwell, so an older build refuses a v7 file
+//     instead of misreading a Vestwell account.
+//   • v7 files (also those written by a load script): missing fields get
 //     defaults and records that point at nothing are dropped.
 // The payload is changed in place so fields this module does not know survive.
 //
@@ -56,7 +58,7 @@ import { localDate, todayISO } from '@/utils/netWorth'
 import { DEFAULT_REMINDER_DAYS, REMINDER_KINDS } from '@/utils/reminders'
 import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 
-export const SCHEMA_VERSION = 6
+export const SCHEMA_VERSION = 7
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/

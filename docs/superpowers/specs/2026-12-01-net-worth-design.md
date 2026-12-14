@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Phase 3 moved to a later Task. Phase 6 is design only.
+Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Phase 6 is design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Three decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md), [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md) and [0003](../../adr/0003-jewelry-is-precious-metals-not-investable.md).
 
@@ -654,3 +654,34 @@ Jewelry is a precious-metals Asset with its investable flag off (ADR 0003). The 
 - **Silver.** The section header also shows the price per gram of pure silver from the newest saved `SI=F` close. Karat is for gold only: a silver item shows its purity in percent, and the form's purity help for silver gives no karat.
 - **Before the first piece.** While the file has no jewelry, the page header has the button "Add jewelry". After the first piece, the button is in the Jewelry section.
 - **No value yet.** A held item with no value yet (no Valuation, or no price on or after its purchase date) has an empty Net.
+
+## 18. Vestwell importer
+
+The Task "Build the Vestwell importer" (the old phase 3). The user downloads a transaction report from Vestwell ("Download Report") and picks it on the Settings import screen. The code is `utils/vestwell.ts`, called from `importCsv` in `stores/sync.store.ts` when the picked account has the bank Vestwell.
+
+### 18.1 File format (schemaVersion 7)
+
+The bank list gains `VESTWELL`. A new enum value needs a `schemaVersion` bump, so the payload goes from `6` to `7`. A v6 file is upgraded on open and saved at once. An older build refuses a v7 file. The migration changes nothing else.
+
+### 18.2 The file
+
+One file holds the two 401(k) accounts of one plan. The header has these columns, all required, in any order: Transaction Type, Security Ticker, Security Name, Dollars, Units, Unit Price, Trade Date, Settlement Date, Contribution Year, Funding Source. Dollars look like `-$0.09` or `"$1,234.50"`; dates are `MM/DD/YYYY`.
+
+| Funding Source  | Account                                                            |
+| --------------- | ------------------------------------------------------------------ |
+| Salary Deferral | the open Vestwell account of type `TRADITIONAL 401K` (traditional) |
+| Employee Roth   | the open Vestwell account of type `401K ROTH` (Roth)               |
+
+| Transaction Type             | Rules for the row                                      | Becomes                                        |
+| ---------------------------- | ------------------------------------------------------ | ---------------------------------------------- |
+| Employee Contribution        | no ticker, Units 0, Dollars above 0                    | DEPOSIT of the Dollars                         |
+| Investing Saver Contribution | ticker, Dollars below 0, Units above 0, Unit Price > 0 | Buy of the Units                               |
+| Sell for Fees                | ticker, Dollars above 0, Units below 0, Unit Price > 0 | Sell of the Units                              |
+| Asset Fee                    | no ticker, Units 0, Dollars below 0                    | WITHDRAWAL of the Dollars (described as a fee) |
+
+- **All or nothing.** A missing column, a Transaction Type or Funding Source not in the tables, a row that breaks its rules, a Trade Date that is not a real date, or Units times Unit Price more than $1 + 1% away from Dollars rejects the whole file. Nothing is saved, not even a price. The error names the row (counted from the first data row) and the field, and lists at most 10 rows. A file with no matching account for a Funding Source in it is also rejected.
+- **Price of a buy or a sale.** Dollars are exact and Unit Price is rounded to cents, so the saved price is Dollars ÷ Units. The cash the Buy uses then equals the Dollars of the file, and the account's cash returns to 0 after the contribution, the buy, the fee and the sale of units for the fee.
+- **Trade Date** is the date of the record. Settlement Date and Contribution Year must exist but are not read.
+- **Duplicates.** The file has no record id, so each row gets an `externalId` of the funding source, type, date, ticker, Dollars and Units as written, plus its number among identical rows of the file. Reading the same file, or a later file that repeats rows, adds nothing twice. Two identical rows in one file both stay.
+- **Funds with no public ticker.** A ticker of 9 letters and digits is a CUSIP. Its price comes from the file: each Buy or Sell writes a point (`date`, `close` = Unit Price) to `priceHistory`, and the market refresh keeps it because Yahoo does not list the symbol. Two different Unit Prices for one fund on one day reject the file. For the look-inside-funds data the import sets `fundOverrides[CUSIP].proxy` when the user has set no override for it: `97184W251` (BlackRock Equity Index, S&P 500) uses `VOO`, `97184W269` (BlackRock EAFE Equity Index) uses `EFA`, `97184X887` (BlackRock Extended Equity Market Index) uses `VXF`. A fund with a public ticker (`FPADX`) uses Yahoo as it is.
+- **Accounts the vault needs.** One open Vestwell account per type, as in the first table. The import screen takes either of them as the picked account. A vault with two open accounts of one type, or none, rejects a file that has rows for that funding source.

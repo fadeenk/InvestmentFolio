@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Phase 6 is design only.
+Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Section 19 (screens and insurance limits; schemaVersion 8) is built on branch `ifolio-net-worth/screens-and-insurance-limits`. Phase 6 is design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Three decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md), [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md) and [0003](../../adr/0003-jewelry-is-precious-metals-not-investable.md).
 
@@ -702,7 +702,7 @@ Decisions from Fadee (2026-12-13). The code is `utils/insurance.ts`, `utils/tota
 - One row per Institution and Coverage, on the Net worth page. Names match without regard to case or outer spaces. With no institution typed, the known bank (Schwab, Optum, Vestwell) is the name. An account with neither is its own row, so unrelated banks are not added up.
 - A row uses the full value of each open account, not value × Share: insurance covers the whole account.
 - Built-in limits: FDIC $250,000. SIPC $500,000, of which at most $250,000 cash (the accounts' `cashBalance`). Wealthfront FDIC $8,000,000, with a note on its partner-bank sweep and the $16,000,000 joint limit. A limit the user types replaces the built-in limit, cash part included.
-- The app does not model ownership categories. The FDIC note explains the trust rule ($250,000 per beneficiary, at most 5), and the user types the limit.
+- The app does not model ownership categories. A row adds up every category, so the notes under the table say that each FDIC category (single, joint per co-owner, retirement, trust per beneficiary up to 5) and each SIPC capacity (individual, joint, IRA, trust) has its own limit, and the user types the limit.
 - Rows over their limit come first. The top section shows "N over limit" and links to the section.
 
 ### 19.3 Net worth screen

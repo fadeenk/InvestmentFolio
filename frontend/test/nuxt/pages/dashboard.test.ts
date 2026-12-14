@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import DashboardPage from '~/pages/dashboard.vue'
 import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, AssetKind, ValuationMode } from '~/types/enums'
-import { VaultStatus, type Account, type VaultPayload } from '~/types/vault'
+import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, TransactionType, AssetKind, ValuationMode } from '~/types/enums'
+import { TermType, VaultStatus, type Account, type VaultPayload } from '~/types/vault'
 
 function createPayload(): VaultPayload {
   const now = new Date().toISOString()
@@ -256,6 +256,33 @@ describe('dashboard page', () => {
     expect(wrapper.text()).not.toContain('Sample savings')
     expect(wrapper.text()).not.toContain('Sample wallet')
     expect(JSON.parse(wrapper.find('[data-testid="perf-chart"]').text())).toEqual([{ date: '2024-01-01', value: 1000 }])
+  })
+
+  it('leaves crypto sales and cash-account interest out of the year-to-date cards', () => {
+    const vault = useVaultStore()
+    const payload = createPayload()
+    const year = new Date().getFullYear()
+    payload.assets = [
+      investmentAccount('stock', 'Sample brokerage', null, []),
+      { ...(investmentAccount('cash', 'Sample savings', null, []) as Account), kind: AssetKind.Cash, type: AccountType.CASH },
+      { ...(investmentAccount('coin', 'Sample wallet', null, []) as Account), kind: AssetKind.Crypto },
+    ]
+    const lot = (id: string, accountId: string, gain: number): VaultPayload['closedLots'][number] =>
+      ({ id, accountId, realizedGainLoss: gain, termType: TermType.LONG_TERM, taxYear: year }) as VaultPayload['closedLots'][number]
+    const income = (id: string, accountId: string, amount: number): VaultPayload['dividends'][number] =>
+      ({ id, accountId, incomeType: TransactionType.Interest, amount, taxYear: year }) as VaultPayload['dividends'][number]
+    payload.closedLots = [lot('l1', 'stock', 100), lot('l2', 'coin', 5000)]
+    payload.dividends = [income('d1', 'stock', 7), income('d2', 'cash', 900)]
+    vault.payload = payload
+    vault.status = VaultStatus.UNLOCKED
+
+    wrapper = mountDashboard()
+
+    const text = wrapper.text()
+    expect(text).toContain('$100.00')
+    expect(text).not.toContain('$5,100.00')
+    expect(text).toContain('$7.00')
+    expect(text).not.toContain('$907.00')
   })
 
   it('keeps a stock account in the value history on weekend dates that only a crypto account has points for', () => {

@@ -51,12 +51,14 @@ const allAccountsSummary = computed<PortfolioSummary>(() => {
   const totalCashBalance = accounts.reduce((s, a) => s + a.cashBalance, 0)
 
   const currentYear = new Date().getFullYear()
-  const closedLots = payload?.closedLots ?? []
+  // Crypto lots and cash-account interest are in the same lists; this page counts investment accounts only.
+  const isInvestment = (r: { accountId: string }): boolean => investmentIds.value.has(r.accountId)
+  const closedLots = (payload?.closedLots ?? []).filter(isInvestment)
   const ytdRealizedClosed = closedLots.filter((l) => l.taxYear === currentYear)
   const ytdRealizedShort = ytdRealizedClosed.filter((l) => l.termType === TermType.SHORT_TERM).reduce((s, l) => s + l.realizedGainLoss, 0)
   const ytdRealizedLong = ytdRealizedClosed.filter((l) => l.termType === TermType.LONG_TERM).reduce((s, l) => s + l.realizedGainLoss, 0)
 
-  const dividends = payload?.dividends ?? []
+  const dividends = (payload?.dividends ?? []).filter(isInvestment)
   const ytdDividends = dividends.filter((d) => d.taxYear === currentYear && d.incomeType === TransactionType.Dividend).reduce((s, d) => s + d.amount, 0)
   const ytdInterest = dividends.filter((d) => d.taxYear === currentYear && d.incomeType === TransactionType.Interest).reduce((s, d) => s + d.amount, 0)
 

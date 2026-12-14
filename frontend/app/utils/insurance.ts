@@ -25,8 +25,9 @@ export const COVERAGE_LABELS: Record<Coverage, string> = {
 /** The rule of each coverage, shown once under the table. */
 export const COVERAGE_NOTES: Record<Coverage, string> = {
   [Coverage.Fdic]:
-    'FDIC covers $250,000 per depositor, per bank, per ownership category. A trust account is covered up to $250,000 per beneficiary, at most 5 beneficiaries ($1,250,000). Type your limit if it is higher.',
-  [Coverage.Sipc]: 'SIPC covers $500,000 per customer, at most $250,000 of it cash. It does not cover a fall in market value.',
+    'FDIC covers $250,000 per depositor, per bank, per ownership category. Each category has its own $250,000: single, joint ($250,000 per co-owner), retirement, and trust ($250,000 per beneficiary, at most 5 = $1,250,000). The row adds up all categories, so type your limit if your accounts at this bank are in more than one.',
+  [Coverage.Sipc]:
+    'SIPC covers $500,000 per customer in each separate capacity (individual, joint, IRA, trust and others), at most $250,000 of it cash. It does not cover a fall in market value. The row adds up all capacities, so type your limit if your accounts at this broker are in more than one.',
   [Coverage.None]: 'Neither FDIC nor SIPC covers a crypto account.',
 }
 

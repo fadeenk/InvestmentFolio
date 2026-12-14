@@ -62,7 +62,7 @@ async function scrollColumnTo(page: Page, where: 'top' | 'middle' | 'bottom'): P
 const pages = [
   { label: 'Net worth', path: '/net-worth', long: true },
   { label: 'Allocation', path: '/allocation', long: true },
-  { label: 'Dashboard', path: '/dashboard', long: false },
+  { label: 'Investments', path: '/dashboard', long: false },
   { label: 'Positions', path: '/positions', long: false },
   { label: 'Transactions', path: '/transactions', long: false },
   { label: 'Income', path: '/income', long: false },

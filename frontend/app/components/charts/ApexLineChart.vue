@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { DATETIME_TICKS } from '~/utils/chartPalette'
 
 const props = withDefaults(
   defineProps<{
@@ -37,7 +38,7 @@ const options = computed(() => {
     },
     colors: [props.color],
     stroke: { curve: 'smooth' as const, width: 2 },
-    xaxis: { type: 'datetime' as const, labels: { format: 'MMM dd', style: { colors: 'var(--color-text-muted, #6b7280)' } } },
+    xaxis: { type: 'datetime' as const, labels: { datetimeFormatter: DATETIME_TICKS, style: { colors: 'var(--color-text-muted, #6b7280)' } } },
     yaxis: {
       labels: { formatter: yFormatter, style: { colors: 'var(--color-text-muted, #6b7280)' } },
     },

@@ -612,6 +612,44 @@ describe('normalizePayload: v6 to v7 (Vestwell bank)', () => {
   })
 })
 
+describe('normalizePayload: v7 to v8 (institution, coverage, insurance limits)', () => {
+  const v7 = {
+    schemaVersion: 7,
+    owners: [{ id: 'o1', name: 'Me' }],
+    assets: [{ id: 'a1', kind: AssetKind.Cash, displayName: 'Sample savings', bank: Bank.OTHER, type: AccountType.CASH }],
+  }
+
+  it('reports a migration and gives the payload empty insurance limits', () => {
+    const { payload, migrated } = normalizePayload(v7)
+
+    expect(migrated).toBe(true)
+    expect(payload.schemaVersion).toBe(8)
+    expect(payload.insuranceLimits).toEqual({})
+    expect(payload.assets[0]).not.toHaveProperty('institution')
+    expect(payload.assets[0]).not.toHaveProperty('coverage')
+  })
+
+  it('keeps a trimmed institution, a known coverage and positive limits, and drops the rest', () => {
+    const { payload } = normalizePayload({
+      ...v7,
+      schemaVersion: 8,
+      assets: [
+        { ...v7.assets[0], institution: '  Sample Bank ', coverage: 'fdic' },
+        { ...v7.assets[0], id: 'a2', institution: '   ' },
+      ],
+      insuranceLimits: { 'fdic:sample bank': 1_000_000, 'sipc:x': -5, 'sipc:y': 'many' },
+    })
+
+    expect(payload.assets[0]).toMatchObject({ institution: 'Sample Bank', coverage: 'fdic' })
+    expect(payload.assets[1]).not.toHaveProperty('institution')
+    expect(payload.insuranceLimits).toEqual({ 'fdic:sample bank': 1_000_000 })
+  })
+
+  it('refuses a coverage it does not know', () => {
+    expect(() => normalizePayload({ ...v7, assets: [{ ...v7.assets[0], coverage: 'ncua' }] })).toThrow('does not know')
+  })
+})
+
 describe('normalizePayload: v5 to v6 (debt interest rate)', () => {
   const v5 = { schemaVersion: 5, owners: [{ id: 'o1', name: 'Me' }], assets: [], debts: [{ id: 'd1', displayName: 'Sample mortgage' }] }
 

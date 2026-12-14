@@ -135,7 +135,7 @@ function monthLabel(month: number): string {
   <div class="mx-auto w-full max-w-7xl space-y-6 px-4 py-4">
     <h1 class="sr-only">Income</h1>
     <div class="flex items-center justify-between">
-      <UButton label="Dashboard" to="/dashboard" color="neutral" variant="ghost" size="xs" />
+      <UButton label="Investments" to="/dashboard" color="neutral" variant="ghost" size="xs" />
     </div>
 
     <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">

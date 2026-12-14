@@ -114,6 +114,13 @@ export enum AssetKind {
   UnvestedStock = 'unvested-stock',
 }
 
+/** The insurance that covers an account if its institution fails. */
+export enum Coverage {
+  Fdic = 'fdic',
+  Sipc = 'sipc',
+  None = 'none',
+}
+
 /** Where an Asset's value comes from: dated typed Valuations, or calculated from Positions and prices. */
 export enum ValuationMode {
   Typed = 'typed',

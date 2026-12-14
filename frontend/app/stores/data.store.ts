@@ -74,7 +74,7 @@ export const useDataStore = defineStore('data', () => {
 
   function addAccount(
     input: Pick<Account, 'bank' | 'type' | 'displayName' | 'accountNumber'> &
-      Partial<Pick<Account, 'ownerId' | 'sharePct' | 'investable'>> & {
+      Partial<Pick<Account, 'ownerId' | 'sharePct' | 'investable' | 'institution' | 'coverage'>> & {
         initialBalance?: number
       },
   ): string {
@@ -101,6 +101,9 @@ export const useDataStore = defineStore('data', () => {
         cashBalance: isCash ? (input.initialBalance ?? 0) : 0,
         lastUpdatedAt: now,
       }
+      const institution = input.institution?.trim()
+      if (institution) account.institution = institution
+      if (input.coverage) account.coverage = input.coverage
       p.assets.push(account)
       // A typed cash account starts with its opening balance as a dated Valuation.
       if (isCash && (input.initialBalance ?? 0) !== 0) {
@@ -112,11 +115,15 @@ export const useDataStore = defineStore('data', () => {
 
   function updateAccount(
     id: string,
-    updates: Partial<Pick<Account, 'displayName' | 'accountNumber' | 'currentBalance' | 'cashBalance' | 'bank' | 'type'>>,
+    updates: Partial<Pick<Account, 'displayName' | 'accountNumber' | 'currentBalance' | 'cashBalance' | 'bank' | 'type' | 'institution' | 'coverage'>>,
   ): void {
     vaultStore.mutatePayload((p) => {
       const a = findAccount(p, id)
       Object.assign(a, updates, { lastUpdatedAt: new Date().toISOString() })
+      // An empty name or no coverage goes back to the default, so the field leaves the file.
+      if ('institution' in updates && !a.institution?.trim()) delete a.institution
+      else if (a.institution) a.institution = a.institution.trim()
+      if ('coverage' in updates && !a.coverage) delete a.coverage
       // Crossing the cash boundary changes the kind, and the value source when it was the kind's default.
       if (updates.type !== undefined && (a.kind === AssetKind.Cash || a.kind === AssetKind.Investment)) {
         const nextKind = kindForAccountType(updates.type === AccountType.CASH)
@@ -370,10 +377,13 @@ export const useDataStore = defineStore('data', () => {
     }
   })
 
+  /** The allocation of investment accounts only (the Investments page). Cash and crypto accounts are on the Net worth page. */
   const allocation = computed<AllocationSlice[]>(() => {
-    const positions = visiblePositions.value
+    const investment = allAccounts.value.filter((a) => a.kind === AssetKind.Investment)
+    const accounts = selectedAccountId.value ? investment.filter((a) => a.id === selectedAccountId.value) : investment
+    const ids = new Set(accounts.map((a) => a.id))
+    const positions = visiblePositions.value.filter((p) => ids.has(p.accountId))
     const totalPosValue = positions.reduce((s, p) => s + p.marketValue, 0)
-    const accounts = selectedAccountId.value ? allAccounts.value.filter((a) => a.id === selectedAccountId.value) : allAccounts.value
     const uninvestedCash = accounts.reduce((s, a) => s + a.cashBalance, 0)
     const totalValue = totalPosValue + uninvestedCash
     if (totalValue === 0) return []

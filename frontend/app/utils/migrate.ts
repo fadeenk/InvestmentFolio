@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // utils/migrate.ts
 //
-// Turns a decrypted payload into the current shape (schemaVersion 7).
+// Turns a decrypted payload into the current shape (schemaVersion 8).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
 //   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
@@ -14,6 +14,8 @@
 //     instead of misreading a Vestwell account.
 //   • v7 files (also those written by a load script): missing fields get
 //     defaults and records that point at nothing are dropped.
+//   • v8 files: an account may hold an institution name and a coverage
+//     (FDIC, SIPC, none), and the payload gains the user's insurance limits.
 // The payload is changed in place so fields this module does not know survive.
 //
 // A file is saved right after it is migrated, so this module never replaces a
@@ -28,6 +30,7 @@ import {
   Bank,
   CompanySize,
   CostBasisMethod,
+  Coverage,
   DateFormat,
   Metal,
   Region,
@@ -58,7 +61,7 @@ import { localDate, todayISO } from '@/utils/netWorth'
 import { DEFAULT_REMINDER_DAYS, REMINDER_KINDS } from '@/utils/reminders'
 import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 
-export const SCHEMA_VERSION = 7
+export const SCHEMA_VERSION = 8
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -103,6 +106,7 @@ const ALL_KINDS = Object.values(AssetKind)
 const ALL_METALS = Object.values(Metal)
 const ALL_UNITS = Object.values(WeightUnit)
 const ALL_MODES = Object.values(ValuationMode)
+const ALL_COVERAGES = Object.values(Coverage)
 
 /** The account type as written in the file; an old name is mapped, an unknown name is kept. */
 function asAccountType(value: unknown): AccountType | undefined {
@@ -139,6 +143,7 @@ export function createEmptyPayload(): VaultPayload {
     worthlessCoins: [],
     fundData: {},
     fundOverrides: {},
+    insuranceLimits: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,
@@ -267,6 +272,9 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
     cashBalance: asNumber(raw.cashBalance, 0),
     lastUpdatedAt: asString(raw.lastUpdatedAt, fallbackDate),
   }
+  if (raw.coverage !== undefined && !isOneOf(ALL_COVERAGES, raw.coverage)) throw new Error(UNKNOWN_VALUE_MESSAGE)
+  if (typeof raw.institution === 'string' && raw.institution.trim()) account.institution = raw.institution.trim()
+  else delete account.institution
   // Only a precious-metals Asset has a weight or a purchase, and only a private investment has a discount.
   dropMetalsOnlyFields(account)
   delete account.discountPct
@@ -385,6 +393,16 @@ function normalizeFundData(value: unknown): Record<string, FundProfile> {
   return result
 }
 
+/** Limits the user typed: a limit that is not a positive number is dropped. */
+function normalizeInsuranceLimits(value: unknown): Record<string, number> {
+  const result: Record<string, number> = {}
+  if (!isRecord(value)) return result
+  for (const [key, limit] of Object.entries(value)) {
+    if (typeof limit === 'number' && Number.isFinite(limit) && limit > 0) result[key] = limit
+  }
+  return result
+}
+
 /** The user's overrides. A field with a value this app does not know is dropped; an override left empty is dropped. */
 function normalizeOverrides(value: unknown): Record<string, FundOverride> {
   const result: Record<string, FundOverride> = {}
@@ -444,6 +462,7 @@ function fillTopLevelDefaults(p: Loose): void {
 
   p.fundData = normalizeFundData(p.fundData)
   p.fundOverrides = normalizeOverrides(p.fundOverrides)
+  p.insuranceLimits = normalizeInsuranceLimits(p.insuranceLimits)
 
   const metadata = isRecord(p.metadata) ? p.metadata : {}
   const prefs = isRecord(metadata.displayPreferences) ? metadata.displayPreferences : {}

@@ -4,9 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NetWorthPage from '~/pages/net-worth/index.vue'
 import UpdateBalancesPage from '~/pages/net-worth/update.vue'
+import { useDataStore } from '~/stores/data.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AssetKind, CostBasisMethod, DateFormat, Metal, Theme, TimeRange, WeightUnit } from '~/types/enums'
+import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Metal, Theme, TimeRange, WeightUnit } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
 import { todayISO } from '~/utils/netWorth'
 
@@ -32,6 +33,7 @@ function createPayload(): VaultPayload {
     worthlessCoins: [],
     fundData: {},
     fundOverrides: {},
+    insuranceLimits: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,
@@ -59,6 +61,7 @@ const stubs = {
     template: '<input :type="type ?? \'text\'" :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   },
   UIcon: { template: '<span />' },
+  UPopover: { template: '<div><slot /></div>' },
   NetWorthChart: { template: '<div data-testid="chart" />' },
   NetWorthItemForm: { template: '<div data-testid="item-form" />' },
 }
@@ -309,6 +312,84 @@ function buttonLabelled(wrapper: ReturnType<typeof mount>, label: string) {
   if (!button) throw new Error(`No button labelled ${label}`)
   return button
 }
+
+describe('net worth page: kind sections and insurance limits', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  /** Two made-up savings accounts at one bank: 400,000 together, 150,000 over the FDIC limit. */
+  function seedBank(): void {
+    seed()
+    const data = useDataStore()
+    data.addAccount({
+      bank: Bank.OTHER,
+      type: AccountType.CASH,
+      displayName: 'Sample savings A',
+      accountNumber: '1111',
+      institution: 'Sample Bank',
+      initialBalance: 200_000,
+    })
+    data.addAccount({
+      bank: Bank.OTHER,
+      type: AccountType.CASH,
+      displayName: 'Sample savings B',
+      accountNumber: '2222',
+      institution: 'sample bank',
+      initialBalance: 200_000,
+    })
+    useVaultStore().isDirty = false
+  }
+
+  it('shows one section per kind with its subtotal, and closes a section', async () => {
+    seedBank()
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const titles = wrapper.findAll('[data-testid="kind-group-toggle"]').map((b) => b.text())
+    expect(titles).toEqual(['Cash accounts (2)', 'Property (1)', 'Private investments (1)'])
+    expect(wrapper.findAll('[data-testid="kind-group-total"]')[0]!.text()).toBe('$400,000.00')
+
+    await wrapper.findAll('[data-testid="kind-group-toggle"]')[0]!.trigger('click')
+    expect(wrapper.findAll('[data-testid="kind-group"]')[0]!.text()).not.toContain('Sample savings A')
+  })
+
+  it('adds up the accounts of one bank and warns when they pass the FDIC limit', () => {
+    seedBank()
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const rows = wrapper.findAll('[data-testid="insurance-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('Sample Bank')
+    expect(rows[0]!.find('[data-testid="insurance-over"]').text()).toBe('$150,000.00')
+    expect(wrapper.find('[data-testid="insurance-warning"]').text()).toContain('1 over limit')
+  })
+
+  it('saves the limit the user types, and the warning goes away', async () => {
+    seedBank()
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Your limit')!
+      .trigger('click')
+    await wrapper.find('[data-testid="insurance"] input').setValue('$500,000')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Save')!
+      .trigger('click')
+
+    expect(useVaultStore().payload!.insuranceLimits).toEqual({ 'fdic:sample bank': 500_000 })
+    expect(wrapper.find('[data-testid="insurance-over"]').text()).toBe('Covered')
+    expect(wrapper.find('[data-testid="insurance-warning"]').exists()).toBe(false)
+  })
+})
 
 describe('net worth page: after-tax view', () => {
   let wrapper: ReturnType<typeof mount> | undefined

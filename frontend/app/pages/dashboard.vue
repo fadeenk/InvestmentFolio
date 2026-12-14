@@ -4,7 +4,7 @@ import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore, cutoffDate } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { TimeRange, TransactionType } from '~/types/enums'
+import { AssetKind, TimeRange, TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
 import { sumBalanceHistories } from '~/utils/portfolioHistory'
 import type { PortfolioSummary } from '~/types/vault'
@@ -14,9 +14,19 @@ const dataStore = useDataStore()
 const marketStore = useMarketStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED)
-const allAccounts = computed(() => vault.accounts)
+/** This page covers investment accounts only. Cash and crypto accounts are on the Net worth and Crypto pages. */
+const INVESTMENT_KINDS = [AssetKind.Investment] as const
+const allAccounts = computed(() => (vault.accounts ?? []).filter((a) => a.kind === AssetKind.Investment))
+const investmentIds = computed(() => new Set(allAccounts.value.map((a) => a.id)))
+const investmentPositions = computed(() => dataStore.latestPositions.filter((p) => investmentIds.value.has(p.accountId)))
 /** The accounts the filter, the accounts table and the Balances chart list: closed ones only when the user shows them. */
-const { accounts: listedAccounts, showClosed, items: accountItems, closedCount, selected: selectedAccount } = useAccountFilter()
+const {
+  accounts: listedAccounts,
+  showClosed,
+  items: accountItems,
+  closedCount,
+  selected: selectedAccount,
+} = useAccountFilter(undefined, { kinds: INVESTMENT_KINDS })
 const accountFilter = computed(() => dataStore.selectedAccountId)
 const selectedTimeRange = computed(() => dataStore.selectedTimeRange)
 
@@ -27,8 +37,8 @@ const accountNameById = computed(() => {
 const timeRangeOptions = [TimeRange.ONE_DAY, TimeRange.ONE_WEEK, TimeRange.ONE_MONTH, TimeRange.THREE_MONTHS, TimeRange.YTD, TimeRange.ONE_YEAR, TimeRange.ALL]
 
 const allAccountsSummary = computed<PortfolioSummary>(() => {
-  const positions = dataStore.latestPositions
-  const accounts = vault.accounts ?? []
+  const positions = investmentPositions.value
+  const accounts = allAccounts.value
   const payload = vault.payload
 
   const totalMarketValue = positions.reduce((s, p) => s + p.marketValue, 0)
@@ -69,7 +79,7 @@ const allAccountsSummary = computed<PortfolioSummary>(() => {
 
 const accountsSummary = computed(() => {
   return listedAccounts.value.map((account) => {
-    const accountPositions = dataStore.latestPositions.filter((p) => p.accountId === account.id)
+    const accountPositions = investmentPositions.value.filter((p) => p.accountId === account.id)
     const costBasis = accountPositions.reduce((s, p) => s + p.avgCost * p.quantity, 0)
     const marketValue = accountPositions.reduce((s, p) => s + p.marketValue, 0)
     const gain = marketValue - costBasis
@@ -87,7 +97,7 @@ const accountsSummary = computed(() => {
 })
 
 const incomeByYear = computed(() => {
-  const records = accountFilter.value ? dataStore.allIncome.filter((r) => r.accountId === accountFilter.value) : dataStore.allIncome
+  const records = dataStore.allIncome.filter((r) => (accountFilter.value ? r.accountId === accountFilter.value : investmentIds.value.has(r.accountId)))
 
   const byYear = new Map<number, Map<string, { dividends: number; interest: number }>>()
   for (const r of records) {
@@ -140,7 +150,7 @@ function selectRange(range: TimeRange): void {
 
 <template>
   <div class="mx-auto w-full max-w-7xl space-y-6 px-4 py-4">
-    <h1 class="sr-only">Dashboard</h1>
+    <h1 class="sr-only">Investments</h1>
     <template v-if="!isUnlocked">
       <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-4 py-4">
         <p class="text-sm text-(--ui-text-muted)">Unlock your vault to view account and position data.</p>

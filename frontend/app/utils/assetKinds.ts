@@ -28,6 +28,19 @@ export const ASSET_KIND_LABELS: Record<AssetKind, string> = {
   [AssetKind.UnvestedStock]: 'Unvested stock',
 }
 
+/** Titles of the kind sections on the Net worth page. */
+export const ASSET_KIND_GROUP_LABELS: Record<AssetKind, string> = {
+  [AssetKind.Investment]: 'Investment accounts',
+  [AssetKind.Cash]: 'Cash accounts',
+  [AssetKind.Crypto]: 'Crypto accounts',
+  [AssetKind.Property]: 'Property',
+  [AssetKind.Vehicle]: 'Vehicles',
+  [AssetKind.PreciousMetals]: 'Precious metals',
+  [AssetKind.PrivateInvestment]: 'Private investments',
+  [AssetKind.LentOut]: 'Money lent out',
+  [AssetKind.UnvestedStock]: 'Unvested stock',
+}
+
 export function isAccountKind(kind: AssetKind): kind is AccountKind {
   return (ACCOUNT_KINDS as readonly AssetKind[]).includes(kind)
 }

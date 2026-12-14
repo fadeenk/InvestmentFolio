@@ -32,6 +32,7 @@ function createPayload(): VaultPayload {
     worthlessCoins: [],
     fundData: {},
     fundOverrides: {},
+    insuranceLimits: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,
@@ -234,6 +235,41 @@ function captureDownloads() {
     },
   }
 }
+
+describe('settings page: institution of an account', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const vault = useVaultStore()
+    vault.payload = createPayload()
+    vault.status = VaultStatus.UNLOCKED
+    useDataStore().addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample savings', accountNumber: '1111' })
+  })
+
+  async function saveInstitution(wrapper: ReturnType<typeof mountPage>, name: string): Promise<void> {
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Edit')!
+      .trigger('click')
+    await wrapper.find('input[placeholder="Institution (bank or broker name)"]').setValue(name)
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Save changes')!
+      .trigger('click')
+  }
+
+  it('saves the institution trimmed, shows it in the list, and removes it when cleared', async () => {
+    const wrapper = mountPage()
+
+    await saveInstitution(wrapper, '  Sample Bank ')
+    const saved = useVaultStore().payload!.assets[0]!
+    expect(saved).toMatchObject({ institution: 'Sample Bank' })
+    expect(saved).not.toHaveProperty('coverage')
+    expect(wrapper.find('[data-testid="managed-account"]').text()).toContain('Sample Bank')
+
+    await saveInstitution(wrapper, '')
+    expect(useVaultStore().payload!.assets[0]).not.toHaveProperty('institution')
+  })
+})
 
 describe('settings page: CSV export', () => {
   beforeEach(() => {

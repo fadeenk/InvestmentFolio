@@ -6,6 +6,8 @@ import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { KIND_ORDER } from '~/utils/assetKinds'
+import { buildInsurance } from '~/utils/insurance'
+import { explainTotals } from '~/utils/totalsExplained'
 import { buildJewelry, goldPricePerGram, isJewelry, silverPricePerGram } from '~/utils/jewelry'
 import { METAL_LABELS } from '~/utils/metals'
 import { buildNetWorthSeries, earliestDataDate, todayISO } from '~/utils/netWorth'
@@ -35,6 +37,17 @@ const belowTotalAssets = computed(() => snapshot.value.assets.filter((l) => !l.i
 const openDebts = computed(() => snapshot.value.debts.filter((l) => !l.isClosed))
 const closedAssets = computed(() => snapshot.value.assets.filter((l) => l.isClosed && !isJewelry(l.asset)))
 const closedDebts = computed(() => snapshot.value.debts.filter((l) => l.isClosed))
+const explained = computed(() => explainTotals(snapshot.value))
+const insuranceRows = computed(() => buildInsurance(snapshot.value.assets, vault.payload?.insuranceLimits ?? {}))
+const insuranceOver = computed(() => insuranceRows.value.filter((r) => r.over > 0).length)
+
+function setInsuranceLimit(key: string, limit: number | null): void {
+  vault.mutatePayload((p) => {
+    const { [key]: _removed, ...rest } = p.insuranceLimits
+    p.insuranceLimits = limit === null ? rest : { ...rest, [key]: limit }
+  })
+}
+
 const isEmpty = computed(() => snapshot.value.assets.length === 0 && snapshot.value.debts.length === 0)
 
 type ViewMode = 'market' | 'after-tax'
@@ -136,6 +149,8 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
           :debt-total="snapshot.debtTotal"
           :below-total="snapshot.belowTotal"
           :after-tax="isAfterTax"
+          :explained="explained"
+          :insurance-over="insuranceOver"
         />
         <div class="flex flex-wrap gap-2">
           <div role="group" aria-label="Value view" class="flex gap-1">
@@ -205,6 +220,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         title="Assets"
         :lines="countedAssets"
         :changes="tableChanges"
+        grouped
         empty-text="No assets counted yet."
         @edit="openForm('asset', $event)"
       />
@@ -217,6 +233,8 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
         @edit="openForm('asset', $event)"
         @add="openForm('asset', null, true)"
       />
+
+      <NetWorthInsuranceTable v-if="insuranceRows.length > 0" :rows="insuranceRows" @set-limit="setInsuranceLimit" />
 
       <NetWorthDebtsTable v-if="openDebts.length > 0" title="Debts" :lines="openDebts" :changes="tableChanges" @edit="openForm('debt', $event)" />
 

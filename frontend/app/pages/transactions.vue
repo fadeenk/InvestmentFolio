@@ -301,7 +301,7 @@ function deleteTransaction(id: string): void {
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2">
         <UButton label="New transaction" color="primary" size="xs" @click="openAdd" />
-        <UButton label="Dashboard" to="/dashboard" color="neutral" variant="ghost" size="xs" />
+        <UButton label="Investments" to="/dashboard" color="neutral" variant="ghost" size="xs" />
       </div>
     </div>
 

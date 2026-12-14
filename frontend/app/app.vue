@@ -99,7 +99,7 @@ function dismissBanner() {
           <NuxtLink
             v-for="item in [
               { label: 'Net worth', icon: 'i-lucide-landmark', to: '/net-worth' },
-              { label: 'Dashboard', icon: 'i-lucide-layout-dashboard', to: '/dashboard' },
+              { label: 'Investments', icon: 'i-lucide-chart-line', to: '/dashboard' },
               { label: 'Positions', icon: 'i-lucide-bar-chart-3', to: '/positions' },
               { label: 'Transactions', icon: 'i-lucide-arrow-left-right', to: '/transactions' },
               { label: 'Income', icon: 'i-lucide-trending-up', to: '/income' },

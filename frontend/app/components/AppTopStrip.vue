@@ -11,7 +11,9 @@ const isDark = computed(() => colorMode.value === 'dark')
 
 const pageName = computed(() => {
   const path = route.path.replace(/^\/|\/$/g, '')
-  return path || 'dashboard'
+  // The Investments page keeps its old path, so bookmarks still work.
+  const name = path || 'dashboard'
+  return name === 'dashboard' ? 'investments' : name
 })
 
 function toggleColorMode() {

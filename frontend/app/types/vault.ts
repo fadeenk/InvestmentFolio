@@ -2,6 +2,7 @@ import type {
   Bank,
   AccountType,
   AllocationClass,
+  Coverage,
   AssetKind,
   CompanySize,
   Region,
@@ -68,6 +69,8 @@ export interface VaultPayload {
   fundData: Record<string, FundProfile>
   /** What the user changed for one holding (upper-case symbol or name → override). */
   fundOverrides: Record<string, FundOverride>
+  /** Insurance limits the user typed, in USD, by `insuranceKey(coverage, institution)`. They replace the built-in limit. */
+  insuranceLimits: Record<string, number>
 }
 
 /** The rates of the after-tax view. All are percentages from 0 to 100. */
@@ -286,6 +289,10 @@ export interface Owner {
 export interface Account extends AssetBase {
   kind: AccountKind
   bank: Bank
+  /** Name of the bank or broker, typed by the user. Accounts with the same name are one institution. Empty: the `bank` label. */
+  institution?: string
+  /** Leave out for the kind's default (cash FDIC, investment SIPC, crypto none). */
+  coverage?: Coverage
   type: AccountType
   /** Full account number. Always encrypted at rest as part of the vault payload. */
   accountNumber: string

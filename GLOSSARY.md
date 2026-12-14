@@ -90,6 +90,20 @@ _Avoid_: Collectible, ornament
 The sold price, or today's value of a piece still held, minus what the piece cost.
 _Avoid_: Profit, gain (a gain is taxed; the app does not tax jewelry)
 
+## Insurance
+
+**Institution**:
+The bank or broker that holds an account. Accounts with the same institution name are added together for the Insurance limit.
+_Avoid_: Bank (the bank field only picks an import format), provider
+
+**Coverage**:
+The insurance that pays back an account if its Institution fails: FDIC (bank deposits), SIPC (a broker's securities and cash), or none (crypto).
+_Avoid_: Protection, guarantee
+
+**Insurance limit**:
+The most that Coverage pays back for all the accounts of one Institution. The user can type a higher limit, for example for a trust with beneficiaries.
+_Avoid_: Cap, FDIC limit (a SIPC limit is also an Insurance limit)
+
 ## Crypto
 
 **Crypto account**:

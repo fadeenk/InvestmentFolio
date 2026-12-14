@@ -30,6 +30,7 @@ function createPayload(): VaultPayload {
     worthlessCoins: [],
     fundData: {},
     fundOverrides: {},
+    insuranceLimits: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,

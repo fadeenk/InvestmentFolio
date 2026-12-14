@@ -60,7 +60,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const [label, path] of [
-  ['Dashboard', '/dashboard'],
+  ['Investments', '/dashboard'],
   ['Positions', '/positions'],
 ] as const) {
   test(`the ${label} account filter stays inside the page`, async ({ page }) => {
@@ -73,8 +73,8 @@ for (const [label, path] of [
   })
 }
 
-test('the Dashboard hides closed accounts until the user shows them', async ({ page }) => {
-  await goInApp(page, 'Dashboard', '/dashboard')
+test('the Investments page hides closed accounts until the user shows them', async ({ page }) => {
+  await goInApp(page, 'Investments', '/dashboard')
   const table = page.getByTestId('accounts-table')
   await expect(table.getByText(/^Open sample/)).toHaveCount(OPEN_COUNT)
   await expect(table.getByText(/^Closed sample/)).toHaveCount(0)
@@ -84,8 +84,8 @@ test('the Dashboard hides closed accounts until the user shows them', async ({ p
   expectInside(await measure(page))
 })
 
-test('the Dashboard menu selects an account and resets when the account is hidden', async ({ page }) => {
-  await goInApp(page, 'Dashboard', '/dashboard')
+test('the Investments page menu selects an account and resets when the account is hidden', async ({ page }) => {
+  await goInApp(page, 'Investments', '/dashboard')
   const menu = page.getByTestId('account-filter-bar').getByRole('button', { name: 'Account', exact: true })
   const longName = 'Open sample brokerage account with a long name 3'
 

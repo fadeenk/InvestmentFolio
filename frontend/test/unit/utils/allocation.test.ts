@@ -120,9 +120,29 @@ describe('buildBreakdowns: asset class', () => {
     expect(b.assetClass.find((r) => r.key === AllocationClass.UsStocks)!.pct).toBeCloseTo((1100 / 3180) * 100)
   })
 
-  it('lists the classes in the fixed order, with labels', () => {
-    expect(b.assetClass.map((r) => r.label).slice(0, 3)).toEqual(['US stocks', 'Bonds', 'Cash'])
+  it('lists the classes largest first, ties in the fixed order, and Other and Not classified last', () => {
+    expect(b.assetClass.map((r) => r.key)).toEqual([
+      AllocationClass.UsStocks,
+      AllocationClass.RealEstate,
+      AllocationClass.Bonds,
+      AllocationClass.Cash,
+      AllocationClass.Crypto,
+      AllocationClass.Commodities,
+      AllocationClass.PrivateCompanies,
+      AllocationClass.Other,
+      AllocationClass.Unclassified,
+    ])
     expect(b.assetClass.at(-1)!.label).toBe('Not classified')
+  })
+
+  it('names the holdings and Assets in each row, largest first, and they add up to the row', () => {
+    for (const row of b.assetClass) {
+      expect(row.sources!.reduce((s, x) => s + x.value, 0)).toBeCloseTo(row.value, 2)
+    }
+    const cash = b.assetClass.find((r) => r.key === AllocationClass.Cash)!
+    expect(cash.sources!.map((s) => s.value)).toEqual([300, 100])
+    const other = b.assetClass.find((r) => r.key === AllocationClass.Other)!
+    expect(other.sources!.every((s) => !s.label.includes(' · '))).toBe(true)
   })
 
   it('reports the value with no class', () => {

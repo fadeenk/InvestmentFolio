@@ -9,6 +9,7 @@
 import { AccountType, AllocationClass, AssetKind, AssetType, Liquidity, ValuationMode, TaxTreatment } from '@/types/enums'
 import type { Account, Asset, FundProfile, Position, VaultPayload } from '@/types/vault'
 import { isAccountAsset } from '@/utils/assetKinds'
+import { institutionName } from '@/utils/insurance'
 import { UNKNOWN, addScaled, bump, compose, emptyComposition, lookThroughSymbols, normalizeSymbol } from '@/utils/fundComposition'
 import type { Bucket, Composition } from '@/utils/fundComposition'
 import {
@@ -46,6 +47,14 @@ export interface BreakdownRow {
   value: number
   /** Percent of the breakdown total (0 to 100). */
   pct: number
+  /** The holdings and Assets in this row, largest first. */
+  sources?: BreakdownSource[]
+}
+
+export interface BreakdownSource {
+  /** A holding is "SYMBOL · account name"; a whole Asset is its name. */
+  label: string
+  value: number
 }
 
 export interface HeldGroup {
@@ -93,12 +102,12 @@ export interface Breakdowns {
 
 // ── Sorting an Asset ──────────────────────────────────────────────────────────
 
-const BANK_LABELS: Record<string, string> = { SCHWAB: 'Schwab', OPTUM: 'Optum', VESTWELL: 'Vestwell', OTHER: 'Other institution' }
 export const HELD_DIRECTLY = 'Held directly'
+const NO_INSTITUTION = 'Other institution'
 
 export function institutionOf(asset: Asset): string {
   if (!isAccountAsset(asset)) return HELD_DIRECTLY
-  return BANK_LABELS[asset.bank] ?? asset.bank
+  return institutionName(asset) || NO_INSTITUTION
 }
 
 export function taxTreatmentOf(asset: Asset): TaxTreatment {
@@ -232,15 +241,40 @@ function investmentSlices(asset: Account, value: number, input: AllocationInput)
 
 // ── Rows ──────────────────────────────────────────────────────────────────────
 
-function rowsFrom(bucket: Bucket, order: readonly string[], labels: Record<string, string>, total: number, unknownLabel = 'Unknown'): BreakdownRow[] {
+/** Row key → source label → value. */
+type Sources = Map<string, Map<string, number>>
+
+function addSource(sources: Sources, key: string, label: string, amount: number): void {
+  if (amount === 0) return
+  const row = sources.get(key) ?? new Map<string, number>()
+  row.set(label, (row.get(label) ?? 0) + amount)
+  sources.set(key, row)
+}
+
+/** Rows that say "we do not know" go last, whatever their size. */
+const LAST_KEYS: readonly string[] = [UNKNOWN, AllocationClass.Other, AllocationClass.Unclassified]
+
+/** Largest first; Unknown, Other and Unclassified last; ties in the order of the table. */
+function rowsFrom(bucket: Bucket, order: readonly string[], labels: Record<string, string>, total: number, sources: Sources): BreakdownRow[] {
   const keys = [...order, ...Object.keys(bucket).filter((k) => !order.includes(k))]
   const rows: BreakdownRow[] = []
   for (const key of keys) {
     const value = round2(bucket[key] ?? 0)
     if (Math.abs(value) < 0.005) continue
-    rows.push({ key, label: key === UNKNOWN ? unknownLabel : (labels[key] ?? key), value, pct: total > 0 ? (value / total) * 100 : 0 })
+    const rowSources = [...(sources.get(key) ?? new Map<string, number>()).entries()]
+      .map(([label, amount]) => ({ label, value: round2(amount) }))
+      .filter((s) => Math.abs(s.value) >= 0.005)
+      .sort((a, b) => b.value - a.value)
+    rows.push({ key, label: key === UNKNOWN ? 'Unknown' : (labels[key] ?? key), value, pct: total > 0 ? (value / total) * 100 : 0, sources: rowSources })
   }
-  return rows
+  const rank = (key: string): number => (LAST_KEYS.includes(key) ? 1 : 0)
+  // Array.prototype.sort is stable, so equal rows keep the table order.
+  return rows.sort((a, b) => rank(a.key) - rank(b.key) || b.value - a.value)
+}
+
+function sliceSourceLabel(slice: Slice): string {
+  if (slice.symbol !== null) return `${slice.symbol} · ${slice.asset.displayName}`
+  return slice.label === slice.asset.displayName ? slice.label : `${slice.label} · ${slice.asset.displayName}`
 }
 
 function topClassOf(composition: Composition): AllocationClass {
@@ -278,6 +312,15 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
   const owner: Bucket = {}
   const held = new Map<string, { value: number; accounts: Map<string, number> }>()
   const funds = new Map<string, { value: number; unclassified: number; composition: Composition }>()
+  const sources = {
+    classes: new Map() as Sources,
+    region: new Map() as Sources,
+    size: new Map() as Sources,
+    sector: new Map() as Sources,
+    tax: new Map() as Sources,
+    liquidity: new Map() as Sources,
+    owner: new Map() as Sources,
+  }
   let sum = 0
 
   for (const line of snapshot.assets) {
@@ -292,10 +335,20 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
 
     for (const slice of slices) {
       sum += slice.value
+      const source = sliceSourceLabel(slice)
       addScaled(total, slice.composition, slice.value)
-      bump(tax, taxTreatmentOf(asset), slice.value)
-      for (const [key, fraction] of Object.entries(liquidityBucket(asset, slice.composition))) bump(liquidity, key, fraction * slice.value)
+      for (const field of ['classes', 'region', 'size', 'sector'] as const) {
+        for (const [key, fraction] of Object.entries(slice.composition[field])) addSource(sources[field], key, source, fraction * slice.value)
+      }
+      const treatment = taxTreatmentOf(asset)
+      bump(tax, treatment, slice.value)
+      addSource(sources.tax, treatment, source, slice.value)
+      for (const [key, fraction] of Object.entries(liquidityBucket(asset, slice.composition))) {
+        bump(liquidity, key, fraction * slice.value)
+        addSource(sources.liquidity, key, source, fraction * slice.value)
+      }
       owner[line.ownerName] = (owner[line.ownerName] ?? 0) + slice.value
+      addSource(sources.owner, line.ownerName, source, slice.value)
 
       const institution = institutionOf(asset)
       const group = held.get(institution) ?? { value: 0, accounts: new Map<string, number>() }
@@ -358,14 +411,14 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
 
   return {
     total: totalValue,
-    assetClass: rowsFrom(total.classes, CLASS_ORDER, CLASS_LABELS, totalValue),
+    assetClass: rowsFrom(total.classes, CLASS_ORDER, CLASS_LABELS, totalValue, sources.classes),
     stockTotal,
-    region: rowsFrom(total.region, REGION_ORDER, REGION_LABELS, stockTotal),
-    size: rowsFrom(total.size, SIZE_ORDER, SIZE_LABELS, stockTotal),
-    sector: rowsFrom(total.sector, SECTOR_ORDER, SECTOR_LABELS, stockTotal),
-    tax: rowsFrom(tax, TAX_ORDER, TAX_LABELS, totalValue),
-    liquidity: rowsFrom(liquidity, LIQUIDITY_ORDER, LIQUIDITY_LABELS, totalValue),
-    owner: rowsFrom(owner, ownerOrder, {}, totalValue),
+    region: rowsFrom(total.region, REGION_ORDER, REGION_LABELS, stockTotal, sources.region),
+    size: rowsFrom(total.size, SIZE_ORDER, SIZE_LABELS, stockTotal, sources.size),
+    sector: rowsFrom(total.sector, SECTOR_ORDER, SECTOR_LABELS, stockTotal, sources.sector),
+    tax: rowsFrom(tax, TAX_ORDER, TAX_LABELS, totalValue, sources.tax),
+    liquidity: rowsFrom(liquidity, LIQUIDITY_ORDER, LIQUIDITY_LABELS, totalValue, sources.liquidity),
+    owner: rowsFrom(owner, ownerOrder, {}, totalValue, sources.owner),
     held: heldGroups,
     funds: fundRows,
     unclassifiedValue: round2(total.classes[AllocationClass.Unclassified] ?? 0),

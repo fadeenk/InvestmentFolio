@@ -686,3 +686,33 @@ One file holds the two 401(k) accounts of one plan. The header has these columns
 - **Ledger.** Records of one date run with deposits and buys first, then sales and withdrawals, so a fee sale that is listed before its buy, or a buy that a later import restores, still finds its shares. A Position keeps shares to 6 decimals (a fee sale of 0.037 shares), and a dollar amount to cents.
 - **Funds with no public ticker.** A ticker of 9 letters and digits is a CUSIP. Its price comes from the file: each Buy or Sell writes a point (`date`, `close` = Unit Price) to `priceHistory`, and the market refresh keeps it because Yahoo does not list the symbol. Two different Unit Prices for one fund on one day reject the file. For the look-inside-funds data the import sets `fundOverrides[CUSIP].proxy` when the user has set no override for it: `97184W251` (BlackRock Equity Index, S&P 500) uses `VOO`, `97184W269` (BlackRock EAFE Equity Index) uses `EFA`, `97184X887` (BlackRock Extended Equity Market Index) uses `VXF`. A fund with a public ticker (`FPADX`) uses Yahoo as it is. A CUSIP that is not in this list still imports with its file price; the import then shows a warning that names it, and the user sets a stand-in on the Allocation page.
 - **Accounts the vault needs.** One open Vestwell account per type, as in the first table. The import screen takes either of them as the picked account. A vault with two open accounts of one type, or none, rejects a file that has rows for that funding source.
+
+## 19. Screens and insurance limits
+
+Decisions from Fadee (2026-12-13). The code is `utils/insurance.ts`, `utils/totalsExplained.ts`, `components/net-worth/NetWorthInsuranceTable.vue`, and the sort and sources in `utils/allocation.ts`.
+
+### 19.1 File format (schemaVersion 8)
+
+- An account may hold `institution` (a name the user types) and `coverage` (`fdic`, `sipc` or `none`). Both are optional. With no `coverage`, a cash account is FDIC, an investment account is SIPC, and a crypto account is none.
+- The payload gains `insuranceLimits`: the limits the user typed, in USD, by `<coverage>:<institution in lower case>`. A limit that is not a positive number is dropped on open.
+- `Coverage` is a new enum, so the payload goes from `7` to `8`. An unknown coverage stops the open.
+
+### 19.2 Insurance limits
+
+- One row per Institution and Coverage, on the Net worth page. Names match without regard to case or outer spaces. With no institution typed, the known bank (Schwab, Optum, Vestwell) is the name. An account with neither is its own row, so unrelated banks are not added up.
+- A row uses the full value of each open account, not value × Share: insurance covers the whole account.
+- Built-in limits: FDIC $250,000. SIPC $500,000, of which at most $250,000 cash (the accounts' `cashBalance`). Wealthfront FDIC $8,000,000, with a note on its partner-bank sweep and the $16,000,000 joint limit. A limit the user types replaces the built-in limit, cash part included.
+- The app does not model ownership categories. The FDIC note explains the trust rule ($250,000 per beneficiary, at most 5), and the user types the limit.
+- Rows over their limit come first. The top section shows "N over limit" and links to the section.
+
+### 19.3 Net worth screen
+
+- The chart axis shows the year on a Jan 1 tick and the month on the 1st of a month (`DATETIME_TICKS`).
+- An info button next to Net worth and Investable assets lists the kinds each total includes, and what it leaves out: items under the total, closed items, Assets with investable off, and Debts for Investable assets.
+- The counted Assets show in one section per kind, with a subtotal. Each section opens and closes.
+
+### 19.4 Allocation and Investments
+
+- Each breakdown lists its rows largest first. Unknown, Other and Not classified come last. Equal rows keep the table order. The chart colors follow the row order.
+- Each row has an info button that lists its holdings ("SYMBOL · account") and whole Assets with the value of each, largest first, at most 10.
+- The Dashboard is now "Investments" (path `/dashboard` stays). It shows investment accounts only: cash and crypto accounts leave its account menu, table, summary, charts and income.

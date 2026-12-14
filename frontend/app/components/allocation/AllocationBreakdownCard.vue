@@ -13,6 +13,8 @@ const props = defineProps<{
   testId: string
 }>()
 
+const MAX_SOURCES = 10
+
 const chartData = computed(() => props.rows.filter((r) => r.value > 0).map((r) => ({ label: r.label, value: r.value })))
 
 /** The color the chart gives each row: its place among the rows with a value. Rows without a value have no slice. */
@@ -39,6 +41,29 @@ const colorByKey = computed(() => new Map(props.rows.filter((r) => r.value > 0).
                 aria-hidden="true"
               />
               {{ row.label }}
+              <UPopover v-if="row.sources && row.sources.length > 0">
+                <UButton
+                  icon="i-lucide-info"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  class="-my-1 p-0.5"
+                  :aria-label="`What is in ${row.label}`"
+                  :data-testid="`${testId}-info`"
+                />
+                <template #content>
+                  <div class="max-w-80 p-2 text-xs" :data-testid="`${testId}-sources`">
+                    <p class="mb-1 font-medium text-(--ui-text)">{{ row.label }}: {{ formatCurrency(row.value) }}</p>
+                    <ul class="space-y-0.5">
+                      <li v-for="source in row.sources.slice(0, MAX_SOURCES)" :key="source.label" class="flex justify-between gap-4">
+                        <span class="truncate text-(--ui-text-muted)">{{ source.label }}</span>
+                        <span class="shrink-0 font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(source.value) }}</span>
+                      </li>
+                    </ul>
+                    <p v-if="row.sources.length > MAX_SOURCES" class="mt-1 text-(--ui-text-muted)">and {{ row.sources.length - MAX_SOURCES }} more</p>
+                  </div>
+                </template>
+              </UPopover>
             </span>
           </th>
           <td class="px-3 py-1.5 text-right font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(row.value) }}</td>

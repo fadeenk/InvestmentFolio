@@ -5,7 +5,7 @@ import DashboardPage from '~/pages/dashboard.vue'
 import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, AssetKind, ValuationMode } from '~/types/enums'
-import { VaultStatus, type VaultPayload } from '~/types/vault'
+import { VaultStatus, type Account, type VaultPayload } from '~/types/vault'
 
 function createPayload(): VaultPayload {
   const now = new Date().toISOString()
@@ -31,6 +31,7 @@ function createPayload(): VaultPayload {
     worthlessCoins: [],
     fundData: {},
     fundOverrides: {},
+    insuranceLimits: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,
@@ -235,6 +236,26 @@ describe('dashboard page', () => {
       { date: '2024-01-01', value: 1000 },
       { date: '2024-03-01', value: 1000 },
     ])
+  })
+
+  it('lists only investment accounts: cash and crypto accounts are left out of the table, the menu and the history', () => {
+    const vault = useVaultStore()
+    const payload = createPayload()
+    payload.assets = [
+      investmentAccount('stock', 'Sample brokerage', null, [['2024-01-01', 1000]]),
+      { ...(investmentAccount('cash', 'Sample savings', null, [['2024-01-01', 500]]) as Account), kind: AssetKind.Cash, type: AccountType.CASH },
+      { ...(investmentAccount('coin', 'Sample wallet', null, [['2024-01-01', 300]]) as Account), kind: AssetKind.Crypto },
+    ]
+    vault.payload = payload
+    vault.status = VaultStatus.UNLOCKED
+    useDataStore().selectTimeRange(TimeRange.ALL)
+
+    wrapper = mountDashboard()
+
+    expect(wrapper.text()).toContain('Sample brokerage')
+    expect(wrapper.text()).not.toContain('Sample savings')
+    expect(wrapper.text()).not.toContain('Sample wallet')
+    expect(JSON.parse(wrapper.find('[data-testid="perf-chart"]').text())).toEqual([{ date: '2024-01-01', value: 1000 }])
   })
 
   it('keeps a stock account in the value history on weekend dates that only a crypto account has points for', () => {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { DATETIME_TICKS } from '~/utils/chartPalette'
 
 const props = withDefaults(
   defineProps<{
@@ -36,7 +37,8 @@ const options = computed(() => ({
   dataLabels: { enabled: false },
   stroke: { curve: 'smooth' as const, width: 2 },
   fill: { type: 'gradient', gradient: { shadeIntensity: 0.1, opacityFrom: 0.4, opacityTo: 0.1 } },
-  xaxis: { type: 'datetime' as const, labels: { format: 'MMM dd', style: { colors: 'var(--color-text-muted, #6b7280)' } } },
+  // No fixed `format`: it would print a year tick as "Jan 01". Each tick takes the format of its unit.
+  xaxis: { type: 'datetime' as const, labels: { datetimeFormatter: DATETIME_TICKS, style: { colors: 'var(--color-text-muted, #6b7280)' } } },
   yaxis: { labels: { formatter: (v: number) => `$${v.toLocaleString()}`, style: { colors: 'var(--color-text-muted, #6b7280)' } } },
   tooltip: { x: { format: 'MMM dd, yyyy' }, y: { formatter: (v: number) => `$${v.toLocaleString()}` }, theme: 'dark' as const },
   grid: { borderColor: 'var(--color-chart-grid, #e5e7eb)', strokeDashArray: 3 },

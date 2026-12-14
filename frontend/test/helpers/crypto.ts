@@ -76,6 +76,7 @@ export function cryptoPayload(overrides: Partial<VaultPayload> = {}): VaultPaylo
     worthlessCoins: [],
     fundData: {},
     fundOverrides: {},
+    insuranceLimits: {},
     metadata: {
       displayPreferences: {
         theme: Theme.SYSTEM,

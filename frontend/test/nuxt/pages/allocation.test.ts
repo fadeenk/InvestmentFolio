@@ -17,6 +17,7 @@ const stubs = {
     template: '<button>{{ label }}</button>',
   },
   ApexDonutChart: { props: ['data'], template: '<div data-testid="donut" :data-count="data.length" />' },
+  UPopover: { template: '<div><slot /><slot name="content" /></div>' },
 }
 
 const SPXX = profile({

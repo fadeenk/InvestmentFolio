@@ -3,6 +3,9 @@
 // series re-resolve automatically on theme toggle with no JS theme wiring.
 export const CHART_SERIES_VARS = Array.from({ length: 8 }, (_, i) => `var(--chart-${i})`)
 
+/** Datetime axis tick formats by unit: a tick on Jan 1 shows the year, a tick on the 1st shows the month. */
+export const DATETIME_TICKS = { year: 'yyyy', month: "MMM 'yy", day: 'MMM dd', hour: 'HH:mm' }
+
 export function chartSeriesVar(index: number): string {
   return `var(--chart-${index % CHART_SERIES_VARS.length})`
 }

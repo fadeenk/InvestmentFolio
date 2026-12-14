@@ -7,7 +7,8 @@ import { useMarketStore } from '~/stores/market.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AccountType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange } from '~/types/enums'
+import { AccountType, Bank, CostBasisMethod, Coverage, DateFormat, Theme, TimeRange } from '~/types/enums'
+import { COVERAGE_LABELS, institutionName } from '~/utils/insurance'
 import type { Account } from '~/types/vault'
 import { downloadTextFile } from '~/utils/download'
 import { buildItemsCsv, buildValuationsCsv } from '~/utils/exportCsv'
@@ -21,10 +22,16 @@ const netWorthStore = useNetWorthStore()
 
 const editAccountId = ref<string | null>(null)
 
+/** The Coverage select item that means "the default of the kind". */
+const DEFAULT_COVERAGE = 'default'
+type CoverageChoice = Coverage | typeof DEFAULT_COVERAGE
+
 const editForm = ref({
   displayName: '',
   accountNumber: '',
   bank: Bank.OTHER,
+  institution: '',
+  coverage: DEFAULT_COVERAGE as CoverageChoice,
   type: AccountType.CASH,
   costBasisMethod: CostBasisMethod.FIFO,
   initialBalance: 0,
@@ -102,10 +109,23 @@ function resetForm(): void {
     displayName: '',
     accountNumber: '',
     bank: Bank.OTHER,
+    institution: '',
+    coverage: DEFAULT_COVERAGE,
     type: AccountType.CASH,
     costBasisMethod: CostBasisMethod.FIFO,
     initialBalance: 0,
   }
+}
+
+const coverageItems = [
+  { label: 'Coverage: default for the kind', value: DEFAULT_COVERAGE },
+  ...Object.values(Coverage).map((c) => ({ label: `Coverage: ${COVERAGE_LABELS[c]}`, value: c })),
+]
+
+/** The coverage to save: undefined for the default of the kind. */
+function chosenCoverage(): Coverage | undefined {
+  const c = editForm.value.coverage
+  return c === DEFAULT_COVERAGE ? undefined : c
 }
 
 function startEdit(account: Account): void {
@@ -117,6 +137,8 @@ function startEdit(account: Account): void {
     displayName: account.displayName,
     accountNumber: account.accountNumber,
     bank: account.bank,
+    institution: account.institution ?? '',
+    coverage: account.coverage ?? DEFAULT_COVERAGE,
     type: account.type,
     costBasisMethod,
     initialBalance: 0,
@@ -131,6 +153,8 @@ function saveEdit(): void {
     displayName: editForm.value.displayName,
     accountNumber: editForm.value.accountNumber,
     bank: editForm.value.bank,
+    institution: editForm.value.institution,
+    coverage: chosenCoverage(),
     type: editForm.value.type,
   })
   vaultStore.mutatePayload((p) => {
@@ -146,6 +170,8 @@ function addAccount(): void {
 
   const accountId = dataStore.addAccount({
     bank: editForm.value.bank,
+    institution: editForm.value.institution,
+    coverage: chosenCoverage(),
     type: editForm.value.type,
     displayName: editForm.value.displayName,
     accountNumber: editForm.value.accountNumber,
@@ -308,7 +334,7 @@ async function changePassphrase(): Promise<void> {
   <div class="mx-auto w-full max-w-7xl space-y-6 px-4 py-4">
     <h1 class="sr-only">Settings</h1>
     <div class="flex items-center justify-between">
-      <UButton label="Dashboard" to="/dashboard" color="neutral" variant="ghost" size="xs" />
+      <UButton label="Investments" to="/dashboard" color="neutral" variant="ghost" size="xs" />
     </div>
 
     <!-- Transaction import section -->
@@ -431,7 +457,7 @@ async function changePassphrase(): Promise<void> {
             <div>
               <p class="text-sm font-medium text-(--ui-text)">{{ account.displayName }}</p>
               <p class="text-2xs text-(--ui-text-muted)">
-                {{ account.bank }} &middot; {{ account.type }} &middot; {{ maskAccountNumber(account.accountNumber) }}
+                {{ institutionName(account) || account.bank }} &middot; {{ account.type }} &middot; {{ maskAccountNumber(account.accountNumber) }}
               </p>
             </div>
             <div class="flex gap-1">
@@ -472,6 +498,15 @@ async function changePassphrase(): Promise<void> {
             variant="outline"
             color="neutral"
           />
+          <UInput
+            v-model="editForm.institution"
+            placeholder="Institution (bank or broker name)"
+            aria-label="Institution"
+            size="xs"
+            variant="outline"
+            color="neutral"
+          />
+          <USelect v-model="editForm.coverage" :items="coverageItems" aria-label="Coverage" size="xs" variant="outline" color="neutral" />
           <USelect
             v-model="editForm.type"
             :items="Object.values(AccountType).map((t) => ({ label: t, value: t }))"

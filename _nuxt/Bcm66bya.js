@@ -1,0 +1,1 @@
+const a=Array.from({length:8},(r,t)=>`var(--chart-${t})`),n={year:"yyyy",month:"MMM 'yy",day:"MMM dd",hour:"HH:mm"};function e(r){return`var(--chart-${r%a.length})`}function c(r){return`color-mix(in srgb, var(--chart-${r%a.length}) 40%, transparent)`}export{a as C,n as D,c as a,e as c};

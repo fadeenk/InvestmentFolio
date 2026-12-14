@@ -167,10 +167,12 @@ export const useSyncStore = defineStore('sync', () => {
       }
     })
     syncStatus.value = SyncStatus.SUCCESS
-    if (unmapped.length > 0) {
+    const overrides = vaultStore.payload?.fundOverrides ?? {}
+    const needStandIn = unmapped.filter((symbol) => !overrides[symbol]?.proxy)
+    if (needStandIn.length > 0) {
       uiStore.setBanner(
         'warning',
-        `Imported ${added} Vestwell transactions. No stand-in fund is known for ${unmapped.join(', ')}: set one on the Allocation page for the look-inside-funds data.`,
+        `Imported ${added} Vestwell transactions. No stand-in fund is known for ${needStandIn.join(', ')}: set one on the Allocation page for the look-inside-funds data.`,
       )
     } else {
       uiStore.setBanner('success', `Imported ${added} Vestwell transactions.`)

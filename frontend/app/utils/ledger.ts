@@ -33,8 +33,8 @@ function roundQuantity(value: number): number {
   return Math.round(value * 1e6) / 1e6
 }
 
-/** Records of one date and one import batch: what adds cash or shares goes first, so a sale never runs before its buy. */
-function sameBatchRank(tx: Transaction): number {
+/** Records of one date: what adds cash or shares goes first, so a sale never runs before its buy, whatever the import order. */
+function sameDayRank(tx: Transaction): number {
   switch (tx.type) {
     case TransactionType.DEPOSIT:
     case TransactionType.TRANSFER_IN:
@@ -53,11 +53,11 @@ function transactionOrder(a: Transaction, b: Transaction): number {
   const byDate = toTimestamp(a.date) - toTimestamp(b.date)
   if (byDate !== 0) return byDate
 
+  const byRank = sameDayRank(a) - sameDayRank(b)
+  if (byRank !== 0) return byRank
+
   const byImportedAt = toTimestamp(a.importedAt) - toTimestamp(b.importedAt)
   if (byImportedAt !== 0) return byImportedAt
-
-  const byRank = sameBatchRank(a) - sameBatchRank(b)
-  if (byRank !== 0) return byRank
 
   return a.id.localeCompare(b.id)
 }

@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useDataStore } from '~/stores/data.store'
 import { useSyncStore } from '~/stores/sync.store'
+import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetKind, AssetType, Bank, CostBasisMethod, DateFormat, ImportSource, Theme, TransactionType, ValuationMode } from '~/types/enums'
 
@@ -314,6 +315,43 @@ describe('sync store csv import schemas', () => {
       })
 
       expect(() => data.deleteTransaction('tx-sync')).toThrow('API-synced')
+      expect(() => data.updateTransaction('tx-sync', { quantity: 2 })).toThrow('API-synced')
+    })
+
+    it('lets the user edit an imported row', async () => {
+      await importFile(FILE)
+      const buy = useVaultStore().payload!.transactions.find((t) => t.type === TransactionType.Buy)!
+
+      useDataStore().updateTransaction(buy.id, { notes: 'checked' })
+
+      expect(useVaultStore().payload!.transactions.find((t) => t.id === buy.id)?.notes).toBe('checked')
+    })
+
+    it('keeps the fee shares out of the position when a deleted same-day buy comes back with the next import', async () => {
+      const file = [
+        HEADER,
+        'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$0.37,-0.037,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
+        'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$101.23,10.123,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
+      ].join('\n')
+      await importFile(file)
+      const payload = useVaultStore().payload!
+      useDataStore().deleteTransaction(payload.transactions.find((t) => t.type === TransactionType.Buy)!.id)
+
+      await importFile(file)
+
+      expect(useVaultStore().payload!.positions.find((p) => p.accountId === 'acc-1')).toMatchObject({ quantity: 10.086 })
+    })
+
+    it('warns about a fund with no stand-in, and not once the user has set one', async () => {
+      const row = 'Investing Saver Contribution,12345A678,Sample Trust Fund,-$40.00,4.000,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral'
+      await importFile([HEADER, row].join('\n'))
+      expect(useUiStore().banner).toMatchObject({ type: 'warning' })
+      expect(useUiStore().banner?.message).toContain('12345A678')
+
+      useUiStore().clearBanner()
+      useVaultStore().payload!.fundOverrides['12345A678'] = { proxy: 'VTI' }
+      await importFile([HEADER, row.replace('12/05/2026,12/05/2026', '12/06/2026,12/06/2026')].join('\n'))
+      expect(useUiStore().banner).toMatchObject({ type: 'success' })
     })
 
     it('keeps two identical rows of one file', async () => {

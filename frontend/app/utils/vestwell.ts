@@ -54,6 +54,8 @@ export interface VestwellImport {
   prices: Record<string, PricePoint[]>
   /** Public stand-in for each fund of the file that has no public ticker (symbol → ticker). */
   proxies: Record<string, string>
+  /** Funds with no public ticker that have no stand-in in `VESTWELL_FUND_PROXIES`: the user sets one by hand. */
+  unmapped: string[]
 }
 
 export type VestwellResult = { ok: true; value: VestwellImport } | { ok: false; errors: string[] }
@@ -121,8 +123,9 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
   const sources: string[] = []
   const drafts: Array<Omit<VestwellTransaction, 'accountId'> & { sourceKey: string }> = []
   const seenIds = new Map<string, number>()
-  const prices = new Map<string, Map<string, { close: number; shown: string }>>()
+  const prices = new Map<string, Map<string, number>>()
   const proxies: Record<string, string> = {}
+  const unmapped = new Set<string>()
 
   rows.forEach((row, index) => {
     const at = `Row ${index + 1}`
@@ -176,11 +179,12 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
         if (hasNoPublicTicker(ticker)) {
           const byDay = prices.get(ticker) ?? new Map()
           const known = byDay.get(day)
-          if (known && known.close !== unitPrice) throw new Error(`${ticker} has two unit prices on ${tradeDate}`)
-          byDay.set(day, { close: unitPrice, shown: tradeDate })
+          if (known !== undefined && known !== unitPrice) throw new Error(`${ticker} has two unit prices on ${tradeDate}`)
+          byDay.set(day, unitPrice)
           prices.set(ticker, byDay)
           const proxy = VESTWELL_FUND_PROXIES[ticker]
           if (proxy) proxies[ticker] = proxy
+          else unmapped.add(ticker)
         }
 
         draft = {
@@ -199,8 +203,9 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
         }
       }
 
-      // The file has no record id, so identical rows get a number in order of appearance.
-      const base = ['vestwell', sourceKey, typeLabel.toLowerCase(), day, ticker, field('Dollars'), field('Units')].join('|')
+      // The file has no record id, so identical rows get a number in order of appearance. The amounts are
+      // the parsed numbers, so a copy of the file that a spreadsheet re-wrote ($ or trailing zeros gone) gets the same ids.
+      const base = ['vestwell', sourceKey, typeLabel.toLowerCase(), day, ticker, dollars, units].join('|')
       const n = (seenIds.get(base) ?? 0) + 1
       seenIds.set(base, n)
 
@@ -219,9 +224,9 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
     })
     const priceSeries: Record<string, PricePoint[]> = {}
     for (const [symbol, byDay] of prices) {
-      priceSeries[symbol] = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, { close }]) => ({ date, close }))
+      priceSeries[symbol] = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, close]) => ({ date, close }))
     }
-    return { ok: true, value: { transactions, prices: priceSeries, proxies } }
+    return { ok: true, value: { transactions, prices: priceSeries, proxies, unmapped: [...unmapped] } }
   }
 
   const shown = errors.slice(0, MAX_REPORTED_ERRORS)

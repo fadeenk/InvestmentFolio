@@ -19,7 +19,7 @@ import type {
 import { AccountType, AssetKind, AssetType, CostBasisMethod, ImportSource, TimeRange, TransactionType } from '@/types/enums'
 import { TermType } from '@/types/vault'
 import { randomUUID } from '@/utils/crypto'
-import { recalculateDerivedDataFromTransactions } from '@/utils/ledger'
+import { isSyncLocked, recalculateDerivedDataFromTransactions } from '@/utils/ledger'
 import { generateBalanceHistories, useMarketStore } from '@/stores/market.store'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
@@ -273,7 +273,7 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.mutatePayload((p) => {
       const tx = p.transactions.find((t) => t.id === id)
       if (!tx) throw new Error(`Transaction ${id} not found`)
-      if (tx.externalId) throw new Error('Cannot edit API-synced transactions')
+      if (isSyncLocked(tx)) throw new Error('Cannot edit API-synced transactions')
       Object.assign(tx, updates)
       recalculateDerivedDataFromTransactions(p)
       generateBalanceHistories(p, buildSymbolToAssetType(p))
@@ -284,7 +284,8 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.mutatePayload((p) => {
       const idx = p.transactions.findIndex((t) => t.id === id)
       if (idx === -1) throw new Error(`Transaction ${id} not found`)
-      if (p.transactions[idx]?.externalId) throw new Error('Cannot delete API-synced transactions')
+      const target = p.transactions[idx]
+      if (target && isSyncLocked(target)) throw new Error('Cannot delete API-synced transactions')
       p.transactions.splice(idx, 1)
       recalculateDerivedDataFromTransactions(p)
       generateBalanceHistories(p, buildSymbolToAssetType(p))

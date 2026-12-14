@@ -1,8 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { useDataStore } from '~/stores/data.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AccountType, Bank, CostBasisMethod, DateFormat, Theme, TransactionType, AssetKind, ValuationMode } from '~/types/enums'
+import { AccountType, AssetKind, AssetType, Bank, CostBasisMethod, DateFormat, ImportSource, Theme, TransactionType, ValuationMode } from '~/types/enums'
 
 function initVault(bank: Bank): void {
   const vaultStore = useVaultStore()
@@ -247,6 +248,72 @@ describe('sync store csv import schemas', () => {
       expect(again.added).toBe(0)
       expect(again.duplicates).toBe(6)
       expect(useVaultStore().payload!.transactions).toHaveLength(6)
+    })
+
+    it('adds nothing when a spreadsheet re-wrote the amounts of the same file', async () => {
+      await importFile(FILE)
+      const rewritten = FILE.replace(/\$/g, '')
+        .replace(/\.000/g, '')
+        .replace(/\.00(?=,)/g, '')
+      const again = await importFile(rewritten)
+
+      expect(again.errors).toEqual([])
+      expect(again.added).toBe(0)
+      expect(useVaultStore().payload!.transactions).toHaveLength(6)
+    })
+
+    it('keeps 3-decimal units exact when a fee sale of the same day is listed before its buy', async () => {
+      const result = await importFile(
+        [
+          HEADER,
+          'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$0.37,-0.037,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
+          'Asset Fee,,,-$0.37,0,,12/05/2026,12/05/2026,2026,Salary Deferral',
+          'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$101.23,10.123,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
+          'Employee Contribution,,,$101.23,0,,12/05/2026,12/05/2026,2026,Salary Deferral',
+        ].join('\n'),
+      )
+
+      expect(result.errors).toEqual([])
+      const payload = useVaultStore().payload!
+      expect(payload.positions.find((p) => p.accountId === 'acc-1')).toMatchObject({ quantity: 10.086 })
+      const trad = payload.assets.find((a) => a.id === 'acc-1')
+      expect(trad && trad.kind === AssetKind.Investment ? trad.cashBalance : null).toBe(0)
+    })
+
+    it('lets the user delete an imported row, and an import brings it back', async () => {
+      await importFile(FILE)
+      const data = useDataStore()
+      const row = useVaultStore().payload!.transactions[0]!
+
+      data.deleteTransaction(row.id)
+      expect(useVaultStore().payload!.transactions).toHaveLength(5)
+
+      const again = await importFile(FILE)
+      expect(again.added).toBe(1)
+    })
+
+    it('keeps rows that an exchange Sync wrote locked', () => {
+      const data = useDataStore()
+      const payload = useVaultStore().payload!
+      payload.transactions.push({
+        id: 'tx-sync',
+        externalId: 'cb-1',
+        accountId: 'acc-1',
+        type: TransactionType.Buy,
+        assetType: AssetType.Crypto,
+        symbol: 'BTC',
+        description: '',
+        quantity: 1,
+        price: 1,
+        date: '2026-12-05T00:00:00.000Z',
+        fees: 0,
+        importSource: ImportSource.COINBASE_SYNC,
+        importedAt: '2026-12-05T00:00:00.000Z',
+        notes: null,
+        matchedLotIds: [],
+      })
+
+      expect(() => data.deleteTransaction('tx-sync')).toThrow('API-synced')
     })
 
     it('keeps two identical rows of one file', async () => {

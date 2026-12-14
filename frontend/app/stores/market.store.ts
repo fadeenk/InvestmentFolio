@@ -374,5 +374,6 @@ function isCacheFresh(latestDate: string | null): boolean {
 }
 
 function roundCurrency(value: number): number {
-  return Math.round(value * 100) / 100
+  // Adding 0 turns a rounded -0 into 0, so a balance that nets to nothing does not show as "-$0.00".
+  return Math.round(value * 100) / 100 + 0
 }

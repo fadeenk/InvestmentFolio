@@ -107,8 +107,32 @@ describe('parseVestwellCsv', () => {
       ACCOUNTS,
     )
     if (!result.ok) throw new Error(result.errors.join(' '))
-    expect(result.value.proxies).toEqual({ '97184W251': VESTWELL_FUND_PROXIES['97184W251'] })
-    expect(VESTWELL_FUND_PROXIES['97184W251']).toBe('VOO')
+    expect(result.value.proxies).toEqual({ '97184W251': 'VOO' })
+    expect(result.value.unmapped).toEqual([])
+  })
+
+  it('keeps the stand-ins for the three Vestwell index funds', () => {
+    expect(VESTWELL_FUND_PROXIES).toEqual({ '97184W251': 'VOO', '97184W269': 'EFA', '97184X887': 'VXF' })
+  })
+
+  it('lists a fund with no public ticker and no known stand-in, so the user can set one', () => {
+    const result = parseVestwellCsv(
+      csv('Investing Saver Contribution,12345A678,Sample Trust Fund,-$40.00,4.000,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral'),
+      ACCOUNTS,
+    )
+    if (!result.ok) throw new Error(result.errors.join(' '))
+    expect(result.value.unmapped).toEqual(['12345A678'])
+    expect(result.value.proxies).toEqual({})
+  })
+
+  it('gives a row the same id when a spreadsheet re-wrote the amounts', () => {
+    const original = parseVestwellCsv(csv(BUY), ACCOUNTS)
+    const rewritten = parseVestwellCsv(
+      csv('Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-100,2,50,12/05/2026,12/05/2026,2026,Salary Deferral'),
+      ACCOUNTS,
+    )
+    if (!original.ok || !rewritten.ok) throw new Error('expected both files to parse')
+    expect(rewritten.value.transactions[0]!.externalId).toBe(original.value.transactions[0]!.externalId)
   })
 
   it('gives identical rows of one file their own ids and the same ids when the file is read again', () => {
@@ -229,7 +253,7 @@ describe('parseVestwellCsv', () => {
       expect(errors[0]).toContain(field)
     })
 
-    it('with one price for a fund on one day', () => {
+    it('with two prices for one fund on one day', () => {
       const errors = errorsOf(
         csv(BUY, 'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$110.00,2.000,$55.00,12/05/2026,12/05/2026,2026,Employee Roth'),
       )

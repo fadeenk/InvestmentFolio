@@ -140,7 +140,7 @@ export const useSyncStore = defineStore('sync', () => {
       return { added: 0, duplicates: 0, errors: parsed.errors }
     }
 
-    const { transactions, prices, proxies } = parsed.value
+    const { transactions, prices, proxies, unmapped } = parsed.value
     // Prices and stand-in funds go in first so the Positions that the import builds use the file's prices.
     vaultStore.mutatePayload((p) => {
       for (const [symbol, points] of Object.entries(prices)) {
@@ -159,7 +159,7 @@ export const useSyncStore = defineStore('sync', () => {
       p.lastSyncSummary = {
         startedAt,
         completedAt: new Date().toISOString(),
-        accountsSynced: new Set(transactions.map((t) => t.accountId)).size,
+        accountsSynced: added > 0 ? new Set(transactions.map((t) => t.accountId)).size : 0,
         transactionsAdded: added,
         positionsUpdated: 0,
         deduplicatedCount: duplicates,
@@ -167,7 +167,14 @@ export const useSyncStore = defineStore('sync', () => {
       }
     })
     syncStatus.value = SyncStatus.SUCCESS
-    uiStore.setBanner('success', `Imported ${added} Vestwell transactions.`)
+    if (unmapped.length > 0) {
+      uiStore.setBanner(
+        'warning',
+        `Imported ${added} Vestwell transactions. No stand-in fund is known for ${unmapped.join(', ')}: set one on the Allocation page for the look-inside-funds data.`,
+      )
+    } else {
+      uiStore.setBanner('success', `Imported ${added} Vestwell transactions.`)
+    }
     return { added, duplicates, errors: [] }
   }
 

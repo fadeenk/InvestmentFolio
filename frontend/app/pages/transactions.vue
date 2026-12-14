@@ -6,7 +6,7 @@ import { useDataStore } from '~/stores/data.store'
 import { useUiStore } from '~/stores/ui'
 import type { ImportSource } from '~/types/enums'
 import { AssetType, TransactionType } from '~/types/enums'
-import { transactionCashDelta } from '~/utils/ledger'
+import { isSyncLocked, transactionCashDelta } from '~/utils/ledger'
 
 type TransactionTab = 'ALL' | 'TRADES' | 'DIVIDENDS' | 'INTEREST' | 'TRANSFERS' | 'MANUAL'
 type FormMode = 'add' | 'edit'
@@ -136,7 +136,7 @@ const rows = computed<TransactionRow[]>(() => {
       amount: formatCurrency(amount),
       rawAmount: amount,
       source: tx.importSource,
-      editable: !tx.externalId,
+      editable: !isSyncLocked(tx),
     }
   })
 })
@@ -217,7 +217,7 @@ function getDefaultForm(): TransactionForm {
 
 function openEdit(row: TransactionRow): void {
   const tx = dataStore.allTransactions.find((item) => item.id === row.id)
-  if (!tx || tx.externalId) return
+  if (!tx || isSyncLocked(tx)) return
 
   formMode.value = 'edit'
   editingId.value = tx.id

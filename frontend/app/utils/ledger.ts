@@ -1,4 +1,4 @@
-import { AssetKind, AssetType, TransactionType, ValuationMode } from '@/types/enums'
+import { AssetKind, AssetType, ImportSource, TransactionType, ValuationMode } from '@/types/enums'
 import type { CostBasisMethod } from '@/types/enums'
 import { TermType } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
@@ -24,7 +24,29 @@ function toTimestamp(value: string): number {
 }
 
 function roundCurrency(value: number): number {
-  return Math.round(value * 100) / 100
+  // Adding 0 turns a rounded -0 into 0, so a balance that nets to nothing does not show as "-$0.00".
+  return Math.round(value * 100) / 100 + 0
+}
+
+/** Fund shares have up to 3 decimals (a fee sale of 0.037), so a quantity keeps 6, not the 2 of a dollar amount. */
+function roundQuantity(value: number): number {
+  return Math.round(value * 1e6) / 1e6
+}
+
+/** Records of one date and one import batch: what adds cash or shares goes first, so a sale never runs before its buy. */
+function sameBatchRank(tx: Transaction): number {
+  switch (tx.type) {
+    case TransactionType.DEPOSIT:
+    case TransactionType.TRANSFER_IN:
+    case TransactionType.Buy:
+      return 0
+    case TransactionType.Sell:
+    case TransactionType.WITHDRAWAL:
+    case TransactionType.TRANSFER_OUT:
+      return 2
+    default:
+      return 1
+  }
 }
 
 function transactionOrder(a: Transaction, b: Transaction): number {
@@ -34,7 +56,15 @@ function transactionOrder(a: Transaction, b: Transaction): number {
   const byImportedAt = toTimestamp(a.importedAt) - toTimestamp(b.importedAt)
   if (byImportedAt !== 0) return byImportedAt
 
+  const byRank = sameBatchRank(a) - sameBatchRank(b)
+  if (byRank !== 0) return byRank
+
   return a.id.localeCompare(b.id)
+}
+
+/** A record that an API Sync wrote cannot be edited or deleted. A CSV import can: it only uses an id to skip rows it has already read. */
+export function isSyncLocked(tx: Pick<Transaction, 'externalId' | 'importSource'>): boolean {
+  return Boolean(tx.externalId) && tx.importSource !== ImportSource.CSV_IMPORT
 }
 
 export function transactionCashDelta(tx: Transaction): number {
@@ -176,7 +206,7 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
         const daysHeld = Math.floor((new Date(tx.date).getTime() - new Date(entry.lot.acquiredDate).getTime()) / (1000 * 60 * 60 * 24))
         const termType = daysHeld >= 366 ? TermType.LONG_TERM : TermType.SHORT_TERM
 
-        entry.lot.remainingQuantity = roundCurrency(entry.lot.remainingQuantity - take)
+        entry.lot.remainingQuantity = roundQuantity(entry.lot.remainingQuantity - take)
         entry.lot.costBasis = roundCurrency(Math.max(0, entry.lot.costBasis - closedCost))
         entry.lot.adjustedCostBasis = roundCurrency(Math.max(0, entry.lot.adjustedCostBasis - closedCost))
 
@@ -205,7 +235,7 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
           })
         }
 
-        remainingToClose = roundCurrency(remainingToClose - take)
+        remainingToClose = roundQuantity(remainingToClose - take)
       }
 
       lotsByHolding.set(holdingKey, queue)
@@ -266,7 +296,7 @@ export function recalculateDerivedDataFromTransactions(payload: VaultPayload): v
       accountId: meta.accountId,
       symbol: meta.symbol,
       assetType: meta.assetType,
-      quantity: roundCurrency(openQuantity),
+      quantity: roundQuantity(openQuantity),
       avgCost: roundCurrency(avgCost),
       currentPrice: roundCurrency(currentPrice),
       marketValue: roundCurrency(marketValue),
@@ -404,7 +434,7 @@ export function backfillClosedLots(payload: VaultPayload): void {
         const daysHeld = Math.floor((new Date(tx.date).getTime() - new Date(entry.lot.acquiredDate).getTime()) / (1000 * 60 * 60 * 24))
         const termType = daysHeld >= 366 ? TermType.LONG_TERM : TermType.SHORT_TERM
 
-        entry.lot.remainingQuantity = roundCurrency(entry.lot.remainingQuantity - take)
+        entry.lot.remainingQuantity = roundQuantity(entry.lot.remainingQuantity - take)
         entry.lot.costBasis = roundCurrency(Math.max(0, entry.lot.costBasis - closedCost))
         entry.lot.adjustedCostBasis = roundCurrency(Math.max(0, entry.lot.adjustedCostBasis - closedCost))
 
@@ -430,7 +460,7 @@ export function backfillClosedLots(payload: VaultPayload): void {
           })
         }
 
-        remainingToClose = roundCurrency(remainingToClose - take)
+        remainingToClose = roundQuantity(remainingToClose - take)
       }
 
       lotsByHolding.set(holdingKey, queue)

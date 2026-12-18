@@ -139,8 +139,8 @@ export interface CoinbaseTransactionRecord {
   details?: { title?: string | null } | null
   from?: CoinbaseParty | null
   to?: CoinbaseParty | null
-  /** On an `advanced_trade_fill`: the USD commission Coinbase charged on top of the gross amount. */
-  advanced_trade_fill?: { commission?: string | null } | null
+  /** On an `advanced_trade_fill`: its commission (in the product's quote currency) and product, for example `BTC-USD`. */
+  advanced_trade_fill?: { commission?: string | null; product_id?: string | null } | null
 }
 
 export interface CoinbaseBuildOptions {
@@ -199,10 +199,20 @@ export function isMappedCoinbaseType(type: string): boolean {
   )
 }
 
-/** The USD commission of an `advanced_trade_fill`; 0 when the record has none. */
+/**
+ * The USD commission of an `advanced_trade_fill` on the base coin of a USD-quoted product. The commission is in
+ * the product's quote currency, so another quote coin (or the other leg of the fill) has no USD fee. 0 when the
+ * record is not such a fill or has no valid commission.
+ */
 function coinbaseFee(record: CoinbaseTransactionRecord): number {
-  const commission = record.advanced_trade_fill?.commission
+  if (record.type !== 'advanced_trade_fill') return 0
+  const fill = record.advanced_trade_fill
+  const commission = fill?.commission
   if (commission == null || commission === '') return 0
+  if (fill?.product_id) {
+    const [base, quote] = fill.product_id.toUpperCase().split('-')
+    if (quote !== 'USD' || base !== canonicalCoin(record.amount.currency)) return 0
+  }
   const fee = Number(commission)
   return Number.isFinite(fee) && fee > 0 ? fee : 0
 }

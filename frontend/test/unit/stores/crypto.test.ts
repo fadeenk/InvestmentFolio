@@ -5,6 +5,7 @@ import { useCryptoStore, historyRangeFor } from '~/stores/crypto.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, AssetType, ImportSource, TransactionType } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
+import { COINBASE_RULES_VERSION } from '~/utils/cryptoTransactions'
 import type { CoinbaseTransactionRecord, EtherscanNormalTx, EtherscanTokenTx } from '~/utils/cryptoTransactions'
 import { addDays, todayISO } from '~/utils/netWorth'
 import { cryptoAccount, cryptoPayload } from '../../helpers/crypto'
@@ -232,16 +233,24 @@ describe('crypto store: Coinbase sync', () => {
       ],
     ]
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-btc'], records: {}, pages: { 'acc-btc': pages } } }))
+    const fetchImpl = fakeFetch({ coinbase: { accounts: ['acc-btc'], records: {}, pages: { 'acc-btc': pages } } })
+    const result = await crypto.syncAll(fetchImpl)
 
     expect(result?.connections[0]).toMatchObject({ added: 0, duplicates: 3, updated: 2 })
-    expect(vault.payload!.exchangeConnections[0]).toMatchObject({ rulesVersion: expect.any(Number) })
+    expect(vault.payload!.exchangeConnections[0]).toMatchObject({ rulesVersion: COINBASE_RULES_VERSION })
+    expect(vault.payload!.lastSyncSummary).toMatchObject({ transactionsUpdated: 2 })
     const txs = vault.payload!.transactions
     expect(txs.find((t) => t.id === 'saved-buy')).toMatchObject({ id: 'saved-buy', fees: 10 })
     expect(txs.find((t) => t.id === 'saved-sell')).toMatchObject({ id: 'saved-sell', fees: 7.5 })
     expect(txs.find((t) => t.id === 'saved-new')).toMatchObject({ id: 'saved-new', fees: 0 })
     expect(txs).toHaveLength(3)
     expect(vault.payload!.closedLots[0]).toMatchObject({ costBasis: 10005, proceeds: 19992.5, realizedGainLoss: 9987.5 })
+
+    const second = await crypto.syncAll(fetchImpl)
+
+    expect(second?.connections[0]).toMatchObject({ added: 0, updated: 0 })
+    expect(vault.payload!.lastSyncSummary).toMatchObject({ transactionsUpdated: 0 })
+    expect(vault.payload!.transactions.find((t) => t.id === 'saved-buy')!.fees).toBe(10)
   })
 
   it('skips records whose exchange ID is already in the file', async () => {

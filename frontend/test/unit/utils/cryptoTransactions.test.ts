@@ -142,10 +142,57 @@ describe('Coinbase records', () => {
     })
   })
 
-  it('leaves fees at 0 when an advanced_trade_fill has no commission', () => {
-    const { transactions } = buildCoinbaseTransactions([record({ id: 'cb-no-fee', type: 'advanced_trade_fill' }, 'BTC', '0.5', '15000.00')], 'w1')
+  it('leaves fees at 0 when an advanced_trade_fill has no or malformed commission', () => {
+    const fills = [
+      record({ id: 'cb-no-fee', type: 'advanced_trade_fill' }, 'BTC', '0.5', '15000.00'),
+      record({ id: 'cb-empty-fee', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '' } }, 'BTC', '0.5', '15000.00'),
+      record({ id: 'cb-bad-fee', type: 'advanced_trade_fill', advanced_trade_fill: { commission: 'abc' } }, 'BTC', '0.5', '15000.00'),
+      record({ id: 'cb-negative-fee', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '-5' } }, 'BTC', '0.5', '15000.00'),
+      record({ id: 'cb-buy-stray', type: 'buy', advanced_trade_fill: { commission: '10.00' } }, 'BTC', '0.5', '15000.00'),
+    ]
 
-    expect(transactions[0]!.fees).toBe(0)
+    const { transactions } = buildCoinbaseTransactions(fills, 'w1')
+
+    expect(transactions.map((tx) => tx.fees)).toEqual([0, 0, 0, 0, 0])
+  })
+
+  it('leaves fees at 0 on both legs of a fill for a product quoted in another coin', () => {
+    const { transactions } = buildCoinbaseTransactions(
+      [
+        record(
+          { id: 'cb-usdc-btc', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '10.00', product_id: 'BTC-USDC' } },
+          'BTC',
+          '0.5',
+          '15000.00',
+        ),
+        record(
+          { id: 'cb-usdc-usdc', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '10.00', product_id: 'BTC-USDC' } },
+          'USDC',
+          '-15000',
+          '-15000.00',
+        ),
+      ],
+      'w1',
+    )
+
+    expect(transactions.map((tx) => tx.fees)).toEqual([0, 0])
+  })
+
+  it('only puts the commission on the base coin leg of a USD-quoted fill', () => {
+    const { transactions } = buildCoinbaseTransactions(
+      [
+        record(
+          { id: 'cb-usd-btc', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '10.00', product_id: 'BTC-USD' } },
+          'BTC',
+          '0.5',
+          '15000.00',
+        ),
+        record({ id: 'cb-usd-other', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '10.00', product_id: 'BTC-USD' } }, 'ETH', '1', '3000.00'),
+      ],
+      'w1',
+    )
+
+    expect(transactions.map((tx) => tx.fees)).toEqual([10, 0])
   })
 
   it('gives the two legs of a coin-for-coin trade the same link', () => {

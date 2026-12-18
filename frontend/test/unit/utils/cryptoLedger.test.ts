@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { TransactionType } from '~/types/enums'
 import { TermType } from '~/types/vault'
 import { computeCryptoLedger } from '~/utils/cryptoLedger'
+import { buildCoinbaseTransactions } from '~/utils/cryptoTransactions'
+import type { CoinbaseTransactionRecord } from '~/utils/cryptoTransactions'
 import { BUY, IN, OUT, SELL, cryptoPayload, cryptoTx } from '../../helpers/crypto'
 
 const TODAY = '2024-06-30'
@@ -69,6 +71,70 @@ describe('crypto ledger: tax lots', () => {
     const result = computeCryptoLedger(payload, TODAY)
 
     expect(result.closedLots[0]).toMatchObject({ costBasis: 2020, proceeds: 2970, realizedGainLoss: 950 })
+  })
+
+  it('adds a Coinbase buy fill commission to its lot cost', () => {
+    const built = buildCoinbaseTransactions(
+      [
+        {
+          id: 'fill-buy',
+          type: 'advanced_trade_fill',
+          status: 'completed',
+          amount: { amount: '0.5', currency: 'BTC' },
+          native_amount: { amount: '15000.00', currency: 'USD' },
+          created_at: '2023-01-01T12:00:00Z',
+          advanced_trade_fill: { commission: '10.00' },
+        },
+      ],
+      'w1',
+    )
+    const payload = cryptoPayload({
+      transactions: built.transactions.map((tx, index) => ({ ...tx, id: `cb-${index}`, importedAt: '2023-01-01T00:00:00.000Z' })),
+    })
+
+    // 0.5 BTC × $30,000 + $10 commission = $15,010.
+    const result = computeCryptoLedger(payload, TODAY)
+
+    expect(position(result, 'w1', 'BTC')).toMatchObject({ quantity: 0.5, avgCost: 30020 })
+    expect(result.taxLots[0]).toMatchObject({ originalQuantity: 0.5, costBasis: 15010 })
+  })
+
+  it('takes a Coinbase sell fill commission out of its proceeds', () => {
+    const record = (
+      partial: Partial<CoinbaseTransactionRecord> & Pick<CoinbaseTransactionRecord, 'id' | 'amount' | 'native_amount'>,
+    ): CoinbaseTransactionRecord => ({
+      type: 'advanced_trade_fill',
+      status: 'completed',
+      created_at: '2023-01-01T12:00:00Z',
+      ...partial,
+    })
+    const built = buildCoinbaseTransactions(
+      [
+        record({
+          id: 'fill-buy',
+          amount: { amount: '0.5', currency: 'BTC' },
+          native_amount: { amount: '15000.00', currency: 'USD' },
+          advanced_trade_fill: { commission: '10.00' },
+        }),
+        record({
+          id: 'fill-sell',
+          amount: { amount: '-0.25', currency: 'BTC' },
+          native_amount: { amount: '-8000.00', currency: 'USD' },
+          created_at: '2023-02-01T12:00:00Z',
+          advanced_trade_fill: { commission: '7.50' },
+        }),
+      ],
+      'w1',
+    )
+    const payload = cryptoPayload({
+      transactions: built.transactions.map((tx, index) => ({ ...tx, id: `cb-${index}`, importedAt: '2023-01-01T00:00:00.000Z' })),
+    })
+
+    // Buy cost $15,010; selling half takes $7,505 cost against 0.25 × $32,000 − $7.50 = $7,992.50 proceeds.
+    const result = computeCryptoLedger(payload, TODAY)
+
+    expect(result.closedLots).toHaveLength(1)
+    expect(result.closedLots[0]).toMatchObject({ costBasis: 7505, proceeds: 7992.5, realizedGainLoss: 487.5 })
   })
 
   it('shares the sale fee across the lots a sale uses', () => {

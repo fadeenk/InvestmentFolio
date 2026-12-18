@@ -146,6 +146,7 @@ describe('crypto page', () => {
           accountName: 'Sample exchange',
           added: 4,
           duplicates: 2,
+          updated: 0,
           skipped: { fiat_deposit: 3 },
           withoutPrice: 0,
           uncategorized: 2,
@@ -164,6 +165,37 @@ describe('crypto page', () => {
     expect(text).toContain('Yahoo has no price for OBSCURE')
     expect(text).toContain('1 transfer(s)')
     expect(text).toContain('Could not read the price of SLOW')
+  })
+
+  it('shows how many saved records took a new fee', () => {
+    unlock()
+    const store = useCryptoStore()
+    store.lastResult = {
+      startedAt: '2024-06-01T00:00:00.000Z',
+      completedAt: '2024-06-01T00:01:00.000Z',
+      connections: [
+        {
+          connectionId: 'x1',
+          provider: 'coinbase',
+          accountName: 'Sample exchange',
+          added: 0,
+          duplicates: 49,
+          updated: 12,
+          skipped: {},
+          withoutPrice: 0,
+          uncategorized: 0,
+          requests: 5,
+          error: null,
+        },
+      ],
+      transfersLinked: 0,
+      unlistedCoins: [],
+      priceFailedCoins: [],
+    }
+    wrapper = mount(CryptoPage, { global: { stubs } })
+
+    const text = wrapper.find('[data-testid="sync-result"]').text()
+    expect(text).toContain('0 added, 49 already in the file, 12 updated')
   })
 })
 

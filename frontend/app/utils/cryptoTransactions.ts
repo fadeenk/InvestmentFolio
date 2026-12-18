@@ -139,6 +139,8 @@ export interface CoinbaseTransactionRecord {
   details?: { title?: string | null } | null
   from?: CoinbaseParty | null
   to?: CoinbaseParty | null
+  /** On an `advanced_trade_fill`: the USD commission Coinbase charged on top of the gross amount. */
+  advanced_trade_fill?: { commission?: string | null } | null
 }
 
 export interface CoinbaseBuildOptions {
@@ -155,10 +157,11 @@ export interface CoinbaseBuildResult {
 }
 
 /**
- * Raise this when a Coinbase rule starts to save records that it skipped before. A connection with an older
- * `rulesVersion` reads every page once at its next Sync, because paging stops early at records already in the file.
+ * Raise this when a Coinbase rule starts to save records that it skipped before, or changes a saved field.
+ * A connection with an older `rulesVersion` reads every page once at its next Sync, because paging stops early
+ * at records already in the file.
  */
-export const COINBASE_RULES_VERSION = 1
+export const COINBASE_RULES_VERSION = 2
 
 /** Coinbase lists staked ETH as ETH2, which is redeemable one for one. Both count as ETH, so a move between them is not a record. */
 const COIN_ALIASES: Record<string, string> = { ETH2: 'ETH' }
@@ -194,6 +197,14 @@ export function isMappedCoinbaseType(type: string): boolean {
     type === COINBASE_OWN_TRANSFER_TYPE ||
     type === COINBASE_MIGRATION_TYPE
   )
+}
+
+/** The USD commission of an `advanced_trade_fill`; 0 when the record has none. */
+function coinbaseFee(record: CoinbaseTransactionRecord): number {
+  const commission = record.advanced_trade_fill?.commission
+  if (commission == null || commission === '') return 0
+  const fee = Number(commission)
+  return Number.isFinite(fee) && fee > 0 ? fee : 0
 }
 
 function coinbaseType(type: string, signedAmount: number): TransactionType | null {
@@ -370,7 +381,7 @@ export function buildCoinbaseTransactions(
       quantity,
       price: Number.isFinite(usd) ? usd / quantity : 0,
       date: toLocalDateTime(new Date(record.created_at)),
-      fees: 0,
+      fees: coinbaseFee(record),
       importSource: ImportSource.COINBASE_SYNC,
       notes: null,
       matchedLotIds: [],

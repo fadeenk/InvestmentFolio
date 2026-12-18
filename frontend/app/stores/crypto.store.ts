@@ -39,6 +39,8 @@ export interface ConnectionResult {
   added: number
   /** Records that were already in the file. */
   duplicates: number
+  /** Saved records that took a new fee from the source. */
+  updated: number
   /** Records that were not turned into transactions, by reason. */
   skipped: Record<string, number>
   /** Transactions saved with no USD price. */
@@ -518,6 +520,23 @@ export const useCryptoStore = defineStore('crypto', () => {
   }
 
   /**
+   * Put a source fee on a saved record with the same external ID. The record keeps its id and every other field,
+   * so its lots and links stay valid. Returns how many records changed.
+   */
+  function backfillSavedFees(payload: VaultPayload, incoming: readonly NewCryptoTransaction[]): number {
+    const saved = new Map(payload.transactions.filter((t) => t.externalId).map((t) => [t.externalId, t]))
+    let updated = 0
+    for (const tx of incoming) {
+      if (!tx.externalId || !(tx.fees > 0)) continue
+      const stored = saved.get(tx.externalId)
+      if (!stored || stored.fees === tx.fees) continue
+      stored.fees = tx.fees
+      updated++
+    }
+    return updated
+  }
+
+  /**
    * A migration leg saved at an earlier Sync (its partner was pending then) has no link. When the batch pairs it
    * with its partner, give the saved leg the same link, unless it already has one (a pair, or the user unlinked it).
    */
@@ -539,6 +558,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       accountName,
       added: 0,
       duplicates: 0,
+      updated: 0,
       skipped: {},
       withoutPrice: 0,
       uncategorized: 0,
@@ -604,6 +624,7 @@ export const useCryptoStore = defineStore('crypto', () => {
 
       vault.mutatePayload((payload) => {
         linkSavedMigrationLegs(payload, incoming)
+        result.updated = backfillSavedFees(payload, incoming)
         payload.transactions.push(...fresh.map((tx) => ({ ...tx, id: randomUUID(), importedAt: now })))
         const stored = payload.exchangeConnections.find((c) => c.id === connection.id)
         if (stored) {
@@ -664,6 +685,7 @@ export const useCryptoStore = defineStore('crypto', () => {
           completedAt,
           accountsSynced: results.filter((r) => !r.error).length,
           transactionsAdded: results.reduce((sum, r) => sum + r.added, 0),
+          transactionsUpdated: results.reduce((sum, r) => sum + r.updated, 0),
           positionsUpdated: payload.positions.length,
           deduplicatedCount: results.reduce((sum, r) => sum + r.duplicates, 0),
           errors: results.filter((r) => r.error).map((r) => `${r.accountName}: ${r.error}`),

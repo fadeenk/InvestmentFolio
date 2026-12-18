@@ -188,6 +188,62 @@ describe('crypto store: Coinbase sync', () => {
     expect(vault.isDirty).toBe(true)
   })
 
+  it('puts the commission on saved fills matched by external ID, keeps their ids, and counts them', async () => {
+    const { vault, crypto } = setup()
+    crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
+    const saved = (id: string, externalId: string, type: TransactionType, quantity: number, price: number, date: string) => ({
+      id,
+      externalId,
+      accountId: 'w1',
+      type,
+      assetType: AssetType.Crypto,
+      symbol: 'BTC',
+      description: '',
+      quantity,
+      price,
+      date,
+      fees: 0,
+      importSource: ImportSource.COINBASE_SYNC,
+      importedAt: '2024-01-02T00:00:00.000Z',
+      notes: null,
+      matchedLotIds: [],
+      linkId: null,
+    })
+    vault.mutatePayload((p) => {
+      p.transactions.push(
+        saved('saved-buy', 'coinbase:fill-buy', TransactionType.Buy, 1, 20000, '2024-03-01T12:00:00'),
+        saved('saved-sell', 'coinbase:fill-sell', TransactionType.Sell, 0.5, 40000, '2024-03-02T12:00:00'),
+        saved('saved-new', 'coinbase:known-new', TransactionType.Buy, 1, 30000, '2024-03-05T12:00:00'),
+      )
+      const connection = p.exchangeConnections[0]
+      if (connection?.provider === 'coinbase') connection.rulesVersion = 1
+    })
+    const pages = [
+      [coinbaseRecord('known-new', 'buy', 'BTC', '1', '30000.00', '2024-03-05T12:00:00Z')],
+      [
+        {
+          ...coinbaseRecord('fill-sell', 'advanced_trade_fill', 'BTC', '-0.5', '-20000.00', '2024-03-02T12:00:00Z'),
+          advanced_trade_fill: { commission: '7.50' },
+        },
+        {
+          ...coinbaseRecord('fill-buy', 'advanced_trade_fill', 'BTC', '1', '20000.00', '2024-03-01T12:00:00Z'),
+          advanced_trade_fill: { commission: '10.00' },
+        },
+      ],
+    ]
+
+    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-btc'], records: {}, pages: { 'acc-btc': pages } } }))
+
+    expect(result?.connections[0]).toMatchObject({ added: 0, duplicates: 3, updated: 2 })
+    expect(vault.payload!.exchangeConnections[0]).toMatchObject({ rulesVersion: expect.any(Number) })
+    const txs = vault.payload!.transactions
+    expect(txs.find((t) => t.id === 'saved-buy')).toMatchObject({ id: 'saved-buy', fees: 10 })
+    expect(txs.find((t) => t.id === 'saved-sell')).toMatchObject({ id: 'saved-sell', fees: 7.5 })
+    expect(txs.find((t) => t.id === 'saved-new')).toMatchObject({ id: 'saved-new', fees: 0 })
+    expect(txs).toHaveLength(3)
+    expect(vault.payload!.closedLots[0]).toMatchObject({ costBasis: 10005, proceeds: 19992.5, realizedGainLoss: 9987.5 })
+  })
+
   it('skips records whose exchange ID is already in the file', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })

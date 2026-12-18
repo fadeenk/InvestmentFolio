@@ -76,8 +76,8 @@ async function refreshPrices(): Promise<void> {
             {{ result.accountName }} ({{ result.provider }}):
             <template v-if="result.error">failed. {{ result.error }}</template>
             <template v-else>
-              {{ result.added }} added, {{ result.duplicates }} already in the file{{ skippedText(result)
-              }}<template v-if="result.uncategorized > 0">, {{ result.uncategorized }} uncategorized: check</template
+              {{ result.added }} added, {{ result.duplicates }} already in the file<template v-if="result.updated > 0">, {{ result.updated }} updated</template
+              >{{ skippedText(result) }}<template v-if="result.uncategorized > 0">, {{ result.uncategorized }} uncategorized: check</template
               ><template v-if="result.withoutPrice > 0">, {{ result.withoutPrice }} with no USD price</template>
             </template>
           </li>

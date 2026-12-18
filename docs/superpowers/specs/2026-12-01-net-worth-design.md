@@ -306,7 +306,7 @@ Other types on a crypto account are ignored.
 Sync runs when the user presses Sync on the Crypto page. It needs the file unlocked and the Worker URL.
 
 1. For each connection, read the records (11.7 and 11.8) and build transactions.
-2. Skip every record whose `externalId` is already in the file. Ids are `coinbase:<id>` and `etherscan:<kind>:<hash>…`.
+2. Skip every record whose `externalId` is already in the file, and put a source fee on a saved record with the same `externalId` when its fee differs. Ids are `coinbase:<id>` and `etherscan:<kind>:<hash>…`.
 3. Add the new transactions, pair transfers, rebuild lots and Positions, and save when the file has a writable handle.
 4. Fetch Yahoo prices for every coin in a crypto account (a connection fetches the prices its new records need first, to value them).
 5. A synced record that has no price (a price fetch failed, or Yahoo had none yet) is priced on a later Sync or price refresh, from the Yahoo close of its day. A failing connection does not stop the others. The page shows what each one added, skipped and failed.
@@ -335,7 +335,7 @@ Coinbase lists staked ETH as `ETH2`. Both count as ETH, so `staking_transfer` an
 
 The fiat wallet (USD) is not read, and a record in a fiat currency is not a record: a crypto account holds no USD (11.2). `vault_withdrawal` moves coins inside Coinbase, which is one crypto Asset, so it is skipped too. A transfer to or from Coinbase Pro (`pro_*`, `exchange_*`) pairs with the other leg when the Pro account is its own crypto Asset in the file; with no other leg, a transfer in is a purchase and a transfer out removes lots with no gain (11.4).
 
-The `fee` of a buy or a sell is not a field of the v2 transaction. The record's `native_amount` is the amount that left or reached the account, so it already includes any fee, and `fees` on a Coinbase record is 0.
+An `advanced_trade_fill` carries its USD commission in `advanced_trade_fill.commission`. The fill's quantity × price equals its gross `native_amount`, and the commission comes on top, so the record's `fees` is that commission. Other Coinbase types have no commission, and their `fees` is 0.
 
 A record that is not completed, not in USD, empty or of another type is skipped and counted by reason on the Crypto page. A live check against a real account showed these types with no rule: `fiat_deposit` and `fiat_withdrawal` (USD is not kept), and `staking_transfer` and `retail_eth2_deprecation` (see above). Paging an account stops at a page whose records are each already in the file or of a type that is never saved.
 
@@ -345,7 +345,7 @@ Three more types have these rules (decided 2026-12-08):
 - **`transfer`.** A move between two of the user's own Coinbase accounts. A leg whose other account (`to` on an out leg, `from` on an in leg) is in `/v2/accounts` is not a record, because both accounts are in the one Coinbase Asset (as `vault_withdrawal`). A leg that names no account and mirrors such a leg, or another leg that names no account (same coin, opposite amounts, within a minute), is not a record either. A leg that names an account not in `/v2/accounts` never pairs this way. Both count as `transfer between own Coinbase accounts`. A lone leg whose other account is not in `/v2/accounts` (a removed wallet) counts like `send`.
 - **`asset_migration`.** A token migration: an out leg of the old coin and an in leg of the new coin. Sync pairs an out leg of a known old coin with an in leg of its new coin dated within a minute (`MATIC` to `POL`, `DAI` to `USDS`, `MKR` to `SKY`) and gives both `coinbase-migration:<out id>`. When one leg was saved at an earlier Sync (its partner was pending), the saved leg gets the link too, unless it has a link already. The ledger then moves the lots (11.4, coin migration), and the Transfers list shows both quantities ("2 MKR → 48,000 SKY (coin migration)"). A lone leg counts like `send`.
 
-A Coinbase connection keeps `rulesVersion`, the version of these rules at its last Sync. When the rules are newer, the next Sync reads every page of every account once, so records that older rules skipped come in; later Syncs stop paging early again. The field is optional, so the file format stays at schemaVersion 6. When the file opens, a value that is not a number is dropped.
+A Coinbase connection keeps `rulesVersion`, the version of these rules at its last Sync. When the rules are newer, the next Sync reads every page of every account once, so records that older rules skipped come in and a newly read field can fill a saved record; later Syncs stop paging early again. Sync matches saved records by `externalId` and puts a fill's commission on the saved record when its fee differs, keeping the record's id. The Sync result counts those records as `updated`. The field is optional, so the file format stays at schemaVersion 6. When the file opens, a value that is not a number is dropped.
 
 ### 11.8 Etherscan
 
@@ -413,7 +413,7 @@ Chosen as minor and reversible, from the brief and this spec:
 - Long term for crypto means more than one year (after the first anniversary); the stock ledger is unchanged.
 - Crypto income and gains show on the Crypto pages. The Income, Dashboard and Tax summaries of the stock accounts do not add them.
 - A failed price fetch (a rate limit, a network error) is reported as a failure, not as "Yahoo does not list it".
-- Coinbase `fees` are 0 because `native_amount` already includes the fee.
+- A Coinbase `advanced_trade_fill` stores `advanced_trade_fill.commission` (USD) as `fees`; other Coinbase records have `fees` 0. A resync backfills the commission on saved fills by `externalId` without changing their ids (rulesVersion 2).
 
 ## 13. Phase 4: breakdowns and fund data
 

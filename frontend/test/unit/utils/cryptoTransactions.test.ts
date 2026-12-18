@@ -110,6 +110,44 @@ describe('Coinbase records', () => {
     expect(transactions[1]).toMatchObject({ type: TransactionType.Sell, symbol: 'BTC', quantity: 0.25, price: 32000 })
   })
 
+  it('stores the commission of a buy advanced_trade_fill as its fee', () => {
+    const { transactions } = buildCoinbaseTransactions(
+      [record({ id: 'cb-buy-fill', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '10.00' } }, 'BTC', '0.5', '15000.00')],
+      'w1',
+    )
+
+    // 0.5 BTC for $15,000 is $30,000 per BTC, and the $10 commission comes on top.
+    expect(transactions[0]).toMatchObject({
+      externalId: 'coinbase:cb-buy-fill',
+      type: TransactionType.Buy,
+      quantity: 0.5,
+      price: 30000,
+      fees: 10,
+    })
+  })
+
+  it('stores the commission of a sell advanced_trade_fill as its fee', () => {
+    const { transactions } = buildCoinbaseTransactions(
+      [record({ id: 'cb-sell-fill', type: 'advanced_trade_fill', advanced_trade_fill: { commission: '7.50' } }, 'BTC', '-0.25', '-8000.00')],
+      'w1',
+    )
+
+    // 0.25 BTC for $8,000 is $32,000 per BTC, and the $7.50 commission is netted out of the proceeds.
+    expect(transactions[0]).toMatchObject({
+      externalId: 'coinbase:cb-sell-fill',
+      type: TransactionType.Sell,
+      quantity: 0.25,
+      price: 32000,
+      fees: 7.5,
+    })
+  })
+
+  it('leaves fees at 0 when an advanced_trade_fill has no commission', () => {
+    const { transactions } = buildCoinbaseTransactions([record({ id: 'cb-no-fee', type: 'advanced_trade_fill' }, 'BTC', '0.5', '15000.00')], 'w1')
+
+    expect(transactions[0]!.fees).toBe(0)
+  })
+
   it('gives the two legs of a coin-for-coin trade the same link', () => {
     const { transactions } = buildCoinbaseTransactions(
       [

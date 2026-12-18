@@ -28,6 +28,8 @@ export interface SyncSummary {
   completedAt: string | null
   accountsSynced: number
   transactionsAdded: number
+  /** Saved records that took a new fee from the source. */
+  transactionsUpdated?: number
   positionsUpdated: number
   deduplicatedCount: number
   errors: string[]

@@ -148,7 +148,9 @@ function sameDayRank(tx: Transaction): number {
 }
 
 function transactionOrder(a: Transaction, b: Transaction): number {
-  return dayOf(a).localeCompare(dayOf(b)) || sameDayRank(a) - sameDayRank(b) || a.importedAt.localeCompare(b.importedAt) || a.id.localeCompare(b.id)
+  return (
+    dayOf(a).localeCompare(dayOf(b)) || sameDayRank(a) - sameDayRank(b) || (a.importedAt ?? '').localeCompare(b.importedAt ?? '') || a.id.localeCompare(b.id)
+  )
 }
 
 function openLot(tx: Transaction, quantity: number): Lot {

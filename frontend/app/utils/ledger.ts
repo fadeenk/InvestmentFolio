@@ -1,10 +1,13 @@
 // Writes the results of the stock ledger (utils/stockLedger.ts) and of the crypto ledger (utils/cryptoLedger.ts) to the payload.
 
 import { AssetKind, ImportSource, ValuationMode } from '@/types/enums'
-import type { Transaction, VaultPayload } from '@/types/vault'
+import type { Position, Transaction, VaultPayload } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { computeCryptoLedger } from '@/utils/cryptoLedger'
 import { computeStockLedger } from '@/utils/stockLedger'
+
+/** Share counts closer than this are equal: a count keeps 6 decimals. */
+const SHARE_TOLERANCE = 1.5e-6
 
 function roundCurrency(value: number): number {
   return Math.round(value * 100) / 100 + 0
@@ -57,6 +60,41 @@ export function recalculateCryptoRecords(payload: VaultPayload): void {
     account.balanceHistory = crypto.balanceHistoryByAccount.get(account.id) ?? []
     account.lastUpdatedAt = now
   }
+}
+
+/** Shares by account and symbol. The newest Position of a holding counts. */
+function shareCounts(positions: readonly Position[]): Map<string, number> {
+  const byAge = [...positions].sort((a, b) => (a.snapshotAt ?? '').localeCompare(b.snapshotAt ?? ''))
+  return new Map(byAge.map((p) => [`${p.accountId}::${p.symbol.toUpperCase()}`, p.quantity]))
+}
+
+/**
+ * Bring the stock records that an older build saved to the current rules. The account balances and their history stay as they are.
+ * An account whose saved records do not follow from its transactions keeps them, so opening a file never changes a share count.
+ */
+export function upgradeStockRecords(payload: VaultPayload): void {
+  const stock = computeStockLedger(payload)
+  const upgraded = new Set(stock.cashByAccount.keys())
+
+  const before = shareCounts(payload.positions)
+  const after = shareCounts(stock.positions)
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    if (Math.abs((before.get(key) ?? 0) - (after.get(key) ?? 0)) > SHARE_TOLERANCE) upgraded.delete(key.slice(0, key.lastIndexOf('::')))
+  }
+
+  const transactionIds = new Set(payload.transactions.map((tx) => tx.id))
+  for (const lot of payload.taxLots) if (!transactionIds.has(lot.openingTransactionId)) upgraded.delete(lot.accountId)
+  for (const lot of payload.closedLots) if (!transactionIds.has(lot.closingTransactionId)) upgraded.delete(lot.accountId)
+  for (const record of payload.dividends) if (!transactionIds.has(record.transactionId)) upgraded.delete(record.accountId)
+
+  const replace = <T extends { accountId: string }>(saved: readonly T[], next: readonly T[]): T[] => [
+    ...next.filter((record) => upgraded.has(record.accountId)),
+    ...saved.filter((record) => !upgraded.has(record.accountId)),
+  ]
+  payload.positions = replace(payload.positions, stock.positions)
+  payload.taxLots = replace(payload.taxLots, stock.taxLots)
+  payload.closedLots = replace(payload.closedLots, stock.closedLots)
+  payload.dividends = replace(payload.dividends, stock.income)
 }
 
 export function recalculateDerivedDataFromTransactions(payload: VaultPayload): void {

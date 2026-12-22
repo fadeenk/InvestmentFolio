@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // utils/migrate.ts
 //
-// Turns a decrypted payload into the current shape (schemaVersion 8).
+// Turns a decrypted payload into the current shape (schemaVersion 9).
 //   • v1 files: Accounts become Assets, one Owner is created, cash balances
 //     become Valuations.
 //   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
@@ -16,6 +16,8 @@
 //     defaults and records that point at nothing are dropped.
 //   • v8 files: an account may hold an institution name and a coverage
 //     (FDIC, SIPC, none), and the payload gains the user's insurance limits.
+//   • v9 files: a transfer may move shares (securityTransfer), so an older build
+//     refuses the file instead of reading the shares as cash.
 // The payload is changed in place so fields this module does not know survive.
 //
 // A file is saved right after it is migrated, so this module never replaces a
@@ -27,16 +29,19 @@
 import {
   AccountType,
   AssetKind,
+  AssetType,
   Bank,
   CompanySize,
   CostBasisMethod,
   Coverage,
   DateFormat,
+  ImportSource,
   Metal,
   Region,
   Sector,
   Theme,
   TimeRange,
+  TransactionType,
   ValuationMode,
   WeightUnit,
 } from '@/types/enums'
@@ -51,6 +56,8 @@ import type {
   MetalHolding,
   Owner,
   ReminderDays,
+  SecurityTransfer,
+  SyncSummary,
   Valuation,
   VaultPayload,
 } from '@/types/vault'
@@ -61,7 +68,7 @@ import { localDate, todayISO } from '@/utils/netWorth'
 import { DEFAULT_REMINDER_DAYS, REMINDER_KINDS } from '@/utils/reminders'
 import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -428,6 +435,65 @@ function normalizeOverrides(value: unknown): Record<string, FundOverride> {
   return result
 }
 
+function normalizeSecurityTransfer(raw: Loose): SecurityTransfer {
+  return {
+    sameShares: typeof raw.sameShares === 'boolean' ? raw.sameShares : null,
+    costBasis: typeof raw.costBasis === 'number' && Number.isFinite(raw.costBasis) && raw.costBasis >= 0 ? raw.costBasis : null,
+    acquiredOn: asDateOrNull(raw.acquiredOn),
+  }
+}
+
+/**
+ * Builds before schema version 9 imported a Schwab "Security Transfer" row as a purchase at price 0. The sign of its
+ * quantity stays: below 0, the shares left, and Positions asks about them.
+ */
+function convertSchwabTransfers(transactions: Loose[], assets: readonly Asset[]): void {
+  const schwabIds = new Set(assets.filter((a) => 'bank' in a && a.bank === Bank.SCHWAB).map((a) => a.id))
+  for (const tx of transactions) {
+    if (!schwabIds.has(asString(tx.accountId, '')) || tx.importSource !== ImportSource.CSV_IMPORT) continue
+    if (tx.type !== TransactionType.Buy || tx.price !== 0 || !asNumber(tx.quantity, 0) || !tx.symbol) continue
+    tx.type = TransactionType.TRANSFER_IN
+    tx.securityTransfer = {}
+  }
+}
+
+/** Builds before schema version 9 did not save the date of a price: it is the last close, or a quote read on the day of the Position. */
+function datePrices(p: Loose, cryptoAssetIds: ReadonlySet<string>, today: string): void {
+  const history = p.priceHistory as Loose
+  for (const position of (p.positions as unknown[]).filter(isRecord)) {
+    if (typeof position.pricedOn === 'string' || position.assetType === AssetType.CashEquivalent) continue
+    if (cryptoAssetIds.has(asString(position.accountId, ''))) continue
+    const closes = history[asString(position.symbol, '').toUpperCase()]
+    const last: unknown = Array.isArray(closes) ? closes.at(-1) : undefined
+    if (isRecord(last) && typeof last.close === 'number' && Math.round(last.close * 100) / 100 === position.currentPrice) {
+      position.pricedOn = last.date
+    } else if (isRecord(last) || position.currentPrice !== position.avgCost) {
+      // With no close, a price equal to the average cost is not a price: nothing was read.
+      position.pricedOn = localDate(asString(position.snapshotAt, ''), today)
+    }
+  }
+}
+
+/** Builds before schema version 9 let every edit change the Sync time and every crypto Sync replace the import summary. */
+function repairSyncTimes(p: Loose, connections: readonly ExchangeConnection[], transactions: readonly Loose[]): void {
+  p.lastSyncedAt = connections.reduce<string | null>((newest, c) => (c.lastSyncedAt && c.lastSyncedAt > (newest ?? '') ? c.lastSyncedAt : newest), null)
+
+  const summary = p.lastSyncSummary
+  if (!isRecord(summary) || (summary.transactionsUpdated === undefined && !summary.positionsUpdated)) return
+  const times = transactions.filter((tx) => tx.importSource === ImportSource.CSV_IMPORT).map((tx) => asString(tx.importedAt, ''))
+  const newest = times.reduce((a, b) => (b > a ? b : a), '')
+  const imported: SyncSummary = {
+    startedAt: newest,
+    completedAt: newest,
+    accountsSynced: 0,
+    transactionsAdded: times.filter((time) => time === newest).length,
+    positionsUpdated: 0,
+    deduplicatedCount: 0,
+    errors: [],
+  }
+  p.lastSyncSummary = newest ? imported : null
+}
+
 function normalizeValuations(list: unknown[], itemIds: Set<string>): Valuation[] {
   // One Valuation per item and date: the last one in the list wins.
   const byKey = new Map<string, Valuation>()
@@ -525,10 +591,22 @@ export function normalizePayload(input: unknown): NormalizeResult {
   const debts = (Array.isArray(p.debts) ? p.debts : []).filter(isRecord).map((raw) => normalizeDebt(raw, ownerIds, defaultOwnerId, assetIds))
   const itemIds = new Set([...assetIds, ...debts.map((d) => d.id)])
 
-  p.exchangeConnections = (Array.isArray(p.exchangeConnections) ? p.exchangeConnections : [])
+  const connections = (Array.isArray(p.exchangeConnections) ? p.exchangeConnections : [])
     .filter(isRecord)
     .map((raw) => normalizeConnection(raw, cryptoAssetIds))
     .filter((c): c is ExchangeConnection => c !== null)
+  p.exchangeConnections = connections
+
+  const transactions = (p.transactions as unknown[]).filter(isRecord)
+  if (version < 9) {
+    convertSchwabTransfers(transactions, assets)
+    datePrices(p, cryptoAssetIds, today)
+    repairSyncTimes(p, connections, transactions)
+  }
+  for (const tx of transactions) {
+    if (isRecord(tx.securityTransfer)) tx.securityTransfer = normalizeSecurityTransfer(tx.securityTransfer)
+    else delete tx.securityTransfer
+  }
 
   p.owners = owners
   p.assets = assets

@@ -4,6 +4,7 @@ import type { VaultPayload, Account, DisplayPreferences } from '@/types/vault'
 import { VaultStatus } from '@/types/vault'
 import { deriveKey, randomSalt, encryptPayload, decryptPayload, buildVaultBuffer, parseVaultBuffer } from '@/utils/vault'
 import { accountsOf } from '@/utils/accounts'
+import { upgradeStockRecords } from '@/utils/ledger'
 import { createEmptyPayload, normalizePayload } from '@/utils/migrate'
 import {
   saveHandle,
@@ -101,6 +102,7 @@ export const useVaultStore = defineStore('vault', () => {
       _cryptoKey.value = key
       _sessionSalt.value = salt
       const { payload: upgradedPayload, migrated } = normalizePayload(decryptedPayload)
+      if (migrated) upgradeStockRecords(upgradedPayload)
       payload.value = upgradedPayload
       isDirty.value = migrated
       status.value = VaultStatus.UNLOCKED

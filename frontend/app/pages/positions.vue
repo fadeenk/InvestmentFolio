@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
+import { useUiStore } from '~/stores/ui'
 import type { Position } from '~/types/vault'
 
 const dataStore = useDataStore()
 const marketStore = useMarketStore()
+const ui = useUiStore()
 
 const activeTab = ref<'OPEN' | 'CLOSED'>('OPEN')
 const expandedPositionIds = ref<Set<string>>(new Set())
@@ -29,10 +31,6 @@ const availableTaxYears = computed(() => {
 })
 
 const closedLotsForYear = computed(() => dataStore.visibleClosedLots)
-
-function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString('en-US')
-}
 
 function toggleExpanded(positionId: string): void {
   const next = new Set(expandedPositionIds.value)
@@ -232,7 +230,7 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
                       <tbody>
                         <tr v-for="lot in lotsForPosition(position.accountId, position.symbol)" :key="lot.id" class="border-b border-(--ui-border)/40">
                           <td class="px-2 py-1">{{ lot.id.slice(0, 8) }}</td>
-                          <td class="px-2 py-1">{{ formatDate(lot.acquiredDate) }}</td>
+                          <td class="px-2 py-1">{{ ui.formatDate(lot.acquiredDate) }}</td>
                           <td class="px-2 py-1 text-right">{{ lot.costMissing ? '-' : formatCurrency(lot.acquiredPrice) }}</td>
                           <td class="px-2 py-1 text-right">{{ formatNumber(lot.remainingQuantity) }}</td>
                           <td class="px-2 py-1 text-right">
@@ -295,7 +293,7 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
           </thead>
           <tbody>
             <tr v-for="lot in closedLotsForYear" :key="lot.id" class="border-b border-(--ui-border)/60">
-              <td class="px-3 py-2">{{ formatDate(lot.soldDate) }}</td>
+              <td class="px-3 py-2">{{ ui.formatDate(lot.soldDate) }}</td>
               <td class="px-3 py-2 font-medium">{{ lot.symbol }}</td>
               <td class="px-3 py-2">{{ accountNameById.get(lot.accountId) ?? 'Unknown account' }}</td>
               <td class="px-3 py-2 text-right">

@@ -191,6 +191,7 @@ describe('positions page: shares that moved', () => {
     expect(vault.payload!.transactions[0]!.securityTransfer).toEqual({ sameShares: null, costBasis: 1500, acquiredOn: '2021-05-04' })
     expect(page.text()).not.toContain('Cost missing')
     expect(button(page, 'Edit cost').exists()).toBe(true)
+    expect(page.text()).toContain('05/04/2021')
   })
 
   it('keeps the form open and says why when the purchase date is after the transfer', async () => {
@@ -218,6 +219,7 @@ describe('positions page: shares that moved', () => {
 
     const rows = page.findAll('[data-testid="closed-lots"] tbody tr').map((row) => row.text())
     expect(rows[0]).toContain('Gain unknown')
+    expect(rows[0]).toContain(`01/05/${year}`)
     expect(rows[0]).toContain('Add cost')
     expect(rows[0]).not.toContain('$0.00')
     expect(rows[1]).toContain('Interest $200.00')

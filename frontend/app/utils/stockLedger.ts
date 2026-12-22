@@ -98,7 +98,7 @@ export function transactionCashDelta(tx: Transaction): number {
   if (tx.type === TransactionType.Split) return 0
 
   const fees = tx.fees || 0
-  if (isSecurityTransfer(tx)) return -fees
+  if (isSecurityTransfer(tx)) return 0 - fees
 
   const quantity = tx.quantity ?? 0
   const gross = quantity === 0 ? tx.price : quantity * tx.price

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore } from '~/stores/data.store'
 import { useMarketStore } from '~/stores/market.store'
+import type { Position } from '~/types/vault'
 
 const dataStore = useDataStore()
 const marketStore = useMarketStore()
@@ -45,6 +46,12 @@ function toggleExpanded(positionId: string): void {
 
 function isExpanded(positionId: string): boolean {
   return expandedPositionIds.value.has(positionId)
+}
+
+/** Shares whose cost is missing. When all of them are, the Position has no average cost and no gain to show. */
+function missingShares(position: Position): { some: boolean; all: boolean } {
+  const missing = position.costMissingQuantity ?? 0
+  return { some: missing > 0, all: missing >= position.quantity }
 }
 
 function lotsForPosition(accountId: string, symbol: string) {
@@ -128,6 +135,8 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
       </div>
     </div>
 
+    <PositionsCheckRecords />
+
     <div class="flex gap-2">
       <UButton
         label="Open positions"
@@ -172,11 +181,15 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
                 <td class="px-3 py-2 font-medium">{{ position.symbol }}</td>
                 <td class="px-3 py-2">{{ accountNameById.get(position.accountId) ?? 'Unknown account' }}</td>
                 <td class="px-3 py-2 text-right">{{ formatNumber(position.quantity) }}</td>
-                <td class="px-3 py-2 text-right">{{ formatCurrency(position.avgCost) }}</td>
+                <td class="px-3 py-2 text-right">{{ missingShares(position).all ? 'Cost missing' : formatCurrency(position.avgCost) }}</td>
                 <td class="px-3 py-2 text-right">{{ formatCurrency(position.currentPrice) }}</td>
                 <td class="px-3 py-2 text-right">{{ formatCurrency(position.marketValue) }}</td>
                 <td class="px-3 py-2 text-right" :class="signClass(position.unrealizedGainLoss)">
-                  {{ formatCurrency(position.unrealizedGainLoss) }} ({{ formatPercent(position.unrealizedGainLossPct) }})
+                  <template v-if="missingShares(position).all">Gain unknown</template>
+                  <template v-else>{{ formatCurrency(position.unrealizedGainLoss) }} ({{ formatPercent(position.unrealizedGainLossPct) }})</template>
+                  <p v-if="missingShares(position).some && !missingShares(position).all" class="text-2xs text-(--ui-text-muted)">
+                    Cost missing for {{ formatNumber(position.costMissingQuantity ?? 0) }} shares
+                  </p>
                 </td>
                 <td class="px-3 py-2 text-right" :class="signClass(position.dayGainLoss)">
                   {{ formatCurrency(position.dayGainLoss) }} ({{ formatPercent(position.dayGainLossPct) }})
@@ -220,12 +233,18 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
                         <tr v-for="lot in lotsForPosition(position.accountId, position.symbol)" :key="lot.id" class="border-b border-(--ui-border)/40">
                           <td class="px-2 py-1">{{ lot.id.slice(0, 8) }}</td>
                           <td class="px-2 py-1">{{ formatDate(lot.acquiredDate) }}</td>
-                          <td class="px-2 py-1 text-right">{{ formatCurrency(lot.acquiredPrice) }}</td>
+                          <td class="px-2 py-1 text-right">{{ lot.costMissing ? '-' : formatCurrency(lot.acquiredPrice) }}</td>
                           <td class="px-2 py-1 text-right">{{ formatNumber(lot.remainingQuantity) }}</td>
-                          <td class="px-2 py-1 text-right">{{ formatCurrency(lot.adjustedCostBasis) }}</td>
+                          <td class="px-2 py-1 text-right">
+                            <div class="flex flex-wrap items-center justify-end gap-2">
+                              {{ lot.costMissing ? 'Cost missing' : formatCurrency(lot.adjustedCostBasis) }}
+                              <PositionsLotCost :transaction-id="lot.openingTransactionId" />
+                            </div>
+                          </td>
                           <td class="px-2 py-1 text-right">{{ formatCurrency(lot.currentValue) }}</td>
                           <td class="px-2 py-1 text-right" :class="signClass(lot.unrealizedGainLoss)">
-                            {{ formatCurrency(lot.unrealizedGainLoss) }} ({{ formatPercent(lot.unrealizedGainLossPct) }})
+                            <template v-if="lot.costMissing">Gain unknown</template>
+                            <template v-else>{{ formatCurrency(lot.unrealizedGainLoss) }} ({{ formatPercent(lot.unrealizedGainLossPct) }})</template>
                           </td>
                           <td class="px-2 py-1 text-right">{{ lot.isWashSale ? 'Yes' : 'No' }}</td>
                         </tr>
@@ -246,7 +265,7 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
       </div>
     </div>
 
-    <div v-else class="overflow-hidden rounded-sm border border-(--ui-border)">
+    <div v-else data-testid="closed-lots" class="overflow-hidden rounded-sm border border-(--ui-border)">
       <div class="flex items-center justify-between border-b border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-1.5">
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Closed positions</span>
         <div class="flex items-center gap-2">
@@ -279,12 +298,21 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
               <td class="px-3 py-2">{{ formatDate(lot.soldDate) }}</td>
               <td class="px-3 py-2 font-medium">{{ lot.symbol }}</td>
               <td class="px-3 py-2">{{ accountNameById.get(lot.accountId) ?? 'Unknown account' }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(lot.costBasis) }}</td>
+              <td class="px-3 py-2 text-right">
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                  {{ lot.costMissing ? 'Cost missing' : formatCurrency(lot.costBasis) }}
+                  <PositionsLotCost :transaction-id="lot.openingTransactionId" />
+                </div>
+              </td>
               <td class="px-3 py-2 text-right">{{ formatCurrency(lot.proceeds) }}</td>
               <td class="px-3 py-2 text-right" :class="signClass(lot.realizedGainLoss)">
-                {{ formatCurrency(lot.realizedGainLoss) }} ({{ formatPercent(lot.costBasis > 0 ? (lot.realizedGainLoss / lot.costBasis) * 100 : 0) }})
+                <template v-if="lot.costMissing">Gain unknown</template>
+                <template v-else>
+                  {{ formatCurrency(lot.realizedGainLoss) }} ({{ formatPercent(lot.costBasis > 0 ? (lot.realizedGainLoss / lot.costBasis) * 100 : 0) }})
+                </template>
+                <p v-if="lot.interest" class="text-2xs text-(--ui-text-muted)">Interest {{ formatCurrency(lot.interest) }}</p>
               </td>
-              <td class="px-3 py-2 text-right">{{ lot.termType }}</td>
+              <td class="px-3 py-2 text-right">{{ lot.costMissing ? '-' : lot.termType }}</td>
             </tr>
             <tr v-if="closedLotsForYear.length === 0">
               <td colspan="7" class="px-3 py-6 text-center text-(--ui-text-muted)">No closed lots found for this tax year and account.</td>

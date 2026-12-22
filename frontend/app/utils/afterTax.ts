@@ -17,11 +17,12 @@ import type { AssetLine, NetWorthSnapshot } from '@/utils/netWorth'
 /** A stock lot is long term after 366 days (the stock ledger's rule). */
 const STOCK_LONG_TERM_DAYS = 366
 
-export type AfterTaxBasis = 'none' | 'gains' | 'no-lots' | 'income' | 'sale-cost' | 'discount'
+export type AfterTaxBasis = 'none' | 'gains' | 'cost-missing' | 'no-lots' | 'income' | 'sale-cost' | 'discount'
 
 export const AFTER_TAX_BASIS_LABELS: Record<AfterTaxBasis, string> = {
   none: 'No tax',
   gains: 'Tax on unrealized gains',
+  'cost-missing': 'Tax on known gains; cost missing for some shares',
   'no-lots': 'No tax lots',
   income: 'Income tax on the whole balance',
   'sale-cost': 'Sale costs',
@@ -69,20 +70,24 @@ function latestPrices(positions: readonly Position[]): Map<string, number> {
   return prices
 }
 
-/** Tax on the unrealized gain of the open lots of one Asset, and the number of lots used. */
+/** Tax on the unrealized gain of the open lots of one Asset. A lot whose cost is missing has no gain to tax. */
 function taxOnLots(
   asset: Asset,
   lots: readonly TaxLot[],
   prices: Map<string, number>,
   settings: AfterTaxSettings,
   today: string,
-): { tax: number; lotCount: number } {
+): { tax: number; basis: AfterTaxBasis } {
   let shortTerm = 0
   let longTerm = 0
-  let lotCount = 0
+  let basis: AfterTaxBasis = 'no-lots'
   for (const lot of lots) {
     if (lot.accountId !== asset.id || !lot.isOpen || !(lot.remainingQuantity > 0)) continue
-    lotCount++
+    if (lot.costMissing) {
+      basis = 'cost-missing'
+      continue
+    }
+    if (basis === 'no-lots') basis = 'gains'
     const price = prices.get(`${lot.accountId}::${lot.symbol}`)
     const value = price === undefined ? lot.currentValue : lot.remainingQuantity * price
     const gain = value - lot.adjustedCostBasis
@@ -100,7 +105,7 @@ function taxOnLots(
     longTerm = 0
   }
   const tax = (Math.max(0, shortTerm) * settings.shortTermRatePct + Math.max(0, longTerm) * settings.longTermRatePct) / 100
-  return { tax, lotCount }
+  return { tax, basis }
 }
 
 /** Tax or cost on the full market value of one Asset (before Share), and why. */
@@ -124,8 +129,7 @@ function costOf(
       const treatment = taxTreatmentOf(asset)
       if (treatment === TaxTreatment.TaxDeferred) return { tax: (value * settings.incomeRatePct) / 100, basis: 'income' }
       if (treatment !== TaxTreatment.Taxable) return { tax: 0, basis: 'none' }
-      const { tax, lotCount } = taxOnLots(asset, input.taxLots, prices, settings, today)
-      return { tax, basis: lotCount > 0 ? 'gains' : 'no-lots' }
+      return taxOnLots(asset, input.taxLots, prices, settings, today)
     }
     default:
       return { tax: 0, basis: 'none' }

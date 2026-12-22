@@ -197,6 +197,19 @@ describe('buildAfterTax: accounts', () => {
     expect(row(run(s), 'brk')).toMatchObject({ tax: 0, afterTax: 2500, basis: 'no-lots', basisLabel: 'No tax lots' })
   })
 
+  it('counts the value of shares whose cost is missing, and no gain for them', () => {
+    const known = lot('brk', 'ABCD', '2025-06-01', 10, 900)
+    const missing = lot('brk', 'ABCD', '2025-06-02', 10, 0, { costMissing: true })
+    const s = sample()
+    s.tax = { positions: [position('brk', 'ABCD', 100)], taxLots: [known, missing] }
+
+    // Only the 10 shares with a known cost have a gain: 100 at 24%.
+    expect(row(run(s), 'brk')).toMatchObject({ counted: 2500, tax: 24, afterTax: 2476, basisLabel: 'Tax on known gains; cost missing for some shares' })
+
+    s.tax.taxLots = [missing]
+    expect(row(run(s), 'brk')).toMatchObject({ tax: 0, afterTax: 2500, basis: 'cost-missing' })
+  })
+
   it('taxes crypto gains from its lots', () => {
     expect(row(run(), 'coins')).toMatchObject({ tax: 225, afterTax: 1775, basis: 'gains' })
   })

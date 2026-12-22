@@ -10,6 +10,7 @@ import type {
   AllocationSlice,
   PortfolioValuePoint,
   IncomeRecord,
+  SecurityTransfer,
   TaxLot,
   ClosedLot,
   TaxYearSummary,
@@ -23,8 +24,10 @@ import { isSyncLocked, recalculateDerivedDataFromTransactions } from '@/utils/le
 import { generateBalanceHistories, useMarketStore } from '@/stores/market.store'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
-import { todayISO } from '@/utils/netWorth'
+import { localDate, todayISO } from '@/utils/netWorth'
 import { positionCost } from '@/utils/positionCost'
+import { computeStockLedger, isSecurityTransfer } from '@/utils/stockLedger'
+import type { TransferCheck } from '@/utils/stockLedger'
 
 function buildSymbolToAssetType(payload: VaultPayload): Map<string, AssetType> {
   const map = new Map<string, AssetType>()
@@ -43,6 +46,18 @@ interface TransactionFilters {
   dateFrom: string | null
   dateTo: string | null
   importSource: ImportSource | null
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** A security transfer whose "Are these the same shares?" the user answered. */
+export interface AnsweredTransfer {
+  transactionId: string
+  accountId: string
+  symbol: string
+  date: string // YYYY-MM-DD
+  quantity: number
+  sameShares: boolean
 }
 
 const DEFAULT_TX_FILTERS: TransactionFilters = {
@@ -269,6 +284,62 @@ export const useDataStore = defineStore('data', () => {
       p.transactions.splice(idx, 1)
       recalculateDerivedDataFromTransactions(p)
       generateBalanceHistories(p, buildSymbolToAssetType(p))
+    })
+  }
+
+  // ── Security transfers ───────────────────────────────────────────────────────
+
+  const transferChecks = computed<TransferCheck[]>(() => (vaultStore.payload ? computeStockLedger(vaultStore.payload).checks : []))
+
+  const answeredTransfers = computed<AnsweredTransfer[]>(() =>
+    allTransactions.value.flatMap((t) => {
+      const sameShares = t.securityTransfer?.sameShares
+      if (t.type !== TransactionType.TRANSFER_IN || !isSecurityTransfer(t) || typeof sameShares !== 'boolean') return []
+      return [
+        {
+          transactionId: t.id,
+          accountId: t.accountId,
+          symbol: t.symbol.toUpperCase(),
+          date: localDate(t.date, t.date),
+          quantity: Math.abs(t.quantity ?? 0),
+          sameShares,
+        },
+      ]
+    }),
+  )
+
+  function changeTransfer(id: string, change: (tx: Transaction, transfer: SecurityTransfer) => void): void {
+    vaultStore.mutatePayload((p) => {
+      const tx = p.transactions.find((t) => t.id === id)
+      if (!tx?.securityTransfer || !isSecurityTransfer(tx)) throw new Error(`Security transfer ${id} not found`)
+      change(tx, tx.securityTransfer)
+      recalculateDerivedDataFromTransactions(p)
+      generateBalanceHistories(p, buildSymbolToAssetType(p))
+    })
+  }
+
+  /** Answer "Are these the same shares?". Null takes the answer back, so the question can show again. */
+  function answerSameShares(id: string, sameShares: boolean | null): void {
+    changeTransfer(id, (_tx, transfer) => {
+      transfer.sameShares = sameShares
+    })
+  }
+
+  /** An older build counted shares that left as shares that arrived. The user confirms that they left. */
+  function confirmSharesLeft(id: string): void {
+    changeTransfer(id, (tx) => {
+      tx.type = TransactionType.TRANSFER_OUT
+    })
+  }
+
+  /** Save the total cost and the purchase date that the user typed. Null: the cost is missing, or the transfer date counts. */
+  function setTransferCost(id: string, costBasis: number | null, acquiredOn: string | null): void {
+    if (costBasis !== null && !(Number.isFinite(costBasis) && costBasis >= 0)) throw new Error('The cost must be 0 or more.')
+    if (acquiredOn !== null && !ISO_DATE.test(acquiredOn)) throw new Error('Type the purchase date as a date.')
+    changeTransfer(id, (tx, transfer) => {
+      if (acquiredOn !== null && acquiredOn > localDate(tx.date, tx.date)) throw new Error('The purchase date must be on or before the day the shares arrived.')
+      transfer.costBasis = costBasis
+      transfer.acquiredOn = acquiredOn
     })
   }
 
@@ -682,6 +753,11 @@ export const useDataStore = defineStore('data', () => {
     addManual,
     updateTransaction,
     deleteTransaction,
+    transferChecks,
+    answeredTransfers,
+    answerSameShares,
+    confirmSharesLeft,
+    setTransferCost,
     setTxFilters,
     resetTxFilters,
     // Positions

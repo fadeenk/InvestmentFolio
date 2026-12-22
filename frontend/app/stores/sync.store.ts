@@ -79,6 +79,7 @@ export const useSyncStore = defineStore('sync', () => {
             importSource: ImportSource.CSV_IMPORT,
             notes: parsed.notes,
             matchedLotIds: [],
+            ...(parsed.securityTransfer ? { securityTransfer: parsed.securityTransfer } : {}),
           })
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Unknown CSV parse error'

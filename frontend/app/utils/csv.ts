@@ -1,5 +1,6 @@
 import { AssetType, Bank, TransactionType } from '@/types/enums'
-import type { Account } from '@/types/vault'
+import type { Account, SecurityTransfer } from '@/types/vault'
+import { isTreasuryBill } from '@/utils/treasuryBills'
 
 export interface CsvRow {
   [key: string]: string
@@ -18,6 +19,8 @@ export type CsvSchema = {
     assetType: AssetType | undefined
     externalId: string | null
     notes: string | null
+    /** Set when the row moves shares between brokers. */
+    securityTransfer?: SecurityTransfer
   }
   filterRow?: (row: CsvRow) => boolean
 }
@@ -77,25 +80,27 @@ export const CSV_SCHEMAS_BY_BANK: Record<Exclude<Bank, Bank.VESTWELL>, CsvSchema
   [Bank.SCHWAB]: {
     requiredColumns: ['date', 'action', 'symbol', 'description', 'quantity', 'price', 'fees & comm', 'amount'],
     filterRow: (row) => {
+      if (row.action === 'Security Transfer') return isNonZero(row.quantity) || isNonZero(row.amount)
       return row.action !== 'Full Redemption Adj'
     },
     mapRow: (row) => {
-      const rawType = processSchwabAction(row.action, row.description)
-      const quantity = row.action === 'Full Redemption' ? toOptionalNumber(row.quantity)! * -1 : toOptionalNumber(row.quantity)
-      const amount = toOptionalNumber(row.amount)
-      const price = getSchwabPrice(row)
-
-      return {
-        rawType,
+      const base = {
         symbol: (row.symbol ?? '').trim().toUpperCase(),
         description: row.description ?? '',
-        quantity,
-        price: price ?? amount ?? 0,
         date: row.date ?? '',
         fees: toNumber(row['fees & comm'], 0),
         assetType: toAssetType(row.assettype, row.description),
         externalId: row.externalid || null,
         notes: row.notes || null,
+      }
+      if (row.action === 'Security Transfer') return { ...base, ...readSecurityTransfer(row, base.symbol) }
+
+      const quantity = row.action === 'Full Redemption' ? toOptionalNumber(row.quantity)! * -1 : toOptionalNumber(row.quantity)
+      return {
+        ...base,
+        rawType: processSchwabAction(row.action, row.description),
+        quantity,
+        price: getSchwabPrice(row, quantity, base.fees) ?? toOptionalNumber(row.amount) ?? 0,
       }
     },
   },
@@ -108,16 +113,53 @@ export const CSV_SCHEMAS_BY_BANK: Record<Exclude<Bank, Bank.VESTWELL>, CsvSchema
  */
 const OPTUM_CASH_CONTAINER = /^(CASH|CASH_RECEIPT|CONTRIBUTION|CONTRIBUTIONS|DISTRIBUTION|DISTRIBUTIONS)$/
 
-function getSchwabPrice(row: CsvRow): number | null {
+/** True when the text holds a digit other than 0. */
+function isNonZero(value: string | undefined): boolean {
+  return /[1-9]/.test(value ?? '')
+}
+
+/** A "Security Transfer" row with a quantity moves shares, with no cost. With only an amount it moves cash. The sign gives the direction. */
+function readSecurityTransfer(
+  row: CsvRow,
+  symbol: string,
+): { rawType: TransactionType; quantity: number | null; price: number; securityTransfer?: SecurityTransfer } {
+  const quantity = toOptionalNumber(row.quantity)
+  if (quantity) {
+    if (!symbol) throw new Error(`A Security Transfer row of ${row.date} has a quantity and no symbol`)
+    return {
+      rawType: quantity > 0 ? TransactionType.TRANSFER_IN : TransactionType.TRANSFER_OUT,
+      quantity,
+      price: 0,
+      securityTransfer: { sameShares: null, costBasis: null, acquiredOn: null },
+    }
+  }
+  const amount = toNumber(row.amount)
+  return { rawType: amount > 0 ? TransactionType.TRANSFER_IN : TransactionType.TRANSFER_OUT, quantity: null, price: Math.abs(amount) }
+}
+
+function getSchwabPrice(row: CsvRow, quantity: number | null, fees: number): number | null {
   if (row.action === 'Full Redemption') return 1
-  else if (row.action === 'Buy' && row.description!.startsWith('US TREASURY BIL')) return toNumber(row.price) / 100
-  else return toOptionalNumber(row.price)
+  if (isTreasuryBill(row.description) && (row.action === 'Buy' || row.action === 'Sell')) return getBillPrice(row, quantity, fees)
+  return toOptionalNumber(row.price)
+}
+
+/** A bill costs less than $1 for each $1 of face value, so a higher price is per $100. */
+const MAX_BILL_PRICE = 1.5
+
+/** The price per $1 of face value. Schwab lists some bills per $100 and some per $1, so the Amount decides which one the row has. */
+function getBillPrice(row: CsvRow, quantity: number | null, fees: number): number | null {
+  const listed = toOptionalNumber(row.price)
+  const amount = toOptionalNumber(row.amount)
+  if (!amount || !quantity) return listed !== null && listed > MAX_BILL_PRICE ? listed / 100 : listed
+
+  const paid = (Math.abs(amount) + (row.action === 'Buy' ? -fees : fees)) / Math.abs(quantity)
+  const fits = [listed, listed === null ? null : listed / 100].find((price) => price !== null && Math.abs(price - paid) <= paid * 0.01)
+  return fits ?? Math.round(paid * 1e8) / 1e8
 }
 
 function processSchwabAction(action: string | undefined, description: string | undefined): string {
   if (!action) return ''
   else if (action === 'Full Redemption') return TransactionType.Sell
-  else if (action === 'Security Transfer') return TransactionType.Buy
   else if (action === 'Qualified Dividend') return TransactionType.Dividend
   else if (action === 'Journal' && description?.startsWith('TRANSFER FUNDS')) return TransactionType.DEPOSIT
   return action
@@ -228,7 +270,7 @@ export function toTransactionType(rawType: string): TransactionType {
 
 export function toAssetType(rawAssetType: string | undefined, description: string | undefined): AssetType {
   const normalized = (rawAssetType ?? '').trim().toUpperCase()
-  if (description?.startsWith('US TREASURY BIL')) return AssetType.CashEquivalent
+  if (isTreasuryBill(description)) return AssetType.CashEquivalent
 
   switch (normalized) {
     case 'BOND':

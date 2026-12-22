@@ -5,6 +5,7 @@ import { useSyncStore } from '~/stores/sync.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetKind, AssetType, Bank, CostBasisMethod, DateFormat, ImportSource, Theme, TransactionType, ValuationMode } from '~/types/enums'
+import { SyncStatus } from '~/types/vault'
 
 function initVault(bank: Bank): void {
   const vaultStore = useVaultStore()
@@ -402,5 +403,21 @@ describe('sync store csv import schemas', () => {
     expect(result.errors[0]).toContain('fund name')
     expect(result.errors[0]).toContain('shares')
     expect(result.errors[0]).toContain('share price')
+  })
+
+  it.each([
+    ['a file with no data rows', 'Date,Action,Symbol', 'data rows'],
+    ['a file with a missing column', 'Date,Action\n2026-06-01,BUY', 'Missing required CSV columns'],
+  ])('ends the import as an error after %s, so the next import can start', async (_name, csv, message) => {
+    initVault(Bank.SCHWAB)
+    const store = useSyncStore()
+
+    const result = await store.importCsv(new File([csv], 'bad.csv', { type: 'text/csv' }), 'acc-1')
+
+    expect(result.errors[0]).toContain(message)
+    expect(store.isSyncing).toBe(false)
+    expect(store.syncStatus).toBe(SyncStatus.ERROR)
+    expect(store.lastError).toContain(message)
+    expect(useVaultStore().payload!.lastSyncSummary).toBeNull()
   })
 })

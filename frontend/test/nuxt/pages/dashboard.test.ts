@@ -126,6 +126,15 @@ describe('dashboard page', () => {
     expect(wrapper.find('[data-testid="perf-chart"]').exists()).toBe(true)
   })
 
+  it('keeps its content while the vault is being saved', () => {
+    useVaultStore().status = VaultStatus.SAVING
+
+    wrapper = mountDashboard()
+
+    expect(wrapper.text()).not.toContain('Unlock your vault')
+    expect(wrapper.text()).toContain('No accounts found.')
+  })
+
   it('renders account and position rows with computed summary values', () => {
     const vault = useVaultStore()
     const payload = createPayload()

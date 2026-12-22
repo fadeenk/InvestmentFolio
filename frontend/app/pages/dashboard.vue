@@ -13,7 +13,7 @@ const vault = useVaultStore()
 const dataStore = useDataStore()
 const marketStore = useMarketStore()
 
-const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED)
+const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 /** This page covers investment accounts only. Cash and crypto accounts are on the Net worth and Crypto pages. */
 const INVESTMENT_KINDS = [AssetKind.Investment] as const
 const allAccounts = computed(() => (vault.accounts ?? []).filter((a) => a.kind === AssetKind.Investment))

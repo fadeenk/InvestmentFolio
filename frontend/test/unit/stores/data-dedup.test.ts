@@ -120,10 +120,20 @@ describe('csv dedup scoping', () => {
     expect(store.insertMany([dividendRow('acc-a', 10)])).toBe(0)
   })
 
-  it('dedupes duplicate rows within one batch', () => {
+  it('keeps 2 identical rows of one file, and a repeat import adds nothing', () => {
     initVaultTwoAccounts()
     const store = useDataStore()
+    const file = () => [dividendRow('acc-a', 10), dividendRow('acc-a', 10)]
+    expect(store.insertMany(file())).toBe(2)
+    expect(store.insertMany(file())).toBe(0)
+  })
+
+  it('adds the one row that is missing when an account has 1 of 2 identical rows', () => {
+    initVaultTwoAccounts()
+    const store = useDataStore()
+    expect(store.insertMany([dividendRow('acc-a', 10)])).toBe(1)
     expect(store.insertMany([dividendRow('acc-a', 10), dividendRow('acc-a', 10)])).toBe(1)
+    expect(useVaultStore().payload!.transactions).toHaveLength(2)
   })
 
   it('same date/type/quantity but different symbol is not a duplicate', () => {

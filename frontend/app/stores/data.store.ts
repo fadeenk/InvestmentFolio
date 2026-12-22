@@ -10,8 +10,6 @@ import type {
   AllocationSlice,
   PortfolioValuePoint,
   IncomeRecord,
-  MonthlyIncomeSummary,
-  SecurityIncomeSummary,
   TaxLot,
   ClosedLot,
   TaxYearSummary,
@@ -450,62 +448,6 @@ export const useDataStore = defineStore('data', () => {
 
   const allIncome = computed<IncomeRecord[]>(() => vaultStore.payload?.dividends ?? [])
 
-  const incomeForSelectedYear = computed(() => allIncome.value.filter((d) => d.taxYear === selectedYear.value))
-  const incomePriorYear = computed(() => allIncome.value.filter((d) => d.taxYear === selectedYear.value - 1))
-
-  const availableYears = computed<number[]>(() => {
-    const years = new Set(allIncome.value.map((d) => d.taxYear))
-    return Array.from(years).sort((a, b) => b - a)
-  })
-
-  const incomeYtdTotals = computed(() => _aggregateIncome(incomeForSelectedYear.value))
-  const incomePriorYearTotals = computed(() => _aggregateIncome(incomePriorYear.value))
-
-  const incomeMonthlyGrid = computed<MonthlyIncomeSummary[]>(() => {
-    const year = selectedYear.value
-    const months: MonthlyIncomeSummary[] = Array.from({ length: 12 }, (_, i) => ({
-      yearMonth: `${year}-${String(i + 1).padStart(2, '0')}`,
-      totalDividends: 0,
-      interest: 0,
-      total: 0,
-    }))
-    for (const record of incomeForSelectedYear.value) {
-      const month = parseInt(record.date.slice(5, 7), 10) - 1
-      if (month < 0 || month > 11) continue
-      const m = months[month]
-      if (!m) continue
-      if (record.incomeType === TransactionType.Dividend) m.totalDividends += record.amount
-      if (record.incomeType === TransactionType.Interest) m.interest += record.amount
-      m.total = m.totalDividends + m.interest
-    }
-    return months
-  })
-
-  const incomeBySymbol = computed<SecurityIncomeSummary[]>(() => {
-    const currentRecords = incomeForSelectedYear.value.filter((d) => d.symbol)
-    const priorRecords = incomePriorYear.value.filter((d) => d.symbol)
-    const map = new Map<string, SecurityIncomeSummary>()
-    function getOrCreate(symbol: string): SecurityIncomeSummary {
-      let entry = map.get(symbol)
-      if (!entry) {
-        entry = { symbol, description: symbol, ytdTotal: 0, priorYearTotal: 0, dividend: 0, interest: 0 }
-        map.set(symbol, entry)
-      }
-      return entry
-    }
-    for (const r of currentRecords) {
-      const entry = getOrCreate(r.symbol!)
-      entry.ytdTotal += r.amount
-      if (r.incomeType === TransactionType.Dividend) entry.dividend += r.amount
-      if (r.incomeType === TransactionType.Interest) entry.interest += r.amount
-    }
-    for (const r of priorRecords) {
-      const entry = getOrCreate(r.symbol!)
-      entry.priorYearTotal += r.amount
-    }
-    return Array.from(map.values()).sort((a, b) => b.ytdTotal - a.ytdTotal)
-  })
-
   function insertIncome(incoming: Omit<IncomeRecord, 'id'>[]): number {
     const existingTxIds = new Set(allIncome.value.map((d) => d.transactionId))
     const toInsert = incoming.filter((r) => !existingTxIds.has(r.transactionId)).map((r) => ({ ...r, id: randomUUID() }))
@@ -776,14 +718,7 @@ export const useDataStore = defineStore('data', () => {
     rebuildLedger,
     // Income
     allIncome,
-    incomeForSelectedYear,
-    incomePriorYear,
-    availableYears,
     selectedYear,
-    incomeYtdTotals,
-    incomePriorYearTotals,
-    incomeMonthlyGrid,
-    incomeBySymbol,
     insertIncome,
     setIncomeYear,
     // Tax Lots
@@ -864,16 +799,4 @@ function _snapshotFingerprint(position: Omit<Position, 'id'> | Position): string
     position.costBasisMethod,
     position.snapshotAt,
   ].join('|')
-}
-
-function _aggregateIncome(records: IncomeRecord[]) {
-  return records.reduce(
-    (acc, r) => {
-      acc.total += r.amount
-      if (r.incomeType === TransactionType.Dividend) acc.dividend += r.amount
-      if (r.incomeType === TransactionType.Interest) acc.interest += r.amount
-      return acc
-    },
-    { total: 0, dividend: 0, interest: 0 },
-  )
 }

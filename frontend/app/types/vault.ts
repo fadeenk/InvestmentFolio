@@ -508,15 +508,6 @@ export interface AllocationSlice {
   percentage: number
 }
 
-/** Monthly income aggregation used in the income bar chart. */
-export interface MonthlyIncomeSummary {
-  /** ISO 8601 year-month, e.g. "2025-03". */
-  yearMonth: string
-  totalDividends: number
-  interest: number
-  total: number
-}
-
 /** Annual tax summary for the Tax / Realized Gains view. */
 export interface TaxYearSummary {
   taxYear: number
@@ -527,16 +518,6 @@ export interface TaxYearSummary {
   interest: number
   totalIncome: number
   washSaleDisallowedLosses: number
-}
-
-/** Per-security income summary for the Income view table. */
-export interface SecurityIncomeSummary {
-  symbol: string
-  description: string
-  ytdTotal: number
-  priorYearTotal: number
-  dividend: number
-  interest: number
 }
 
 /** Portfolio value data point used for the line chart. */

@@ -2,133 +2,40 @@
 import { computed, ref } from 'vue'
 import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore } from '~/stores/data.store'
-import { TransactionType } from '~/types/enums'
-import type { IncomeRecord } from '~/types/vault'
+import { incomeByMonth, incomeBySymbol, incomeYears, totalIncome } from '~/utils/income'
 
 const dataStore = useDataStore()
 
-const selectedYear = computed({
-  get: () => dataStore.selectedYear,
-  set: (year: number) => dataStore.setSelectedTaxYear(year),
-})
 const { selected: selectedAccountId, showClosed, items: accountItems, closedCount } = useAccountFilter(ref<string | null>(null))
 
-const availableYears = computed(() => {
-  if (dataStore.availableYears.length > 0) return dataStore.availableYears
-  return [new Date().getFullYear()]
+const accountRecords = computed(() => dataStore.allIncome.filter((r) => selectedAccountId.value === 'ALL' || r.accountId === selectedAccountId.value))
+const recordsOf = (year: number) => accountRecords.value.filter((r) => r.taxYear === year)
+
+const years = computed(() => incomeYears(accountRecords.value))
+const menuYears = computed(() => (years.value.length > 0 ? years.value : [new Date().getFullYear()]))
+
+/** The chosen year, or the newest year with income when the chosen account has none in it. */
+const selectedYear = computed({
+  get: () => (menuYears.value.includes(dataStore.selectedYear) ? dataStore.selectedYear : menuYears.value[0]!),
+  set: (year: number) => dataStore.setIncomeYear(year),
 })
 
-const filteredRecords = computed(() => {
-  return dataStore.allIncome.filter((record) => {
-    if (record.taxYear !== selectedYear.value) return false
-    if (selectedAccountId.value === 'ALL') return true
-    return record.accountId === selectedAccountId.value
-  })
-})
-
-const priorYearRecords = computed(() => {
-  return dataStore.allIncome.filter((record) => {
-    if (record.taxYear !== selectedYear.value - 1) return false
-    if (selectedAccountId.value === 'ALL') return true
-    return record.accountId === selectedAccountId.value
-  })
-})
-
-const totals = computed(() => aggregateIncome(filteredRecords.value))
-const priorTotals = computed(() => aggregateIncome(priorYearRecords.value))
-
-const bySymbol = computed(() => {
-  const map = new Map<string, { symbol: string; ytdTotal: number; priorYearTotal: number; dividend: number; interest: number }>()
-
-  for (const record of filteredRecords.value) {
-    if (!record.symbol) continue
-    const item = map.get(record.symbol) ?? {
-      symbol: record.symbol,
-      ytdTotal: 0,
-      priorYearTotal: 0,
-      dividend: 0,
-      interest: 0,
-    }
-
-    item.ytdTotal += record.amount
-    if (record.incomeType === TransactionType.Dividend) {
-      item.dividend += record.amount
-    }
-    if (record.incomeType === TransactionType.Interest) {
-      item.interest += record.amount
-    }
-
-    map.set(record.symbol, item)
-  }
-
-  for (const record of priorYearRecords.value) {
-    if (!record.symbol) continue
-    const item = map.get(record.symbol) ?? {
-      symbol: record.symbol,
-      ytdTotal: 0,
-      priorYearTotal: 0,
-      dividend: 0,
-      interest: 0,
-    }
-
-    item.priorYearTotal += record.amount
-    map.set(record.symbol, item)
-  }
-
-  return Array.from(map.values()).sort((a, b) => b.ytdTotal - a.ytdTotal)
-})
-
-const monthlyGrid = computed(() => {
-  const months = Array.from({ length: 12 }, (_, index) => ({
-    month: index + 1,
-    totalDividends: 0,
-    totalInterest: 0,
-    total: 0,
-  }))
-
-  for (const record of filteredRecords.value) {
-    const monthIndex = Number(record.date.slice(5, 7)) - 1
-    if (monthIndex < 0 || monthIndex > 11) continue
-
-    const month = months[monthIndex]
-    if (!month) continue
-
-    if (record.incomeType === TransactionType.Dividend) {
-      month.totalDividends += record.amount
-    }
-    if (record.incomeType === TransactionType.Interest) {
-      month.totalInterest += record.amount
-    }
-
-    month.total = month.totalDividends + month.totalInterest
-  }
-
-  return months
-})
-
-function aggregateIncome(records: IncomeRecord[]) {
-  return records.reduce(
-    (acc, record) => {
-      acc.total += record.amount
-      if (record.incomeType === TransactionType.Dividend) {
-        acc.dividend += record.amount
-      }
-      if (record.incomeType === TransactionType.Interest) {
-        acc.interest += record.amount
-      }
-      return acc
-    },
-    {
-      total: 0,
-      dividend: 0,
-      interest: 0,
-    },
-  )
-}
-
-function monthLabel(month: number): string {
-  return new Date(selectedYear.value, month - 1, 1).toLocaleString('en-US', { month: 'short' })
-}
+const totals = computed(() => totalIncome(recordsOf(selectedYear.value)))
+const cards = computed(() => [
+  { id: 'total', label: `Total income (${selectedYear.value})`, value: totals.value.total },
+  { id: 'dividends', label: 'Dividends', value: totals.value.dividends },
+  { id: 'interest', label: 'Interest', value: totals.value.interest },
+  { id: 'crypto', label: 'Crypto rewards', value: totals.value.cryptoRewards },
+])
+const yearRows = computed(() => menuYears.value.map((year) => ({ year, ...totalIncome(recordsOf(year)) })))
+const bySymbol = computed(() => incomeBySymbol(recordsOf(selectedYear.value), recordsOf(selectedYear.value - 1)))
+const months = computed(() =>
+  incomeByMonth(recordsOf(selectedYear.value)).map((month, index) => ({
+    ...month,
+    number: index + 1,
+    label: new Date(selectedYear.value, index, 1).toLocaleString('en-US', { month: 'short' }),
+  })),
+)
 </script>
 
 <template>
@@ -142,7 +49,7 @@ function monthLabel(month: number): string {
       <div class="flex min-w-0 flex-wrap items-center gap-3">
         <USelect
           v-model="selectedYear"
-          :items="availableYears.map((y) => ({ label: String(y), value: y }))"
+          :items="menuYears.map((y) => ({ label: String(y), value: y }))"
           aria-label="Select tax year"
           size="xs"
           variant="outline"
@@ -153,18 +60,10 @@ function monthLabel(month: number): string {
       </div>
     </div>
 
-    <div class="grid gap-3 sm:grid-cols-3">
-      <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-        <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Total income ({{ selectedYear }})</p>
-        <p class="text-lg font-[var(--font-mono)] font-bold text-(--ui-text)">{{ formatCurrency(totals.total) }}</p>
-      </div>
-      <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-        <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Dividends</p>
-        <p class="text-lg font-[var(--font-mono)] font-bold text-(--ui-text)">{{ formatCurrency(totals.dividend) }}</p>
-      </div>
-      <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-        <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Interest</p>
-        <p class="text-lg font-[var(--font-mono)] font-bold text-(--ui-text)">{{ formatCurrency(totals.interest) }}</p>
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div v-for="card in cards" :key="card.id" :data-testid="`income-${card.id}`" class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
+        <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">{{ card.label }}</p>
+        <p class="text-lg font-[var(--font-mono)] font-bold text-(--ui-text)">{{ formatCurrency(card.value) }}</p>
       </div>
     </div>
 
@@ -173,27 +72,25 @@ function monthLabel(month: number): string {
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Year-over-year</span>
       </div>
       <div class="relative overflow-x-auto">
-        <table class="min-w-full text-xs">
+        <table data-testid="income-years" class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border)">
               <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Year</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Total dividends</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Total interest</th>
+              <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">
+                Total crypto rewards
+              </th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Total income</th>
             </tr>
           </thead>
           <tbody>
-            <tr class="border-b border-(--ui-border)/60">
-              <td class="px-3 py-2 font-medium">{{ selectedYear }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(totals.dividend) }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(totals.interest) }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(totals.total) }}</td>
-            </tr>
-            <tr class="border-b border-(--ui-border)/60">
-              <td class="px-3 py-2 font-medium">{{ selectedYear - 1 }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(priorTotals.dividend) }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(priorTotals.interest) }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(priorTotals.total) }}</td>
+            <tr v-for="row in yearRows" :key="row.year" class="border-b border-(--ui-border)/60">
+              <td class="px-3 py-2 font-medium">{{ row.year }}</td>
+              <td class="px-3 py-2 text-right">{{ formatCurrency(row.dividends) }}</td>
+              <td class="px-3 py-2 text-right">{{ formatCurrency(row.interest) }}</td>
+              <td class="px-3 py-2 text-right">{{ formatCurrency(row.cryptoRewards) }}</td>
+              <td class="px-3 py-2 text-right">{{ formatCurrency(row.total) }}</td>
             </tr>
           </tbody>
         </table>
@@ -205,26 +102,28 @@ function monthLabel(month: number): string {
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Income by security</span>
       </div>
       <div class="relative overflow-x-auto">
-        <table class="min-w-full text-xs">
+        <table data-testid="income-securities" class="min-w-full text-xs">
           <thead>
             <tr class="border-b border-(--ui-border)">
               <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Symbol</th>
-              <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">YTD total</th>
+              <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Total</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Prior year</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Dividend</th>
               <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Interest</th>
+              <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Crypto rewards</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="row in bySymbol" :key="row.symbol" class="border-b border-(--ui-border)/60">
               <td class="px-3 py-2 font-medium">{{ row.symbol }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(row.ytdTotal) }}</td>
+              <td class="px-3 py-2 text-right">{{ formatCurrency(row.total) }}</td>
               <td class="px-3 py-2 text-right">{{ formatCurrency(row.priorYearTotal) }}</td>
-              <td class="px-3 py-2 text-right">{{ formatCurrency(row.dividend) }}</td>
+              <td class="px-3 py-2 text-right">{{ formatCurrency(row.dividends) }}</td>
               <td class="px-3 py-2 text-right">{{ formatCurrency(row.interest) }}</td>
+              <td class="px-3 py-2 text-right">{{ formatCurrency(row.cryptoRewards) }}</td>
             </tr>
             <tr v-if="bySymbol.length === 0">
-              <td colspan="5" class="px-3 py-6 text-center text-(--ui-text-muted)">No income records for this selection.</td>
+              <td colspan="6" class="px-3 py-6 text-center text-(--ui-text-muted)">No income records for this selection.</td>
             </tr>
           </tbody>
         </table>
@@ -236,12 +135,19 @@ function monthLabel(month: number): string {
         <span class="text-xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Monthly calendar</span>
       </div>
       <div class="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-        <div v-for="month in monthlyGrid" :key="month.month" class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-sm font-semibold">{{ monthLabel(month.month) }}</p>
+        <div
+          v-for="month in months"
+          :key="month.number"
+          :data-testid="`income-month-${month.number}`"
+          class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3"
+        >
+          <p class="text-sm font-semibold">{{ month.label }}</p>
           <p class="mt-1 text-xs text-(--ui-text-muted)">Dividends</p>
-          <p class="text-sm">{{ formatCurrency(month.totalDividends) }}</p>
+          <p class="text-sm">{{ formatCurrency(month.dividends) }}</p>
           <p class="mt-1 text-xs text-(--ui-text-muted)">Interest</p>
-          <p class="text-sm">{{ formatCurrency(month.totalInterest) }}</p>
+          <p class="text-sm">{{ formatCurrency(month.interest) }}</p>
+          <p class="mt-1 text-xs text-(--ui-text-muted)">Crypto rewards</p>
+          <p class="text-sm">{{ formatCurrency(month.cryptoRewards) }}</p>
           <p class="mt-2 text-xs text-(--ui-text-muted)">Total</p>
           <p class="text-base font-semibold">{{ formatCurrency(month.total) }}</p>
         </div>

@@ -1,5 +1,5 @@
 import { AssetKind, AssetType, Bank, ImportSource, TransactionType } from '~/types/enums'
-import type { Account, Transaction, VaultPayload } from '~/types/vault'
+import type { Account, SecurityTransfer, Transaction, VaultPayload } from '~/types/vault'
 import { cryptoAccount, cryptoPayload } from './crypto'
 
 /** A Schwab brokerage account. Made-up data only. */
@@ -49,9 +49,9 @@ export function billBuy(face: number, price: number, date: string, partial: Part
   return buy(face, price, date, { ...BILL, description: 'US TREASURY BILL26 U S T BILL DUE 07/01/26', ...partial })
 }
 
-/** The Schwab row of a bill that matured: a negative quantity at $1, and no due date. */
+/** A bill that matured: $1 for each $1 of face value, and no due date in the description. */
 export function billMatured(face: number, date: string, partial: Partial<Transaction> = {}): Transaction {
-  return sell(-face, 1, date, { ...BILL, description: 'US TREASURY BILXXX**MATURED**', ...partial })
+  return sell(face, 1, date, { ...BILL, description: 'US TREASURY BILXXX**MATURED**', ...partial })
 }
 
 export function billSell(face: number, price: number, date: string, partial: Partial<Transaction> = {}): Transaction {
@@ -60,4 +60,14 @@ export function billSell(face: number, price: number, date: string, partial: Par
 
 export function stockPayload(transactions: Transaction[], overrides: Partial<VaultPayload> = {}): VaultPayload {
   return cryptoPayload({ assets: [stockAccount()], transactions, ...overrides })
+}
+
+/** Shares that came from another broker, or left for one, as a Schwab "Security Transfer" row. */
+export function sharesIn(quantity: number, date: string, transfer: Partial<SecurityTransfer> = {}, partial: Partial<Transaction> = {}): Transaction {
+  const securityTransfer = { sameShares: null, costBasis: null, acquiredOn: null, ...transfer }
+  return stockTx({ type: TransactionType.TRANSFER_IN, quantity, date, securityTransfer, ...partial })
+}
+
+export function sharesOut(quantity: number, date: string, partial: Partial<Transaction> = {}): Transaction {
+  return sharesIn(-quantity, date, {}, { type: TransactionType.TRANSFER_OUT, ...partial })
 }

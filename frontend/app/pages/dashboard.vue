@@ -7,6 +7,7 @@ import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, TimeRange, TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
 import { sumBalanceHistories } from '~/utils/portfolioHistory'
+import { positionCost } from '~/utils/positionCost'
 import type { PortfolioSummary } from '~/types/vault'
 
 const vault = useVaultStore()
@@ -42,7 +43,7 @@ const allAccountsSummary = computed<PortfolioSummary>(() => {
   const payload = vault.payload
 
   const totalMarketValue = positions.reduce((s, p) => s + p.marketValue, 0)
-  const totalCostBasis = positions.reduce((s, p) => s + p.avgCost * p.quantity, 0)
+  const totalCostBasis = positions.reduce((s, p) => s + positionCost(p), 0)
   const totalUnrealizedGainLoss = positions.reduce((s, p) => s + p.unrealizedGainLoss, 0)
   const totalDayGainLoss = positions.reduce((s, p) => s + p.dayGainLoss, 0)
   const unrealizedPct = totalCostBasis > 0 ? (totalUnrealizedGainLoss / totalCostBasis) * 100 : 0
@@ -82,9 +83,9 @@ const allAccountsSummary = computed<PortfolioSummary>(() => {
 const accountsSummary = computed(() => {
   return listedAccounts.value.map((account) => {
     const accountPositions = investmentPositions.value.filter((p) => p.accountId === account.id)
-    const costBasis = accountPositions.reduce((s, p) => s + p.avgCost * p.quantity, 0)
+    const costBasis = accountPositions.reduce((s, p) => s + positionCost(p), 0)
     const marketValue = accountPositions.reduce((s, p) => s + p.marketValue, 0)
-    const gain = marketValue - costBasis
+    const gain = accountPositions.reduce((s, p) => s + p.unrealizedGainLoss, 0)
     const gainPct = costBasis > 0 ? (gain / costBasis) * 100 : 0
     return {
       id: account.id,

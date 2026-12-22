@@ -33,7 +33,6 @@ const editForm = ref({
   institution: '',
   coverage: DEFAULT_COVERAGE as CoverageChoice,
   type: AccountType.CASH,
-  costBasisMethod: CostBasisMethod.FIFO,
   initialBalance: 0,
 })
 
@@ -55,7 +54,6 @@ const currencyOptions = ['USD']
 const dateFormatOptions = [DateFormat.MM_DD_YYYY, DateFormat.DD_MM_YYYY, DateFormat.YYYY_MM_DD]
 const timeRangeOptions = [TimeRange.ONE_DAY, TimeRange.ONE_WEEK, TimeRange.ONE_MONTH, TimeRange.THREE_MONTHS, TimeRange.YTD, TimeRange.ONE_YEAR, TimeRange.ALL]
 const bankOptions = Object.values(Bank)
-const costBasisOptions = Object.values(CostBasisMethod)
 
 const displayPreferences = computed(() => {
   return (
@@ -112,7 +110,6 @@ function resetForm(): void {
     institution: '',
     coverage: DEFAULT_COVERAGE,
     type: AccountType.CASH,
-    costBasisMethod: CostBasisMethod.FIFO,
     initialBalance: 0,
   }
 }
@@ -130,9 +127,6 @@ function chosenCoverage(): Coverage | undefined {
 
 function startEdit(account: Account): void {
   editAccountId.value = account.id
-  const payload = vaultStore.payload
-  const costBasisMethod =
-    payload?.metadata.costBasisMethodByAccount[account.id] ?? payload?.metadata.displayPreferences.defaultCostBasisMethod ?? CostBasisMethod.FIFO
   editForm.value = {
     displayName: account.displayName,
     accountNumber: account.accountNumber,
@@ -140,7 +134,6 @@ function startEdit(account: Account): void {
     institution: account.institution ?? '',
     coverage: account.coverage ?? DEFAULT_COVERAGE,
     type: account.type,
-    costBasisMethod,
     initialBalance: 0,
   }
 }
@@ -157,18 +150,13 @@ function saveEdit(): void {
     coverage: chosenCoverage(),
     type: editForm.value.type,
   })
-  vaultStore.mutatePayload((p) => {
-    if (editAccountId.value) {
-      p.metadata.costBasisMethodByAccount[editAccountId.value] = editForm.value.costBasisMethod
-    }
-  })
   resetForm()
 }
 
 function addAccount(): void {
   if (!editForm.value.displayName || !editForm.value.accountNumber) return
 
-  const accountId = dataStore.addAccount({
+  dataStore.addAccount({
     bank: editForm.value.bank,
     institution: editForm.value.institution,
     coverage: chosenCoverage(),
@@ -176,10 +164,6 @@ function addAccount(): void {
     displayName: editForm.value.displayName,
     accountNumber: editForm.value.accountNumber,
     initialBalance: Number(editForm.value.initialBalance) || 0,
-  })
-
-  vaultStore.mutatePayload((p) => {
-    p.metadata.costBasisMethodByAccount[accountId] = editForm.value.costBasisMethod
   })
 
   resetForm()
@@ -515,14 +499,6 @@ async function changePassphrase(): Promise<void> {
             variant="outline"
             color="neutral"
           />
-          <USelect
-            v-model="editForm.costBasisMethod"
-            :items="costBasisOptions.map((c) => ({ label: c, value: c }))"
-            aria-label="Cost basis method"
-            size="xs"
-            variant="outline"
-            color="neutral"
-          />
           <UInput
             v-if="!editAccountId"
             :model-value="editForm.initialBalance"
@@ -692,17 +668,8 @@ async function changePassphrase(): Promise<void> {
           />
         </div>
         <div>
-          <p class="mb-1 text-xs text-(--ui-text-muted)">Default cost basis</p>
-          <USelect
-            :model-value="displayPreferences.defaultCostBasisMethod"
-            :items="costBasisOptions.map((c) => ({ label: c, value: c }))"
-            aria-label="Default cost basis method"
-            size="sm"
-            variant="outline"
-            color="neutral"
-            class="w-full"
-            @update:model-value="updateDisplayPreference('defaultCostBasisMethod', $event as CostBasisMethod)"
-          />
+          <p class="mb-1 text-xs text-(--ui-text-muted)">Cost basis</p>
+          <p class="text-sm text-(--ui-text)">Stocks sell the oldest lot first. Crypto sells the newest lot first.</p>
         </div>
         <div>
           <p class="mb-1 text-xs text-(--ui-text-muted)">Default time range</p>

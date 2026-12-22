@@ -26,7 +26,7 @@ import type { EtherscanInternalTx, EtherscanNormalTx, EtherscanTokenTx, NewCrypt
 import { randomUUID } from '@/utils/crypto'
 import { fetchEtherscanRecords } from '@/utils/etherscan'
 import type { ProxyContext } from '@/utils/exchangeProxy'
-import { recalculateDerivedDataFromTransactions } from '@/utils/ledger'
+import { recalculateCryptoRecords } from '@/utils/ledger'
 import { addDays, daysBetween, todayISO } from '@/utils/netWorth'
 import { getWorkerBaseUrl } from '@/utils/worker'
 
@@ -365,7 +365,7 @@ export const useCryptoStore = defineStore('crypto', () => {
     vault.mutatePayload((p) => {
       const rest = p.worthlessCoins.filter((c) => c !== coin)
       p.worthlessCoins = worthless ? [...rest, coin] : rest
-      recalculateDerivedDataFromTransactions(p)
+      recalculateCryptoRecords(p)
     })
   }
 
@@ -471,7 +471,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       const { unlisted, failed } = await fetchPrices(knownCoins(p), fetchImpl, unpricedSince(p))
       vault.mutatePayload((payload) => {
         repriceUnpriced(payload)
-        recalculateDerivedDataFromTransactions(payload)
+        recalculateCryptoRecords(payload)
       })
       await saveIfPossible()
       if (failed.length > 0) lastError.value = failedPricesText(failed)
@@ -679,17 +679,8 @@ export const useCryptoStore = defineStore('crypto', () => {
       vault.mutatePayload((payload) => {
         repriceUnpriced(payload)
         transfersLinked = autoLinkTransfers(payload.transactions, cryptoAccountIds(payload))
-        recalculateDerivedDataFromTransactions(payload)
-        payload.lastSyncSummary = {
-          startedAt,
-          completedAt,
-          accountsSynced: results.filter((r) => !r.error).length,
-          transactionsAdded: results.reduce((sum, r) => sum + r.added, 0),
-          transactionsUpdated: results.reduce((sum, r) => sum + r.updated, 0),
-          positionsUpdated: payload.positions.length,
-          deduplicatedCount: results.reduce((sum, r) => sum + r.duplicates, 0),
-          errors: results.filter((r) => r.error).map((r) => `${r.accountName}: ${r.error}`),
-        }
+        recalculateCryptoRecords(payload)
+        if (results.some((r) => !r.error)) payload.lastSyncedAt = completedAt
       })
 
       await saveIfPossible()
@@ -722,7 +713,7 @@ export const useCryptoStore = defineStore('crypto', () => {
       for (const tx of p.transactions) {
         if (tx.linkId === linkId) tx.linkId = `unlinked:${tx.id}`
       }
-      recalculateDerivedDataFromTransactions(p)
+      recalculateCryptoRecords(p)
     })
   }
 
@@ -750,7 +741,7 @@ export const useCryptoStore = defineStore('crypto', () => {
         applyMarketPrices([tx], buildPriceLookup(p))
       }
       tx.uncategorized = false
-      recalculateDerivedDataFromTransactions(p)
+      recalculateCryptoRecords(p)
     })
   }
 

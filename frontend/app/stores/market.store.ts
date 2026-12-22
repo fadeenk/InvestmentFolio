@@ -2,10 +2,12 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useVaultStore } from './vault.store'
 import { getWorkerBaseUrl } from '@/utils/worker'
-import { AssetKind, AssetType, TransactionType, ValuationMode } from '@/types/enums'
+import { AssetKind, AssetType, ValuationMode } from '@/types/enums'
 import { SyncStatus } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
-import { transactionCashDelta } from '@/utils/ledger'
+import { todayISO } from '@/utils/netWorth'
+import { positionCost, positionGain } from '@/utils/positionCost'
+import { refreshLotValues, sharesDelta, transactionCashDelta } from '@/utils/stockLedger'
 import type { BalancePoint, Position, PricePoint, VaultPayload } from '@/types/vault'
 
 function getSymbolEarliestTxDate(symbol: string, transactions: VaultPayload['transactions']): string | null {
@@ -152,6 +154,7 @@ export const useMarketStore = defineStore('market', () => {
 
       vaultStore.mutatePayload((p) => {
         updatePositionPrices(p, cashEqSymbols, quotes, cryptoAccountIds(p))
+        refreshLotValues(p)
       })
 
       if (vaultStore.fileHandle) {
@@ -235,14 +238,8 @@ export function generateBalanceHistories(payload: VaultPayload, symbolToAssetTyp
           runningCash += transactionCashDelta(tx)
 
           const symbol = tx.symbol?.toUpperCase() ?? ''
-          const qty = Math.abs(tx.quantity ?? 0)
-          if (symbol && qty) {
-            if (tx.type === TransactionType.Buy) {
-              heldQty.set(symbol, (heldQty.get(symbol) ?? 0) + qty)
-            } else if (tx.type === TransactionType.Sell) {
-              heldQty.set(symbol, (heldQty.get(symbol) ?? 0) - qty)
-            }
-          }
+          const shares = sharesDelta(tx)
+          if (symbol && shares !== 0) heldQty.set(symbol, (heldQty.get(symbol) ?? 0) + shares)
 
           txIndex++
         }
@@ -292,6 +289,7 @@ function updatePositionPrices(
 
     let currentPrice: number
     let previousClose: number
+    let pricedOn = position.pricedOn
 
     if (cashEqSymbols.has(position.symbol)) {
       currentPrice = 1
@@ -301,6 +299,7 @@ function updatePositionPrices(
 
       if (quote && quote.price > 0) {
         currentPrice = quote.price
+        pricedOn = todayISO()
         if (quote.previousClose > 0) {
           previousClose = quote.previousClose
         } else {
@@ -327,6 +326,7 @@ function updatePositionPrices(
           const price = typeof latest.close === 'number' ? latest.close : 0
           if (price > 0) {
             currentPrice = price
+            pricedOn = latest.date
             previousClose = prev && typeof prev.close === 'number' && prev.close > 0 ? prev.close : currentPrice
           } else {
             currentPrice = position.currentPrice || position.avgCost || 0
@@ -337,13 +337,14 @@ function updatePositionPrices(
     }
 
     const marketValue = position.quantity * currentPrice
-    const costBasis = position.avgCost * position.quantity
-    const unrealizedGainLoss = marketValue - costBasis
+    const costBasis = positionCost(position)
+    const unrealizedGainLoss = positionGain(position, currentPrice)
     const unrealizedGainLossPct = costBasis > 0 ? (unrealizedGainLoss / costBasis) * 100 : 0
     const dayGainLoss = (currentPrice - previousClose) * position.quantity
     const dayGainLossPct = previousClose > 0 ? ((currentPrice - previousClose) / previousClose) * 100 : 0
 
     position.currentPrice = roundCurrency(currentPrice)
+    if (pricedOn) position.pricedOn = pricedOn
     position.marketValue = roundCurrency(marketValue)
     position.unrealizedGainLoss = roundCurrency(unrealizedGainLoss)
     position.unrealizedGainLossPct = roundCurrency(unrealizedGainLossPct)

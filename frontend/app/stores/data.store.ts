@@ -24,6 +24,7 @@ import { generateBalanceHistories, useMarketStore } from '@/stores/market.store'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
 import { todayISO } from '@/utils/netWorth'
+import { positionCost } from '@/utils/positionCost'
 
 function buildSymbolToAssetType(payload: VaultPayload): Map<string, AssetType> {
   const map = new Map<string, AssetType>()
@@ -311,7 +312,7 @@ export const useDataStore = defineStore('data', () => {
     const positions = visiblePositions.value
     const payload = vaultStore.payload
     const totalMarketValue = positions.reduce((s, p) => s + p.marketValue, 0)
-    const totalCostBasis = positions.reduce((s, p) => s + p.avgCost * p.quantity, 0)
+    const totalCostBasis = positions.reduce((s, p) => s + positionCost(p), 0)
     const totalUnrealizedGainLoss = positions.reduce((s, p) => s + p.unrealizedGainLoss, 0)
     const totalDayGainLoss = positions.reduce((s, p) => s + p.dayGainLoss, 0)
     const unrealizedPct = totalCostBasis > 0 ? (totalUnrealizedGainLoss / totalCostBasis) * 100 : 0
@@ -562,24 +563,6 @@ export const useDataStore = defineStore('data', () => {
     return id
   }
 
-  function refreshLotValues(symbol: string, currentPrice: number): void {
-    const today = new Date()
-    vaultStore.mutatePayload((p) => {
-      for (const lot of p.taxLots) {
-        if (lot.symbol.toUpperCase() !== symbol.toUpperCase() || !lot.isOpen) continue
-        const currentValue = lot.remainingQuantity * currentPrice
-        const unrealizedGainLoss = currentValue - lot.adjustedCostBasis
-        const unrealizedGainLossPct = lot.adjustedCostBasis > 0 ? (unrealizedGainLoss / lot.adjustedCostBasis) * 100 : 0
-        const daysHeld = Math.floor((today.getTime() - new Date(lot.acquiredDate).getTime()) / (1000 * 60 * 60 * 24))
-        lot.currentValue = currentValue
-        lot.unrealizedGainLoss = unrealizedGainLoss
-        lot.unrealizedGainLossPct = unrealizedGainLossPct
-        lot.daysHeld = daysHeld
-        lot.isLongTerm = daysHeld >= 366
-      }
-    })
-  }
-
   function closeLot(
     lotId: string,
     quantitySold: number,
@@ -736,7 +719,6 @@ export const useDataStore = defineStore('data', () => {
     openLotsForAccount,
     getTaxYearSummary,
     openLot,
-    refreshLotValues,
     closeLot,
     markWashSale,
     selectLotsForSale,

@@ -3,7 +3,6 @@ import { ref, computed } from 'vue'
 import type { VaultPayload, Account, DisplayPreferences } from '@/types/vault'
 import { VaultStatus } from '@/types/vault'
 import { deriveKey, randomSalt, encryptPayload, decryptPayload, buildVaultBuffer, parseVaultBuffer } from '@/utils/vault'
-import { backfillClosedLots } from '@/utils/ledger'
 import { accountsOf } from '@/utils/accounts'
 import { createEmptyPayload, normalizePayload } from '@/utils/migrate'
 import {
@@ -102,10 +101,6 @@ export const useVaultStore = defineStore('vault', () => {
       _cryptoKey.value = key
       _sessionSalt.value = salt
       const { payload: upgradedPayload, migrated } = normalizePayload(decryptedPayload)
-      upgradedPayload.closedLots ??= []
-      if (upgradedPayload.closedLots.length === 0 && upgradedPayload.taxLots.some((l) => !l.isOpen)) {
-        backfillClosedLots(upgradedPayload)
-      }
       payload.value = upgradedPayload
       isDirty.value = migrated
       status.value = VaultStatus.UNLOCKED

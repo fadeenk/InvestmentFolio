@@ -6,7 +6,7 @@ import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, AssetType, TransactionType, ValuationMode } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
 import type { Account, VaultPayload } from '~/types/vault'
-import { backfillClosedLots, recalculateDerivedDataFromTransactions } from '~/utils/ledger'
+import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { buildNetWorth, todayISO } from '~/utils/netWorth'
 import { BUY, SELL, cryptoAccount, cryptoPayload, cryptoTx } from '../../helpers/crypto'
 
@@ -106,15 +106,6 @@ describe('recalculating the ledger with stock and crypto accounts', () => {
     generateBalanceHistories(payload, new Map())
 
     expect((payload.assets.find((a) => a.id === 'w1') as Account).currentBalance).toBe(before)
-  })
-
-  it('does not rebuild crypto closed lots with the stock backfill', () => {
-    const payload = mixedPayload()
-    payload.closedLots = []
-
-    backfillClosedLots(payload)
-
-    expect(payload.closedLots.every((l) => l.accountId === 'acc1')).toBe(true)
   })
 })
 

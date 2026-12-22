@@ -344,11 +344,23 @@ export interface Transaction {
    * The Crypto page asks the user to check it. Crypto accounts only.
    */
   uncategorized?: boolean
+  /** Marks a TRANSFER_IN or TRANSFER_OUT that moves shares, not cash. Investment accounts only. */
+  securityTransfer?: SecurityTransfer
   /**
    * For SELL transactions: IDs of the tax lots this sale was matched against.
    * Populated after lot matching is run.
    */
   matchedLotIds: string[]
+}
+
+/** What the user said about shares that a broker moved in with no cost. */
+export interface SecurityTransfer {
+  /** The answer to "Are these the same shares?" (already counted from a purchase). Null before the answer. */
+  sameShares: boolean | null
+  /** Total USD cost of the shares. Null: the cost is missing. */
+  costBasis: number | null
+  /** Purchase date (YYYY-MM-DD). Null: the date of the transfer counts. */
+  acquiredOn: string | null
 }
 
 export interface Position {
@@ -357,11 +369,18 @@ export interface Position {
   symbol: string
   assetType: AssetType
   quantity: number
+  /** Average cost of the shares whose cost is known. */
   avgCost: number
+  /** Total cost of the shares whose cost is known. Missing: `avgCost` × `quantity` (utils/positionCost.ts). */
+  costBasis?: number
+  /** Shares whose cost is missing. They count in the value, not in the gain. */
+  costMissingQuantity?: number
   currentPrice: number
+  /** Date (YYYY-MM-DD) of `currentPrice`. Missing when no price was read. */
+  pricedOn?: string
   /** quantity × currentPrice */
   marketValue: number
-  /** marketValue − (quantity × averageCost) */
+  /** Gain of the shares whose cost is known. */
   unrealizedGainLoss: number
   unrealizedGainLossPct: number
   /** Day's gain/loss (current price vs previous close). */
@@ -401,6 +420,8 @@ export interface TaxLot {
   washSaleDisallowedLoss: number
   /** Adjusted cost basis after wash sale adjustment. */
   adjustedCostBasis: number
+  /** The shares came from a security transfer with no cost: the lot has a value and no gain. */
+  costMissing?: boolean
 }
 
 export enum TermType {
@@ -428,6 +449,10 @@ export interface ClosedLot {
   taxYear: number
   isWashSale: boolean
   washSaleDisallowedLoss: number
+  /** The gain is unknown, so `realizedGainLoss` is 0. */
+  costMissing?: boolean
+  /** The part of the proceeds that is T-bill interest. It is income, not gain. */
+  interest?: number
 }
 
 export interface IncomeRecord {

@@ -8,7 +8,9 @@ import { VaultStatus } from '~/types/vault'
 import { COINBASE_RULES_VERSION } from '~/utils/cryptoTransactions'
 import type { CoinbaseTransactionRecord, EtherscanNormalTx, EtherscanTokenTx } from '~/utils/cryptoTransactions'
 import { addDays, todayISO } from '~/utils/netWorth'
+import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { cryptoAccount, cryptoPayload } from '../../helpers/crypto'
+import { buy, stockAccount, stockPayload } from '../../helpers/stock'
 
 // A throwaway key made for each run. Nothing here is a real key.
 const PRIVATE_KEY = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'sec1', format: 'pem' }) as string
@@ -185,7 +187,7 @@ describe('crypto store: Coinbase sync', () => {
     const account = payload.assets.find((a) => a.id === 'w1')!
     expect(account).toMatchObject({ currentBalance: 18000 })
     expect(payload.exchangeConnections[0]!.lastSyncedAt).not.toBeNull()
-    expect(payload.lastSyncSummary).toMatchObject({ transactionsAdded: 2, accountsSynced: 1, errors: [] })
+    expect(payload.lastSyncedAt).toBe(result!.completedAt)
     expect(vault.isDirty).toBe(true)
   })
 
@@ -238,7 +240,6 @@ describe('crypto store: Coinbase sync', () => {
 
     expect(result?.connections[0]).toMatchObject({ added: 0, duplicates: 3, updated: 2 })
     expect(vault.payload!.exchangeConnections[0]).toMatchObject({ rulesVersion: COINBASE_RULES_VERSION })
-    expect(vault.payload!.lastSyncSummary).toMatchObject({ transactionsUpdated: 2 })
     const txs = vault.payload!.transactions
     expect(txs.find((t) => t.id === 'saved-buy')).toMatchObject({ id: 'saved-buy', fees: 10 })
     expect(txs.find((t) => t.id === 'saved-sell')).toMatchObject({ id: 'saved-sell', fees: 7.5 })
@@ -249,7 +250,6 @@ describe('crypto store: Coinbase sync', () => {
     const second = await crypto.syncAll(fetchImpl)
 
     expect(second?.connections[0]).toMatchObject({ added: 0, updated: 0 })
-    expect(vault.payload!.lastSyncSummary).toMatchObject({ transactionsUpdated: 0 })
     expect(vault.payload!.transactions.find((t) => t.id === 'saved-buy')!.fees).toBe(10)
   })
 
@@ -316,6 +316,18 @@ describe('crypto store: Coinbase sync', () => {
     expect(crypto.lastError).toContain('401')
     expect(vault.payload!.transactions).toEqual([])
     expect(vault.payload!.exchangeConnections[0]!.lastSyncedAt).toBeNull()
+    expect(vault.payload!.lastSyncedAt).toBeNull()
+  })
+
+  it('leaves the summary of the last import alone', async () => {
+    const { vault, crypto } = setup()
+    const imported = { startedAt: 'a', completedAt: 'b', accountsSynced: 0, transactionsAdded: 7, positionsUpdated: 0, deduplicatedCount: 1, errors: [] }
+    vault.payload!.lastSyncSummary = { ...imported }
+    crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
+
+    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-btc'], records }, history: {} }))
+
+    expect(vault.payload!.lastSyncSummary).toEqual(imported)
   })
 
   it('does nothing without a connection', async () => {
@@ -414,7 +426,7 @@ describe('crypto store: Etherscan sync and transfers between wallets', () => {
     expect(result?.connections.map((r) => Boolean(r.error))).toEqual([true, false])
     expect(vault.payload!.transactions).toHaveLength(1)
     expect(crypto.state).toBe('error')
-    expect(vault.payload!.lastSyncSummary?.errors).toHaveLength(1)
+    expect(vault.payload!.lastSyncedAt).toBe(result!.completedAt)
   })
 
   it('lists the coins that Yahoo does not know', async () => {
@@ -493,6 +505,21 @@ describe('crypto store: prices and worthless coins', () => {
     await crypto.refreshPrices(fakeFetch({ history: {} }, log))
 
     expect(log).toEqual([])
+  })
+
+  it('changes nothing in a stock account and sets no Sync time', async () => {
+    const { vault, crypto } = setup()
+    vault.payload = stockPayload([buy(10, 100, '2024-01-05')], { assets: [stockAccount(), cryptoAccount('w1')] })
+    recalculateDerivedDataFromTransactions(vault.payload)
+    Object.assign(vault.payload.positions[0]!, { currentPrice: 110, marketValue: 1100, dayGainLoss: 15 })
+    const stockSide = () => JSON.stringify([vault.payload!.positions, vault.payload!.taxLots, vault.payload!.assets[0]])
+    const before = stockSide()
+
+    await crypto.refreshPrices(fakeFetch({ history: {} }))
+    crypto.setWorthless('DOGE', true)
+
+    expect(stockSide()).toBe(before)
+    expect(vault.payload.lastSyncedAt).toBeNull()
   })
 
   it('marks a coin worthless and back', () => {

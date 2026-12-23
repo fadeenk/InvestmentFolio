@@ -36,6 +36,24 @@ _Avoid_: Liquid assets, portfolio value
 Assets of the kinds money lent out and unvested stock. The app lists them below the totals. They count in neither total.
 _Avoid_: Excluded assets, off-balance assets
 
+## Updating
+
+**Update page**:
+The one page where the user brings the file up to date: it shows the Sources, takes Bank files and takes typed values. Its title is "Update balances".
+_Avoid_: Import screen, refresh page
+
+**Bank file**:
+A CSV file that the user downloads from a bank or a broker. The app knows 4 formats by their columns: Schwab, Optum, Vestwell and its own general format.
+_Avoid_: Statement, upload (the file never leaves the browser)
+
+**Import**:
+Adding the new records of the listed Bank files to the open file, with one press of "Save update". Records that are already there are skipped.
+_Avoid_: Sync (a Sync reads the internet), upload
+
+**Fund name**:
+What an Optum file calls a fund. The user gives its ticker once, or says that it has none, and the file remembers the answer.
+_Avoid_: Symbol, description
+
 ## Investments
 
 **Position**:

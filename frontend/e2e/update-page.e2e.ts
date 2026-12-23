@@ -7,6 +7,7 @@ import { addDays, todayISO } from '../app/utils/netWorth'
 import { randomSalt } from '../app/utils/vault'
 import { buy, deposit, stockAccount, stockPayload } from '../test/helpers/stock'
 import type { FakeServices } from '../test/helpers/worker'
+import { bigVault } from './bigVault'
 import { openFromDisk, readDisk, readDiskPayload, routeWorker, writeDisk } from './disk'
 import { dropFiles, fileRow, openUpdatePage } from './update'
 import { openVault, vaultFile } from './vault'
@@ -245,6 +246,83 @@ test('a newer file on disk is not overwritten, and the update can still be saved
   await saveButton(page).click()
   await expect(saved(page)).toBeVisible()
   expect((await readDiskPayload(page)).transactions.map((t) => t.price).sort()).toEqual([500, 5000])
+})
+
+test('a drop of 3 files with 5,000 rows, and the save, do not block the page of a 14 MB file', async ({ page }) => {
+  const payload = bigVault()
+  payload.syncOnOpen = false
+  const lines: Record<string, string[]> = { acc1: [], acc2: [] }
+  for (const tx of payload.transactions) {
+    if (!lines[tx.accountId]) continue
+    const day = tx.date.slice(0, 10)
+    // A bank file has local days, so the saved records get the time that an import gives them.
+    tx.date = new Date(us(day)).toISOString()
+    if (tx.quantity) lines[tx.accountId]!.push(`${us(day)},${tx.type},${tx.symbol},SAMPLE COMPANY,${tx.quantity},$${tx.price.toFixed(2)},,`)
+  }
+  const fresh = Array.from({ length: 40 }, (_, i) => `${us(ago(i % 5))},Buy,SYM0${i % 10},SAMPLE COMPANY,${i + 1},$50.00,,`)
+  const files = [
+    schwab('one.csv', ...lines.acc1!, ...fresh),
+    schwab('two.csv', ...lines.acc2!, ...fresh),
+    // The first file again, as a second export of the same dates.
+    schwab('three.csv', ...lines.acc1!, ...fresh),
+  ]
+  const rows = files.reduce((sum, { text }) => sum + text.split('\n').length - 1, 0)
+  expect(rows).toBeGreaterThan(5000)
+
+  await routeWorker(page, {}, [])
+  const file = await vaultFile(payload)
+  expect(file.length).toBeGreaterThan(13_000_000)
+  await openFromDisk(page, file)
+  await openUpdatePage(page)
+  await page.waitForLoadState('networkidle')
+  await page.evaluate(() => {
+    const w = window as unknown as { longest: number }
+    w.longest = 0
+    let last = performance.now()
+    setInterval(() => {
+      const now = performance.now()
+      w.longest = Math.max(w.longest, now - last)
+      last = now
+    }, 10)
+  })
+  /** The time of a step and the longest time in it that the page could not answer. */
+  const measure = async (name: string, step: () => Promise<void>): Promise<number> => {
+    await page.evaluate(() => ((window as unknown as { longest: number }).longest = 0))
+    const start = Date.now()
+    await step()
+    const time = Date.now() - start
+    const longest = await page.evaluate(() => (window as unknown as { longest: number }).longest)
+    const description = `${time} ms, longest block ${Math.round(longest)} ms`
+    test.info().annotations.push({ type: name, description })
+    return longest
+  }
+
+  const blocks = [
+    await measure('drop', async () => {
+      await dropFiles(page, files)
+      await expect(page.getByTestId('file-row')).toHaveCount(3)
+    }),
+    await measure('choose the accounts', async () => {
+      for (const [name, account] of [
+        ['one.csv', 'Sample brokerage acc1'],
+        ['two.csv', 'Sample brokerage acc2'],
+        ['three.csv', 'Sample brokerage acc1'],
+      ] as const) {
+        await fileRow(page, name).getByRole('button', { name: account }).click()
+        await expect(fileRow(page, name)).toContainText(account)
+      }
+      await expect(fileRow(page, 'three.csv')).toContainText('40 in another file here')
+    }),
+    await measure('save', async () => {
+      await saveButton(page).click()
+      await expect(saved(page)).toBeVisible({ timeout: 30_000 })
+    }),
+  ]
+  await expect(page.getByTestId('result-file').filter({ hasText: 'one.csv' })).toContainText(
+    `40 new records, ${lines.acc1!.length.toLocaleString('en-US')} already in the app`,
+  )
+  // The dev server and a CI machine are slower than a production build.
+  expect(Math.max(...blocks)).toBeLessThan(1000)
 })
 
 test.describe('at 360 px', () => {

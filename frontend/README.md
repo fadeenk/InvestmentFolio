@@ -19,19 +19,19 @@ No required runtime environment variables.
 
 ## Import Workflow
 
-Import controls are available in settings:
+Bank files go in on the Update page (`/net-worth/update`), beside the typed values:
 
-- Select account
-- Upload CSV file
-- Run import
+- Drop one or more CSV files, or choose them. The app finds the format from the columns.
+- Choose the account when more than one fits, and give the ticker of a new Optum fund name.
+- Press "Save update".
 
 Import behavior:
 
-- File parsing and validation run locally in-browser.
-- Accepted rows are deduplicated and inserted into transactions.
-- Account balances, positions, tax lots, and income are recalculated from the transaction ledger.
+- The files are read in the browser only.
+- Each file shows its new records, the ones that are already in the app and the rows with an error, before anything changes.
+- One save adds all files and typed values. Account balances, positions, tax lots, and income are calculated again from the transaction ledger.
 
-Supported CSV columns by account bank:
+Supported CSV columns by account bank (a Vestwell file has its own columns: spec section 18):
 
 - `OTHER`: `Date`, `type`, `action`, `symbol`, `amount`, `price`, `fees`, `total`
 - `OPTUM`: `Date`, `Transaction type`, `Requested action`, `Amount`, `Fund name`, `Shares`, `Share price`

@@ -161,12 +161,12 @@ describe('a Vestwell file', () => {
     })
   })
 
-  it('takes every row of a fund that has 2 unit prices on one day, and the first price of the file for that day', () => {
+  it('takes every row of a fund that has several unit prices on one day, and the first price of the file for that day', () => {
     const { transactions, prices, proxies, rowErrors } = readPart(
       csv(
         BUY,
         'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$110.04,2.000,$55.00,12/05/2026,12/05/2026,2026,Employee Roth',
-        'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$1.12,-0.020,$56.00,12/05/2026,12/05/2026,2026,Salary Deferral',
+        'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$0.90,-0.020,$45.00,12/05/2026,12/05/2026,2026,Salary Deferral',
       ),
     )
     expect(transactions.map(({ accountId, type, quantity }) => [accountId, type, quantity])).toEqual([
@@ -176,7 +176,7 @@ describe('a Vestwell file', () => {
     ])
     // Dollars ÷ Units, not the Unit Price of the row and not the price of the day.
     expect(transactions[1]!.price).toBeCloseTo(55.02, 8)
-    expect(transactions[2]!.price).toBeCloseTo(56, 8)
+    expect(transactions[2]!.price).toBeCloseTo(45, 8)
     expect(prices).toEqual({ '97184W251': [{ date: '2026-12-05', close: 50 }] })
     expect(proxies).toEqual({ '97184W251': 'VOO' })
     expect(rowErrors).toEqual([])

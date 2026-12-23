@@ -248,8 +248,9 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
         }
       }
 
-      // The file has no record id, so identical rows get a number in order of appearance. The amounts are
-      // the parsed numbers, so a copy of the file that a spreadsheet re-wrote ($ or trailing zeros gone) gets the same ids.
+      // The file has no record id, so rows with the same values here get a number in order of appearance. The Unit Price is not
+      // among them, because it changes nothing in the record. The amounts are the parsed numbers, so a copy of the file that a
+      // spreadsheet re-wrote ($ or trailing zeros gone) gets the same ids.
       const base = ['vestwell', sourceKey, typeLabel.toLowerCase(), day, ticker, dollars, units].join('|')
       const n = (seenIds.get(base) ?? 0) + 1
       seenIds.set(base, n)

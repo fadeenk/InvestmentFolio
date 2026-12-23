@@ -463,6 +463,18 @@ describe('a Vestwell file', () => {
     expect(vault.payload!.priceHistory['97184W251']).toEqual(points)
   })
 
+  it('counts rows that differ only in the unit price, so a later file adds only the row that is new', async () => {
+    const buyAt = (price: string) =>
+      `Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$100.00,2.000,$${price},12/05/2026,12/05/2026,2026,Salary Deferral`
+    const contribution = 'Employee Contribution,,,$200.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
+    await saveFile(vestwell(contribution, buyAt('50.00')))
+
+    expect(await saveFile(vestwell(contribution, buyAt('50.00'), buyAt('50.40')))).toMatchObject({ added: { length: 1 }, inApp: 2, rowErrors: [] })
+    expect(await saveFile(vestwell(contribution, buyAt('50.40'), buyAt('50.00')))).toMatchObject({ added: [], inApp: 3, rowErrors: [] })
+    expect(positionOf('acc-1')).toMatchObject({ quantity: 4 })
+    expect(accountsOf(vault.payload)[0]!.cashBalance).toBe(0)
+  })
+
   it('keeps two identical rows of one file', async () => {
     const row = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
     expect((await saveFile(vestwell(row, row))).added).toHaveLength(2)

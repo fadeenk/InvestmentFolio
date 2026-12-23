@@ -3,8 +3,10 @@
 //
 // Reads a Vestwell "Download Report" transaction CSV. One file holds the
 // Traditional and the Roth 401(k) of one plan; the Funding Source column says
-// which. The read is all or nothing: a missing column, an unknown type or
-// funding source, or one bad row rejects the file and nothing is imported.
+// which. A row that cannot be read is left out with its reason, and it adds no
+// record, price or stand-in. A missing column, no data rows, or no row that can
+// be read rejects the file. So does a readable row whose Funding Source does not
+// have exactly one open Vestwell account of its type (`placeVestwellRows`).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AccountType, AssetType, Bank, ImportSource, TransactionType } from '@/types/enums'
@@ -52,6 +54,8 @@ export type VestwellRow = Omit<NewTransaction, 'accountId'> & { sourceKey: strin
 
 export interface VestwellFile {
   rows: VestwellRow[]
+  /** The rows that are left out: the number and the reason of each. */
+  rowErrors: string[]
   /** Unit prices of the funds that have no public ticker (symbol → daily points, oldest first). */
   prices: Record<string, PricePoint[]>
   /** Public stand-in for each fund of the file that has no public ticker (symbol → ticker). */
@@ -62,11 +66,13 @@ export interface VestwellFile {
 
 type Rejected = { ok: false; errors: string[] }
 
-type Kind = 'contribution' | 'buy' | 'feeSale' | 'fee'
+type Kind = 'contribution' | 'buy' | 'dividend' | 'feeSale' | 'fee'
 
 const KIND_BY_TYPE: Record<string, Kind> = {
   'employee contribution': 'contribution',
   'investing saver contribution': 'buy',
+  dividend: 'dividend',
+  'dividend reinvestment': 'buy',
   'sell for fees': 'feeSale',
   'asset fee': 'fee',
 }
@@ -138,12 +144,18 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
   const missing = VESTWELL_COLUMNS.filter((column) => !(column.toLowerCase() in present))
   if (missing.length > 0) return reject([`Missing required column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Nothing was imported.`])
 
-  const errors: string[] = []
+  const rowErrors: string[] = []
   const drafts: VestwellRow[] = []
   const seenIds = new Map<string, number>()
   const prices = new Map<string, Map<string, number>>()
   const proxies: Record<string, string> = {}
   const unmapped = new Set<string>()
+  const addStandIn = (ticker: string): void => {
+    if (!hasNoPublicTicker(ticker)) return
+    const proxy = VESTWELL_FUND_PROXIES[ticker]
+    if (proxy) proxies[ticker] = proxy
+    else unmapped.add(ticker)
+  }
 
   rows.forEach((row, index) => {
     const at = `Row ${index + 1}`
@@ -160,7 +172,6 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
       const dollars = parseMoney(field('Dollars'), 'Dollars')
       const units = field('Units') === '' ? 0 : parseMoney(field('Units'), 'Units')
       const { iso, day } = parseDate(field('Trade Date'))
-      const tradeDate = field('Trade Date')
 
       let draft: Omit<VestwellRow, 'sourceKey' | 'externalId'>
       if (kind === 'contribution' || kind === 'fee') {
@@ -182,6 +193,25 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
           notes: null,
           matchedLotIds: [],
         }
+      } else if (kind === 'dividend') {
+        if (ticker === '') throw new Error(`Security Ticker is empty for ${typeLabel}`)
+        if (dollars <= 0) throw new Error(`Dollars must be above 0 for ${typeLabel}`)
+        if (units !== 0) throw new Error(`Units must be 0 for ${typeLabel}`)
+        if (field('Unit Price') !== '') throw new Error(`Unit Price must be empty for ${typeLabel}`)
+        addStandIn(ticker)
+        draft = {
+          type: TransactionType.Dividend,
+          assetType: AssetType.MutualFund,
+          symbol: ticker,
+          description: field('Security Name') || ticker,
+          quantity: null,
+          price: dollars,
+          date: iso,
+          fees: 0,
+          importSource: ImportSource.CSV_IMPORT,
+          notes: null,
+          matchedLotIds: [],
+        }
       } else {
         if (ticker === '') throw new Error(`Security Ticker is empty for ${typeLabel}`)
         const buying = kind === 'buy'
@@ -196,13 +226,10 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
 
         if (hasNoPublicTicker(ticker)) {
           const byDay = prices.get(ticker) ?? new Map()
-          const known = byDay.get(day)
-          if (known !== undefined && known !== unitPrice) throw new Error(`${ticker} has two unit prices on ${tradeDate}`)
-          byDay.set(day, unitPrice)
+          // A day has one price point. A row with another price is still a full record, because its price is Dollars ÷ Units.
+          if (!byDay.has(day)) byDay.set(day, unitPrice)
           prices.set(ticker, byDay)
-          const proxy = VESTWELL_FUND_PROXIES[ticker]
-          if (proxy) proxies[ticker] = proxy
-          else unmapped.add(ticker)
+          addStandIn(ticker)
         }
 
         draft = {
@@ -221,27 +248,28 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
         }
       }
 
-      // The file has no record id, so identical rows get a number in order of appearance. The amounts are
-      // the parsed numbers, so a copy of the file that a spreadsheet re-wrote ($ or trailing zeros gone) gets the same ids.
+      // The file has no record id, so rows with the same values here get a number in order of appearance. The Unit Price is not
+      // among them, because it changes nothing in the record. The amounts are the parsed numbers, so a copy of the file that a
+      // spreadsheet re-wrote ($ or trailing zeros gone) gets the same ids.
       const base = ['vestwell', sourceKey, typeLabel.toLowerCase(), day, ticker, dollars, units].join('|')
       const n = (seenIds.get(base) ?? 0) + 1
       seenIds.set(base, n)
 
       drafts.push({ ...draft, externalId: `${base}|${n}`, sourceKey })
     } catch (err) {
-      errors.push(`${at}: ${err instanceof Error ? err.message : 'could not be read'}.`)
+      rowErrors.push(`${at}: ${err instanceof Error ? err.message : 'could not be read'}.`)
     }
   })
 
-  if (errors.length === 0) {
-    const priceSeries: Record<string, PricePoint[]> = {}
-    for (const [symbol, byDay] of prices) {
-      priceSeries[symbol] = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, close]) => ({ date, close }))
-    }
-    return { ok: true, file: { rows: drafts, prices: priceSeries, proxies, unmapped: [...unmapped] } }
+  if (drafts.length === 0) {
+    const shown = rowErrors.slice(0, MAX_REPORTED_ERRORS)
+    if (rowErrors.length > shown.length) shown.push(`${rowErrors.length - shown.length} more rows have errors.`)
+    return reject(shown)
   }
 
-  const shown = errors.slice(0, MAX_REPORTED_ERRORS)
-  if (errors.length > shown.length) shown.push(`${errors.length - shown.length} more rows have errors.`)
-  return reject(shown)
+  const priceSeries: Record<string, PricePoint[]> = {}
+  for (const [symbol, byDay] of prices) {
+    priceSeries[symbol] = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, close]) => ({ date, close }))
+  }
+  return { ok: true, file: { rows: drafts, rowErrors, prices: priceSeries, proxies, unmapped: [...unmapped] } }
 }

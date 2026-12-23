@@ -5,6 +5,7 @@ import { useDataStore, cutoffDate } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, TimeRange, TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
+import { incomeCharts } from '~/utils/incomeCharts'
 import { sumBalanceHistories } from '~/utils/portfolioHistory'
 import { positionCost } from '~/utils/positionCost'
 import type { PortfolioSummary } from '~/types/vault'
@@ -28,10 +29,6 @@ const {
 } = useAccountFilter(undefined, { kinds: INVESTMENT_KINDS })
 const accountFilter = computed(() => dataStore.selectedAccountId)
 const selectedTimeRange = computed(() => dataStore.selectedTimeRange)
-
-const accountNameById = computed(() => {
-  return new Map(allAccounts.value.map((account) => [account.id, account.displayName]))
-})
 
 const timeRangeOptions = [TimeRange.ONE_DAY, TimeRange.ONE_WEEK, TimeRange.ONE_MONTH, TimeRange.THREE_MONTHS, TimeRange.YTD, TimeRange.ONE_YEAR, TimeRange.ALL]
 
@@ -98,32 +95,7 @@ const accountsSummary = computed(() => {
   })
 })
 
-const incomeByYear = computed(() => {
-  const records = dataStore.allIncome.filter((r) => (accountFilter.value ? r.accountId === accountFilter.value : investmentIds.value.has(r.accountId)))
-
-  const byYear = new Map<number, Map<string, { dividends: number; interest: number }>>()
-  for (const r of records) {
-    if (!byYear.has(r.taxYear)) byYear.set(r.taxYear, new Map())
-    const yearMap = byYear.get(r.taxYear)!
-    if (!yearMap.has(r.accountId)) yearMap.set(r.accountId, { dividends: 0, interest: 0 })
-    const entry = yearMap.get(r.accountId)!
-    if (r.incomeType === TransactionType.Dividend) entry.dividends += r.amount
-    if (r.incomeType === TransactionType.Interest) entry.interest += r.amount
-  }
-
-  return Array.from(byYear.entries())
-    .sort(([a], [b]) => a - b)
-    .map(([year, accounts]) => ({
-      year,
-      accounts: Array.from(accounts.entries())
-        .map(([accountId, totals]) => ({
-          accountName: accountNameById.value.get(accountId) ?? 'Unknown',
-          dividends: totals.dividends,
-          interest: totals.interest,
-        }))
-        .filter((a) => a.dividends > 0 || a.interest > 0),
-    }))
-})
+const income = computed(() => incomeCharts(dataStore.allIncome, allAccounts.value, accountFilter.value))
 
 const filteredAccounts = computed(() => {
   if (!accountFilter.value) return listedAccounts.value
@@ -182,7 +154,9 @@ function selectRange(range: TimeRange): void {
 
       <div class="grid gap-4 xl:grid-cols-2">
         <DashboardBalancesChart :accounts="filteredAccounts" :time-range="selectedTimeRange" />
-        <DashboardIncomeChart :data="incomeByYear" />
+        <DashboardIncomeChart title="Income by year" :data="income.byType" />
+        <DashboardIncomeChart title="Dividends by account" :data="income.dividends" />
+        <DashboardIncomeChart title="Interest by account" :data="income.interest" />
       </div>
 
       <div class="grid gap-4">

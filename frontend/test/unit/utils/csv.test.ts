@@ -495,6 +495,45 @@ describe('CSV_SCHEMAS_BY_BANK', () => {
       })
     })
 
+    describe.each(['Foreign Tax Paid', 'ADR Mgmt Fee'])('"%s" rows', (action) => {
+      const charge = (amount: string, partial: Record<string, string> = {}) =>
+        schema.mapRow({
+          date: '12/14/2026',
+          action,
+          symbol: 'SMPL',
+          description: 'SAMPLE HLDGS CORP F',
+          quantity: '',
+          price: '',
+          'fees & comm': '',
+          amount,
+          ...partial,
+        })
+
+      it('takes the amount out of the cash, and names the charge in the description', () => {
+        expect(charge('-$0.31')).toMatchObject({
+          rawType: TransactionType.WITHDRAWAL,
+          symbol: 'SMPL',
+          description: `${action}: SAMPLE HLDGS CORP F`,
+          quantity: null,
+          price: 0.31,
+          fees: 0,
+        })
+      })
+
+      it('puts a refund into the cash', () => {
+        expect(charge('$1,000.31')).toMatchObject({ rawType: TransactionType.DEPOSIT, quantity: null, price: 1000.31 })
+      })
+
+      it('uses the name of the charge alone when the row has no description', () => {
+        expect(charge('-$0.31', { description: '' }).description).toBe(action)
+      })
+
+      it('refuses a row with no amount', () => {
+        expect(() => charge('')).toThrow(`The ${action} row of 12/14/2026 has no amount`)
+        expect(() => charge('$0.00')).toThrow('has no amount')
+      })
+    })
+
     describe('T-bill prices', () => {
       const bill = (action: string, price: string, amount: string, partial: Record<string, string> = {}) =>
         schema.mapRow({

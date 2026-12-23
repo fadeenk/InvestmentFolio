@@ -307,7 +307,7 @@ export function planImport(p: VaultPayload, staged: readonly StagedFile[], answe
       return file
     }
 
-    Object.assign(file, { bank: Bank.VESTWELL, rows: content.file.rows.length })
+    Object.assign(file, { bank: Bank.VESTWELL, rows: content.file.rows.length, rowErrors: content.file.rowErrors })
     const placed = placeVestwellRows(content.file.rows, accounts, today)
     if (!placed.ok) return { ...file, state: 'no-account', reasons: placed.errors }
     const filled = new Set(placed.transactions.map((row) => row.accountId))

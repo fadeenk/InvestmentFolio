@@ -9,7 +9,3 @@ export const DATETIME_TICKS = { year: 'yyyy', month: "MMM 'yy", day: 'MMM dd', h
 export function chartSeriesVar(index: number): string {
   return `var(--chart-${index % CHART_SERIES_VARS.length})`
 }
-
-export function chartSeriesSoftVar(index: number): string {
-  return `color-mix(in srgb, var(--chart-${index % CHART_SERIES_VARS.length}) 40%, transparent)`
-}

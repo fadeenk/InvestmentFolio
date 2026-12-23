@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { CostBasisMethod, TransactionType } from '~/types/enums'
+import { AssetType, CostBasisMethod, TransactionType } from '~/types/enums'
 import { TermType } from '~/types/vault'
 import type { Account, Position, Transaction, VaultPayload } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { addDays, todayISO } from '~/utils/netWorth'
-import { billBuy, billMatured, billSell, buy, deposit, sell, sharesIn, sharesOut, stockAccount, stockPayload } from '../../helpers/stock'
+import { billBuy, billMatured, billSell, buy, deposit, dividend, sell, sharesIn, sharesOut, stockAccount, stockPayload, stockTx } from '../../helpers/stock'
 
 function ledger(transactions: Transaction[], overrides: Partial<VaultPayload> = {}): VaultPayload {
   const payload = stockPayload(transactions, overrides)
@@ -222,6 +222,29 @@ describe('prices and lot values', () => {
 describe('job times', () => {
   it('leaves the time of the last Sync alone', () => {
     expect(ledger([buy(10, 100, '2026-01-05')], { lastSyncedAt: '2026-01-01T00:00:00.000Z' }).lastSyncedAt).toBe('2026-01-01T00:00:00.000Z')
+  })
+})
+
+describe('cash records that name a symbol', () => {
+  const charge = (date: string) => stockTx({ type: TransactionType.WITHDRAWAL, price: 2, date })
+
+  it('changes only the cash, and leaves the Position, the lots and the income as they are', () => {
+    const records = [deposit(2000, '2026-01-01'), buy(10, 100, '2026-01-05', { assetType: AssetType.ETF }), dividend(20, '2026-02-05')]
+    const before = ledger(records)
+    const after = ledger([...records, charge('2026-02-05')])
+
+    const undated = (p: VaultPayload) => ({ ...p.positions[0], snapshotAt: null })
+    expect(before.positions[0]!.assetType).toBe(AssetType.ETF)
+    expect(undated(after)).toEqual(undated(before))
+    expect(after.taxLots).toEqual(before.taxLots)
+    expect(after.closedLots).toEqual([])
+    expect(after.dividends).toEqual(before.dividends)
+    expect(account(before).cashBalance).toBe(1020)
+    expect(account(after).cashBalance).toBe(1018)
+  })
+
+  it('makes no Position for a symbol with no shares', () => {
+    expect(ledger([charge('2026-02-05')]).positions).toEqual([])
   })
 })
 

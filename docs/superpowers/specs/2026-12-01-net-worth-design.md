@@ -616,7 +616,7 @@ A new required field needs a `schemaVersion` bump, so the payload goes from `5` 
 The Dashboard and Positions pages filter by account. The filter is one menu with a search field, so its width does not grow with the number of accounts. An account is closed on and after its `closedOn` date.
 
 - Closed accounts are hidden from the filter, from the Dashboard accounts table and from the Dashboard Balances chart.
-- The Portfolio value and Performance charts always sum every account, so hiding a closed account does not drop its balances from before it closed. The overview cards, the Allocation chart and the Income chart also count every account: a closed account holds nothing today, and its past income is real.
+- The Portfolio value and Performance charts always sum every account, so hiding a closed account does not drop its balances from before it closed. The overview cards, the Allocation chart and the income charts (section 23) also count every account: a closed account holds nothing today, and its past income is real.
 - The switch "Show closed accounts (n)" shows them again. It appears only when an account is closed. The choice is saved in the browser, not in the file.
 - When the selected account becomes hidden, the filter goes back to all accounts.
 - The same switch hides closed accounts in the account filters of the Transactions and Income pages (each page keeps its own choice), and in the Settings account list. Moving an account up or down in Settings swaps it with the next shown account, so a hidden account keeps its place. The Settings default account filter keeps a saved account that is closed, so the menu does not go blank.
@@ -675,16 +675,21 @@ One file holds the two 401(k) accounts of one plan. The header has these columns
 | ---------------------------- | ------------------------------------------------------ | ---------------------------------------------- |
 | Employee Contribution        | no ticker, Units 0, Dollars above 0                    | DEPOSIT of the Dollars                         |
 | Investing Saver Contribution | ticker, Dollars below 0, Units above 0, Unit Price > 0 | Buy of the Units                               |
+| Dividend                     | ticker, Dollars above 0, Units 0, no Unit Price        | Dividend of the Dollars, income of the account |
+| Dividend Reinvestment        | the same as Investing Saver Contribution               | Buy of the Units                               |
 | Sell for Fees                | ticker, Dollars above 0, Units below 0, Unit Price > 0 | Sell of the Units                              |
 | Asset Fee                    | no ticker, Units 0, Dollars below 0                    | WITHDRAWAL of the Dollars (described as a fee) |
 
-- **All or nothing.** A missing column, a Transaction Type or Funding Source not in the tables, a row that breaks its rules, a Trade Date that is not a real date, or Units times Unit Price more than $1 + 1% away from Dollars rejects the whole file. Nothing is saved, not even a price. The error names the row (counted from the first data row) and the field, and lists at most 10 rows. A file with no matching account for a Funding Source in it is also rejected.
+- **The rows that it knows go in, and the rest are listed** (decision from Fadee, 2026-12-23). These rows are left out: a Transaction Type or Funding Source not in the tables, a row that breaks its rules, a Trade Date that is not a real date, and Units times Unit Price more than $1 + 1% away from Dollars. The page lists them as "These rows are not imported", before the save and in its result, also for a file that finds no account, with the row number (counted from the first data row) and the reason. It shows 5 of them and the count of the rest.
+- A row that is left out adds no record, no price and no stand-in, and it does not hold back the rows of the other account. When a later build knows its Transaction Type, the same file adds only that row.
+- **The whole file is refused** when a required column is missing, when it has no data rows, when no row can be read (the reasons name at most 10 rows and count the rest), and when the vault does not have exactly one open account for a Funding Source of a row that can be read. Nothing is saved then, not even a price.
 - **Price of a buy or a sale.** Dollars are exact and Unit Price is rounded to cents, so the saved price is Dollars ÷ Units. The cash the Buy uses then equals the Dollars of the file, and the account's cash returns to 0 after the contribution, the buy, the fee and the sale of units for the fee.
+- **A reinvested dividend** is 2 rows, a Dividend and a Dividend Reinvestment with the same Dollars. Together they leave the cash as it was, add the Units and count as income.
 - **Trade Date** is the date of the record. Settlement Date and Contribution Year must exist but are not read.
-- **Duplicates.** The file has no record id, so each row gets an `externalId` of the funding source, type, date, ticker, Dollars and Units (the parsed numbers, so `$100.00` and `100` give one id), plus its number among identical rows of the file. Reading the same file, a copy that a spreadsheet re-wrote, or a later file that repeats rows, adds nothing twice. Two identical rows in one file both stay. A record that a CSV import wrote can be edited and deleted (only records of an exchange Sync are locked); a deleted row comes back with the next import of a file that has it.
+- **Duplicates.** The file has no record id, so each row gets an `externalId` of the funding source, type, date, ticker, Dollars and Units (the parsed numbers, so `$100.00` and `100` give one id), plus its number among the rows of the file with the same values. The Unit Price is not in the id: rows that differ only there have the same shares, cash and record price, so only their count matters. Reading the same file, a copy that a spreadsheet re-wrote, or a later file that repeats rows, adds nothing twice. Two identical rows in one file both stay. A record that a CSV import wrote can be edited and deleted (only records of an exchange Sync are locked); a deleted row comes back with the next import of a file that has it.
 - **Ledger.** Records of one date run with deposits and buys first, then sales and withdrawals, so a fee sale that is listed before its buy, or a buy that a later import restores, still finds its shares. A Position keeps shares to 6 decimals (a fee sale of 0.037 shares), and a dollar amount to cents.
-- **Funds with no public ticker.** A ticker of 9 letters and digits is a CUSIP. Its price comes from the file: each Buy or Sell writes a point (`date`, `close` = Unit Price) to `priceHistory`, and the market refresh keeps it because Yahoo does not list the symbol. Two different Unit Prices for one fund on one day reject the file. For the look-inside-funds data the import sets `fundOverrides[CUSIP].proxy` when the user has set no override for it: `97184W251` (BlackRock Equity Index, S&P 500) uses `VOO`, `97184W269` (BlackRock EAFE Equity Index) uses `EFA`, `97184X887` (BlackRock Extended Equity Market Index) uses `VXF`. A fund with a public ticker (`FPADX`) uses Yahoo as it is. A CUSIP that is not in this list still imports with its file price; the import then shows a warning that names it, and the user sets a stand-in on the Allocation page.
-- **Accounts the vault needs.** One open Vestwell account per type, as in the first table. The file finds them by itself. A vault with two open accounts of one type, or none, rejects a file that has rows for that funding source.
+- **Funds with no public ticker.** A ticker of 9 letters and digits is a CUSIP. Its price comes from the file: each Buy or Sell (a Dividend has no price) gives the point of its day (`date`, `close` = Unit Price) in `priceHistory`, and the market refresh keeps it because Yahoo does not list the symbol. When the rows of a file give one fund more than one Unit Price on one day, the first one in the file is the point of that day, and every row is still a record (decision from Fadee, 2026-12-23). A point from a later file replaces the saved point of the same day. For the look-inside-funds data the import sets `fundOverrides[CUSIP].proxy` when the user has set no override for it: `97184W251` (BlackRock Equity Index, S&P 500) uses `VOO`, `97184W269` (BlackRock EAFE Equity Index) uses `EFA`, `97184X887` (BlackRock Extended Equity Market Index) uses `VXF`. A fund with a public ticker (`FPADX`) uses Yahoo as it is. A CUSIP that is not in this list still imports with its file price; the import then shows a warning that names it, and the user sets a stand-in on the Allocation page.
+- **Accounts the vault needs.** One open Vestwell account per type, as in the first table. The file finds them by itself. A vault with two open accounts of one type, or none, refuses a file with a row for that funding source that can be read.
 
 ## 19. Screens and insurance limits
 
@@ -765,6 +770,9 @@ A Schwab "Security Transfer" row holds no cost. Its rules:
 
 - Identical rows count. When a file holds a row 2 times and the account has it 1 time, the import adds 1. A repeat import adds nothing. Records typed by hand are not compared.
 - A security transfer matches a saved one by date, symbol and signed quantity, so an answer or a typed cost changes nothing. A `Buy` that an older build saved for a cash-only row matches its new form.
+- **Schwab charges**: a `Foreign Tax Paid` or `ADR Mgmt Fee` row takes its amount out of the cash of the account, as a `WITHDRAWAL`. A positive amount is a refund and becomes a `DEPOSIT`. The row keeps its symbol, and it changes no share, lot or Position. The dividend of that day keeps its full amount, so the income totals do not change.
+- The description of a charge starts with the action of the row: `Foreign Tax Paid: SAMPLE HLDGS CORP F`. The Transactions page shows it. A charge row with no amount is an error with its row number.
+- The import refuses each action that the app does not know, and names it. A new action needs its own rule.
 
 ### 20.5 T-bills
 
@@ -960,3 +968,30 @@ At 360 px the bottom bar holds Net worth, Allocation, Investments and Crypto, an
 - **Size, 2026-12-22.** A made-up file of about 14 MB with 5,000 records, 3 files with more than 5,000 rows, a production build in Chromium, 4 runs: the drop took 56 to 63 ms and the save 191 to 226 ms. The longest block of the page was 137 ms. `e2e/update-page.e2e.ts` measures it.
 - An Optum import in the build before this stage counts the shares of a fund with a saved ticker twice. This can happen only on a device that still runs that build.
 - A record from a file has the time of midnight in the time zone of the device. The same file on a device in another time zone does not match those records. It was so before this stage.
+
+## 23. Income charts
+
+Decision from Fadee (2026-12-23): one chart had a series for each account and each type of income, and with 13 accounts nobody could read it. The Investments page has 3 charts in its place. `utils/incomeCharts.ts` makes their data, `utils/yearBars.ts` places the bars and the labels, and `components/charts/YearBarsChart.vue` draws them.
+
+1. **Income by year**: one bar for each year, with dividends and interest stacked.
+2. **Dividends by account**: one bar for each year, stacked by account.
+3. **Interest by account**: the same for interest.
+
+### 23.1 Rules
+
+- The 3 charts have the same years, from the first to the last year with income. A year with no income in between keeps its place.
+- Every year stays on the chart. With less space the bars get thinner. The totals above the bars show only when all of them fit, and year labels that would touch are left out. The last year always has its label. A bar has no numbers in it.
+- A chart by account gives 5 accounts a color: those with the highest amount in any one year of that chart. A new, large account thus has a color in its first year. The others are one gray part, "N other accounts".
+- The colors are `--chart-0`, `1`, `2`, `4`, `3`, from the bottom of a bar to its top. Neighbors in this order stay apart for a color-blind reader in both themes. The order 0 to 4 does not pass in the light theme. When an account has no income in a year, 2 other colors can touch in that bar. A gap of 2 px keeps those parts apart, when the upper part is higher than 4 px.
+- An account with a color in both charts has the same color in both. One color can stand for one account in the dividends chart and for another in the interest chart, because there are only 5.
+- A selected account keeps the color that it has beside the others. A chart by account has no legend when one account is selected, or when the page has only one. When only one of several accounts has income, the legend names it.
+- The legend is below the chart and takes no space from the bars.
+- A part of a bar that is thinner than half a pixel is not drawn. The box of the year has its amount.
+
+### 23.2 The box of a year
+
+- It opens when the pointer is over a year, on a tap, and with the arrow keys. Escape, or a tap outside the chart, closes it.
+- Income by year: the total, dividends, interest, the 6 largest accounts, and one line for the others.
+- By account: the total and the 10 largest accounts of that year with their colors, also those in the gray part, and one line for the others.
+- It is beside its year. On a narrow screen it is below the bars. It moves up or down to stay inside the part of the page that shows.
+- An account name is text that the user types, so it is never read as HTML.

@@ -89,6 +89,53 @@ describe('applyImport', () => {
   })
 })
 
+describe('foreign tax and ADR fees in a Schwab file', () => {
+  const PURCHASE = '03/02/2026,Buy,SMPL,SAMPLE HLDGS CORP F,10,$10.00,,-$100.00'
+  const DIVIDEND = '03/05/2026,Qualified Dividend,SMPL,SAMPLE HLDGS CORP F,,,,$4.20'
+  const TAX = '03/05/2026,Foreign Tax Paid,SMPL,SAMPLE HLDGS CORP F,,,,-$0.31'
+  const FEE = '03/05/2026,ADR Mgmt Fee,SMPL,SAMPLE HLDGS CORP F,,,,-$0.20'
+  const start = () => calculated(stockPayload([deposit(500, at('1/5/2026'))]))
+  const income = (p: VaultPayload) => p.dividends.reduce((sum, record) => sum + record.amount, 0)
+
+  it('adds only the charges when the rest of the file is in the account, and nothing after that', async () => {
+    const before = save(start(), [await staged('f1', schwab(PURCHASE, DIVIDEND))]).p
+    const file = await staged('f1', schwab(PURCHASE, DIVIDEND, TAX, FEE))
+    const { p, plan } = save(before, [file])
+
+    expect(plan.files[0]!.added.map((tx) => [tx.type, tx.symbol, tx.description, tx.price])).toEqual([
+      [TransactionType.WITHDRAWAL, 'SMPL', 'Foreign Tax Paid: SAMPLE HLDGS CORP F', 0.31],
+      [TransactionType.WITHDRAWAL, 'SMPL', 'ADR Mgmt Fee: SAMPLE HLDGS CORP F', 0.2],
+    ])
+    expect(account(before, 'acc1').cashBalance).toBe(404.2)
+    expect(account(p, 'acc1').cashBalance).toBe(403.69)
+    expect(shares(p)).toEqual({ SMPL: 10 })
+    expect([income(before), income(p)]).toEqual([4.2, 4.2])
+    expect(save(p, [file]).plan.files[0]!.added).toEqual([])
+  })
+
+  it('counts 2 charges of the same amount on one day as 2', async () => {
+    const file = await staged('f1', schwab(TAX, TAX, FEE.replace('0.20', '0.31')))
+    const { p } = save(start(), [file])
+    expect(account(p, 'acc1').cashBalance).toBe(499.07)
+    expect(save(p, [file]).plan.files[0]!.added).toEqual([])
+  })
+
+  it('puts a refund back into the cash', async () => {
+    const { p } = save(start(), [await staged('f1', schwab(TAX, TAX.replace('-$0.31', '$0.31')))])
+    expect(p.transactions.slice(1).map((tx) => tx.type)).toEqual([TransactionType.WITHDRAWAL, TransactionType.DEPOSIT])
+    expect(account(p, 'acc1').cashBalance).toBe(500)
+  })
+
+  it('asks for no price of a symbol that has only charges', async () => {
+    expect(save(start(), [await staged('f1', schwab(TAX, FEE))]).symbols).toEqual([])
+  })
+
+  it('still names an action that it does not know', async () => {
+    const file = await staged('f1', schwab(TAX, TAX.replace('Foreign Tax Paid', 'Foreign Tax Reclaim Fee')))
+    expect(save(start(), [file]).p.lastSyncSummary?.errors).toEqual(['f1.csv, Row 2: Unsupported transaction type: Foreign Tax Reclaim Fee'])
+  })
+})
+
 describe('a Vestwell file', () => {
   const trad = stockAccount('trad', { bank: Bank.VESTWELL, type: AccountType.TRADITIONAL401K })
   const FILE = vestwell('Investing Saver Contribution,97184W251,Sample Fund,-$40.00,4.000,$10.00,03/02/2026,03/02/2026,2026,Salary Deferral')

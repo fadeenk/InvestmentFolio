@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useFundDataStore } from '~/stores/fundData.store'
+import { useSyncStore } from '~/stores/sync.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
@@ -8,7 +8,7 @@ import { buildBreakdowns } from '~/utils/allocation'
 import { formatCurrency } from '~/utils/format'
 
 const vault = useVaultStore()
-const funds = useFundDataStore()
+const sync = useSyncStore()
 const ui = useUiStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
@@ -19,17 +19,9 @@ const needsClass = computed(() => (breakdowns.value?.funds ?? []).filter((f) => 
 
 const dataLine = computed(() => {
   const oldest = breakdowns.value?.oldestFundData
-  if (funds.isRefreshing) return 'Reading fund data…'
-  if (!oldest) return 'No fund data yet. Press "Refresh fund data" to read it from Yahoo.'
-  return `Fund data as of ${ui.formatDate(oldest.slice(0, 10))} (the oldest in use). It is saved for 30 days.`
-})
-
-const summaryLine = computed(() => {
-  const s = funds.lastSummary
-  if (!s) return null
-  const parts = [`${s.updated} read`]
-  if (s.notFound.length > 0) parts.push(`${s.notFound.length} not listed by Yahoo (${s.notFound.join(', ')})`)
-  return parts.join(', ')
+  if (sync.sources.some((source) => source.id === 'funds' && source.state === 'reading')) return 'Reading fund data…'
+  if (!oldest) return 'No fund data yet. Press Sync at the top to read it from Yahoo.'
+  return `Fund data as of ${ui.formatDate(oldest.slice(0, 10))} (the oldest in use). A Sync reads it again after 30 days.`
 })
 </script>
 
@@ -68,24 +60,6 @@ const summaryLine = computed(() => {
             @click="investableOnly = true"
           />
           <UButton
-            :label="funds.isRefreshing ? 'Reading…' : 'Refresh fund data'"
-            icon="i-lucide-refresh-cw"
-            size="xs"
-            color="primary"
-            :disabled="funds.isRefreshing"
-            data-testid="refresh-fund-data"
-            @click="funds.refreshFundData()"
-          />
-          <UButton
-            label="Read all again"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :disabled="funds.isRefreshing"
-            data-testid="refresh-fund-data-all"
-            @click="funds.refreshFundData(true)"
-          />
-          <UButton
             v-if="vault.hasUnsavedChanges"
             label="Save vault now"
             icon="i-lucide-save"
@@ -98,15 +72,6 @@ const summaryLine = computed(() => {
         </div>
       </div>
 
-      <p
-        v-if="funds.lastError"
-        role="alert"
-        class="rounded-sm border border-[var(--color-signal-red)]/30 bg-[var(--color-signal-red)]/10 px-3 py-2 text-xs text-[var(--color-signal-red)]"
-      >
-        {{ funds.lastError }}
-      </p>
-      <p v-if="summaryLine" role="status" class="text-xs text-(--ui-text-muted)">{{ summaryLine }}</p>
-
       <div
         v-if="needsClass.length > 0 || breakdowns.unclassifiedValue >= 0.5"
         class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-4 py-3"
@@ -114,7 +79,7 @@ const summaryLine = computed(() => {
       >
         <p class="text-sm text-(--ui-text)">{{ formatCurrency(breakdowns.unclassifiedValue) }} has no class yet.</p>
         <p v-if="needsClass.length > 0" class="mt-1 text-xs text-(--ui-text-muted)">
-          Press "Refresh fund data", or edit these holdings below:
+          Press Sync at the top, or edit these holdings below:
           <span v-for="(fund, i) in needsClass" :key="fund.symbol" class="font-[var(--font-mono)] text-(--ui-text)">
             {{ i > 0 ? ', ' : '' }}{{ fund.symbol }}
           </span>

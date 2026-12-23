@@ -1,24 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useCryptoStore } from '~/stores/crypto.store'
-import type { ConnectionResult } from '~/stores/crypto.store'
+import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
+import type { ConnectionResult } from '~/utils/exchangeRecords'
 
 const vault = useVaultStore()
 const crypto = useCryptoStore()
+const sync = useSyncStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
-const canSync = computed(() => crypto.connections.length > 0 && !crypto.isSyncing)
+const result = computed(() => sync.lastExchangeResult)
 
-function skippedText(result: ConnectionResult): string {
-  const entries = Object.entries(result.skipped)
+function skippedText(connection: ConnectionResult): string {
+  const entries = Object.entries(connection.skipped)
   if (entries.length === 0) return ''
   return `, skipped ${entries.map(([reason, count]) => `${count} ${reason}`).join(', ')}`
-}
-
-async function refreshPrices(): Promise<void> {
-  await crypto.refreshPrices()
 }
 </script>
 
@@ -38,58 +36,30 @@ async function refreshPrices(): Promise<void> {
         <p class="text-xs text-(--ui-text-muted)">
           Sync reads new records from Coinbase and Etherscan. Each key is used only in this browser and sent through the Worker, which keeps nothing.
         </p>
-        <div class="flex flex-wrap gap-2">
-          <UButton
-            :label="crypto.isSyncing ? 'Syncing…' : 'Sync'"
-            icon="i-lucide-refresh-cw"
-            size="xs"
-            color="primary"
-            :disabled="!canSync"
-            @click="crypto.syncAll()"
-          />
-          <UButton
-            :label="crypto.isRefreshingPrices ? 'Reading prices…' : 'Refresh prices'"
-            icon="i-lucide-trending-up"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :disabled="crypto.isRefreshingPrices || crypto.isSyncing"
-            @click="refreshPrices"
-          />
-          <UButton label="Tax report" icon="i-lucide-file-text" size="xs" color="neutral" variant="outline" to="/crypto/tax" />
-        </div>
+        <UButton label="Tax report" icon="i-lucide-file-text" size="xs" color="neutral" variant="outline" to="/crypto/tax" />
       </div>
 
-      <p v-if="crypto.progress" class="text-xs text-(--ui-text-muted)" role="status">{{ crypto.progress }}</p>
-      <p
-        v-if="crypto.lastError"
-        role="alert"
-        class="rounded-sm border border-[var(--color-signal-red)]/30 bg-[var(--color-signal-red)]/10 px-3 py-2 text-xs text-[var(--color-signal-red)]"
-      >
-        {{ crypto.lastError }}
-      </p>
-
-      <section v-if="crypto.lastResult" class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-3" data-testid="sync-result">
+      <section v-if="result" class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-3" data-testid="sync-result">
         <h2 class="text-2xs mb-2 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Last Sync</h2>
         <ul class="space-y-1 text-xs text-(--ui-text)">
-          <li v-for="result in crypto.lastResult.connections" :key="result.connectionId">
-            {{ result.accountName }} ({{ result.provider }}):
-            <template v-if="result.error">failed. {{ result.error }}</template>
+          <li v-for="row in result.connections" :key="row.connectionId">
+            {{ row.accountName }} ({{ row.provider }}):
+            <template v-if="row.error">failed. {{ row.error }}</template>
             <template v-else>
-              {{ result.added }} added, {{ result.duplicates }} already in the file<template v-if="result.updated > 0">, {{ result.updated }} updated</template
-              >{{ skippedText(result) }}<template v-if="result.uncategorized > 0">, {{ result.uncategorized }} uncategorized: check</template
-              ><template v-if="result.withoutPrice > 0">, {{ result.withoutPrice }} with no USD price</template>
+              {{ row.added }} added, {{ row.duplicates }} already in the file<template v-if="row.updated > 0">, {{ row.updated }} updated</template
+              >{{ skippedText(row) }}<template v-if="row.uncategorized > 0">, {{ row.uncategorized }} uncategorized: check</template
+              ><template v-if="row.withoutPrice > 0">, {{ row.withoutPrice }} with no USD price</template>
             </template>
           </li>
         </ul>
-        <p v-if="crypto.lastResult.transfersLinked > 0" class="mt-2 text-xs text-(--ui-text-muted)">
-          {{ crypto.lastResult.transfersLinked }} transfer(s) between your own wallets were matched. They move cost and have no gain.
+        <p v-if="result.transfersLinked > 0" class="mt-2 text-xs text-(--ui-text-muted)">
+          {{ result.transfersLinked }} transfer(s) between your own wallets were matched. They move cost and have no gain.
         </p>
-        <p v-if="crypto.lastResult.priceFailedCoins.length > 0" class="mt-2 text-xs text-[var(--color-signal-red)]">
-          Could not read the price of {{ crypto.lastResult.priceFailedCoins.join(', ') }} (a rate limit or a network error). Press Sync again.
+        <p v-if="result.priceFailedCoins.length > 0" class="mt-2 text-xs text-[var(--color-signal-red)]">
+          Could not read the price of {{ result.priceFailedCoins.join(', ') }} (a rate limit or a network error). Press "Try again" at the top.
         </p>
-        <p v-if="crypto.lastResult.unlistedCoins.length > 0" class="mt-2 text-xs text-(--ui-text-muted)">
-          Yahoo has no price for {{ crypto.lastResult.unlistedCoins.join(', ') }}. They use the prices of your own trades.
+        <p v-if="result.unlistedCoins.length > 0" class="mt-2 text-xs text-(--ui-text-muted)">
+          Yahoo has no price for {{ result.unlistedCoins.join(', ') }}. They use the prices of your own trades.
         </p>
       </section>
 

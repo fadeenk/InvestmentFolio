@@ -27,7 +27,7 @@ const stubs = {
     props: ['modelValue', 'label'],
     emits: ['update:modelValue'],
     template:
-      '<label data-testid="show-closed"><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
+      '<label :data-testid="label.startsWith(\'Show closed\') ? \'show-closed\' : undefined"><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
   },
   AccountFilter: {
     props: ['items', 'closedCount'],

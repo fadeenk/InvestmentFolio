@@ -1,8 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { useMarketStore } from '~/stores/market.store'
+import { useSyncStore } from '~/stores/sync.store'
 import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TransactionType, AssetKind, ValuationMode } from '~/types/enums'
 import { TermType } from '~/types/vault'
 
@@ -134,17 +134,13 @@ describe('positions store dedupe', () => {
     expect(store.allPositions).toHaveLength(2)
   })
 
-  it('rebuildLedger triggers ledger recalculation and market refresh', async () => {
+  it('rebuildLedger recalculates the ledger and starts a Sync', async () => {
     initVault()
     const store = useDataStore()
-    const marketStore = useMarketStore()
-    let refreshCalled = false
-    marketStore.refreshMarketData = async () => {
-      refreshCalled = true
-    }
+    const start = vi.spyOn(useSyncStore(), 'start').mockResolvedValue()
 
     await store.rebuildLedger()
-    expect(refreshCalled).toBe(true)
+    expect(start).toHaveBeenCalledOnce()
   })
 
   it('scopes portfolioSummary YTD realized and income to the selected account', () => {

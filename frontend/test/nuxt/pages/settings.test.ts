@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '~/pages/settings.vue'
+import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { useDataStore } from '~/stores/data.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
@@ -58,6 +59,11 @@ function mountPage() {
           emits: ['click'],
           template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
         },
+        USwitch: {
+          props: ['modelValue', 'label'],
+          emits: ['update:modelValue'],
+          template: '<input type="checkbox" :aria-label="label" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />',
+        },
         USelect: {
           props: ['modelValue', 'items', 'value'],
           template:
@@ -92,6 +98,31 @@ describe('settings page', () => {
     expect(text).toContain('Vault management')
     expect(text).toContain('Display preferences')
     expect(text).toContain('Change passphrase')
+  })
+
+  it('has the switch for a Sync on open: on when the file says nothing, and saved in the file', async () => {
+    const vault = useVaultStore()
+    const wrapper = mountPage()
+    const toggle = () => wrapper.find<HTMLInputElement>('[aria-label="Sync when I open the file"]')
+    expect(toggle().element.checked).toBe(true)
+
+    await toggle().setValue(false)
+    expect(vault.payload!.syncOnOpen).toBe(false)
+    expect(vault.hasUnsavedChanges).toBe(true)
+
+    await toggle().setValue(true)
+    expect(vault.payload!.syncOnOpen).toBe(true)
+  })
+
+  it('reads all fund data again on request, and has no price button', async () => {
+    const sync = useSyncStore()
+    sync.readAllFundData = vi.fn()
+    const wrapper = mountPage()
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels).not.toContain('Refresh Prices')
+
+    await wrapper.findAll('button')[labels.indexOf('Read all fund data again')]!.trigger('click')
+    expect(sync.readAllFundData).toHaveBeenCalledTimes(1)
   })
 
   it('says which lot a sale uses, and offers no choice that does nothing', () => {
@@ -186,6 +217,8 @@ describe('settings page', () => {
       { id: 'x1', provider: 'coinbase', accountId: 'c1', lastSyncedAt: null, startDate: null, keyName: 'organizations/o/apiKeys/k', privateKey: 'PEM' },
     ]
     vault.payload!.worthlessCoins = ['ABC']
+    vault.payload!.lastFullSyncAt = '2026-01-01T10:00:00.000Z'
+    const reset = vi.spyOn(useSyncStore(), 'reset')
 
     const wrapper = mountPage()
     await wrapper
@@ -196,6 +229,9 @@ describe('settings page', () => {
     expect(vault.payload!.exchangeConnections).toEqual([])
     expect(vault.payload!.worthlessCoins).toEqual([])
     expect(vault.payload!.closedLots).toEqual([])
+    expect(vault.payload!.lastFullSyncAt).toBeUndefined()
+    // A running Sync would put the deleted records back.
+    expect(reset).toHaveBeenCalledTimes(1)
   })
 
   it('triggers rebuildLedger on confirmation', async () => {

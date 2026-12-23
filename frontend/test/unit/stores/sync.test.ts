@@ -1,459 +1,445 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useCryptoStore } from '~/stores/crypto.store'
 import { useDataStore } from '~/stores/data.store'
+import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useSyncStore } from '~/stores/sync.store'
-import { useUiStore } from '~/stores/ui'
+import type { SyncOptions } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AccountType, AssetKind, AssetType, Bank, CostBasisMethod, DateFormat, ImportSource, Theme, TransactionType, ValuationMode } from '~/types/enums'
-import { SyncStatus } from '~/types/vault'
+import { AssetKind, AssetType, Metal, TransactionType, WeightUnit } from '~/types/enums'
+import { VaultStatus } from '~/types/vault'
+import type { Account, Transaction, VaultPayload } from '~/types/vault'
+import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
+import { addDays, todayISO } from '~/utils/netWorth'
+import { profile } from '../../helpers/allocation'
+import { coinbaseRecord } from '../../helpers/coinbase'
+import { BUY, cryptoAccount, cryptoTx } from '../../helpers/crypto'
+import { buy, deposit, sell, stockAccount, stockPayload } from '../../helpers/stock'
+import { WORKER_URL, fakeWorker, setWorkerUrl } from '../../helpers/worker'
+import type { FakeServices } from '../../helpers/worker'
 
-function initVault(bank: Bank): void {
-  const vaultStore = useVaultStore()
-  const now = new Date().toISOString()
+// A throwaway key made for each run. Nothing here is a real key.
+const PRIVATE_KEY = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'sec1', format: 'pem' }) as string
+const TODAY = todayISO()
+const YESTERDAY = addDays(TODAY, -1)
+const FAST: SyncOptions = { delayMs: 0, retryDelayMs: 0 }
 
-  vaultStore.payload = {
-    schemaVersion: 5,
-    createdAt: now,
-    lastSyncedAt: null,
-    owners: [{ id: 'owner-me', name: 'Me' }],
-    debts: [],
-    valuations: [],
-    assets: [
-      {
-        id: 'acc-1',
-        kind: AssetKind.Investment,
-        ownerId: 'owner-me',
-        sharePct: 100,
-        investable: true,
-        valuationMode: ValuationMode.Calculated,
-        currency: 'USD',
-        closedOn: null,
-        notes: '',
-        bank,
-        type: AccountType.BROKERAGE,
-        displayName: `${bank} Account`,
-        accountNumber: '1234',
-        currentBalance: 0,
-        cashBalance: 0,
-        lastUpdatedAt: now,
-        isActive: true,
-      },
-    ],
-    transactions: [],
-    positions: [],
-    taxLots: [],
-    closedLots: [],
-    dividends: [],
-    priceHistory: {},
-    lastSyncSummary: null,
-    afterTaxSettings: { longTermRatePct: 15, shortTermRatePct: 24, incomeRatePct: 22, propertySaleCostPct: 8 },
-    reminderDays: { property: 90, vehicle: 180, 'private-investment': 180, 'lent-out': 90 },
-    exchangeConnections: [],
-    worthlessCoins: [],
-    fundData: {},
-    fundOverrides: {},
-    metadata: {
-      displayPreferences: {
-        theme: Theme.SYSTEM,
-        currencyFormat: 'USD',
-        dateFormat: DateFormat.MM_DD_YYYY,
-        defaultAccountFilter: null,
-        defaultCostBasisMethod: CostBasisMethod.FIFO,
-        defaultTimeRange: 'YTD',
-      },
-      costBasisMethodByAccount: {},
-      lastSavedAt: null,
-    },
-  }
+/** Daily closes of the last `days` days. */
+function closes(close: number, days = 40): Array<{ date: string; close: number }> {
+  return Array.from({ length: days + 1 }, (_, i) => ({ date: addDays(TODAY, i - days), close }))
 }
 
-describe('sync store csv import schemas', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-  })
-
-  it('imports OTHER account csv format', async () => {
-    initVault(Bank.OTHER)
-    const store = useSyncStore()
-
-    const csv = ['Date,type,action,symbol,amount,price,fees,total', '2026-06-01,BUY,BUY,AAPL,2,190.50,1.25,382.25'].join('\n')
-
-    const result = await store.importCsv(new File([csv], 'other.csv', { type: 'text/csv' }), 'acc-1')
-
-    expect(result.errors).toEqual([])
-    expect(result.added).toBe(1)
-
-    const tx = useVaultStore().payload?.transactions[0]
-    expect(tx?.type).toBe(TransactionType.Buy)
-    expect(tx?.symbol).toBe('AAPL')
-    expect(tx?.quantity).toBe(2)
-    expect(tx?.price).toBe(190.5)
-    expect(tx?.fees).toBe(1.25)
-  })
-
-  it('imports OPTUM account csv format', async () => {
-    initVault(Bank.OPTUM)
-    const store = useSyncStore()
-
-    const csv = ['Date,Transaction type,Requested action,Amount,Fund name,Shares,Share price', '2026-06-01,Contribution,BUY,200.00,VTSAX,1.5,133.33'].join('\n')
-
-    const result = await store.importCsv(new File([csv], 'optum.csv', { type: 'text/csv' }), 'acc-1')
-
-    expect(result.errors).toEqual([])
-    expect(result.added).toBe(1)
-
-    const tx = useVaultStore().payload?.transactions[0]
-    expect(tx?.type).toBe(TransactionType.Buy)
-    expect(tx?.symbol).toBe('VTSAX')
-    expect(tx?.quantity).toBe(1.5)
-    expect(tx?.price).toBe(133.33)
-    expect(tx?.fees).toBe(0)
-  })
-
-  it('imports an Optum dividend-reinvestment pair as Buy + Dividend', async () => {
-    initVault(Bank.OPTUM)
-    const store = useSyncStore()
-
-    const csv = [
-      'Date,Transaction type,Requested action,Amount,Fund name,Shares,Share price',
-      '9/28/2026,PURCHASE OF SHARES,DIVIDEND RECEIVED,$28.89,Vanguard 500 Index - A,0.041,$708.94',
-      '9/28/2026,CASH RECEIPT,DIVIDEND RECEIVED,$28.89,Vanguard 500 Index - A,0.000,$708.94',
-    ].join('\n')
-
-    const result = await store.importCsv(new File([csv], 'optum-div.csv', { type: 'text/csv' }), 'acc-1')
-
-    expect(result.errors).toEqual([])
-    expect(result.added).toBe(2)
-
-    const txs = useVaultStore().payload?.transactions ?? []
-    expect(txs.map((t) => t.type).sort()).toEqual([TransactionType.Buy, TransactionType.Dividend].sort())
-
-    const dividend = txs.find((t) => t.type === TransactionType.Dividend)
-    expect(dividend?.price).toBe(28.89)
-  })
-
-  it('imports SCHWAB account csv format', async () => {
-    initVault(Bank.SCHWAB)
-    const store = useSyncStore()
-
-    const csv = [
-      '"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"',
-      '"2026-06-01","SELL","MSFT","SELL TRADE","3","420.00","0.65","1260.00"',
-    ].join('\n')
-
-    const result = await store.importCsv(new File([csv], 'schwab.csv', { type: 'text/csv' }), 'acc-1')
-
-    expect(result.errors).toEqual([])
-    expect(result.added).toBe(1)
-
-    const tx = useVaultStore().payload?.transactions[0]
-    expect(tx?.type).toBe(TransactionType.Sell)
-    expect(tx?.symbol).toBe('MSFT')
-    expect(tx?.quantity).toBe(3)
-    expect(tx?.price).toBe(420)
-    expect(tx?.fees).toBe(0.65)
-  })
-
-  it('parses formatted numeric values with commas, currency symbols, and negatives', async () => {
-    initVault(Bank.SCHWAB)
-    const store = useSyncStore()
-
-    const csv = [
-      '"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"',
-      '"2026-06-01","SELL","MSFT","SELL TRADE","30,000","$30000.00","$0.22","-30,000"',
-    ].join('\n')
-
-    const result = await store.importCsv(new File([csv], 'schwab-formatted.csv', { type: 'text/csv' }), 'acc-1')
-
-    expect(result.errors).toEqual([])
-    expect(result.added).toBe(1)
-
-    const tx = useVaultStore().payload?.transactions[0]
-    expect(tx?.quantity).toBe(30000)
-    expect(tx?.price).toBe(30000)
-    expect(tx?.fees).toBe(0.22)
-  })
-
-  describe('Vestwell file', () => {
-    const HEADER = 'Transaction Type,Security Ticker,Security Name,Dollars,Units,Unit Price,Trade Date,Settlement Date,Contribution Year,Funding Source'
-    const FILE = [
-      HEADER,
-      'Employee Contribution,,,$200.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral',
-      'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Employee Roth',
-      'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$200.00,4.000,$50.00,12/05/2026,12/05/2026,2026,Salary Deferral',
-      'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$100.00,2.000,$50.00,12/05/2026,12/05/2026,2026,Employee Roth',
-      'Asset Fee,,,-$1.00,0,,12/06/2026,12/06/2026,2026,Salary Deferral',
-      'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$1.00,-0.020,$50.00,12/06/2026,12/06/2026,2026,Salary Deferral',
-    ].join('\n')
-
-    function initVestwellVault(): void {
-      initVault(Bank.VESTWELL)
-      const payload = useVaultStore().payload!
-      const first = payload.assets[0]!
-      if (first.kind !== AssetKind.Investment) throw new Error('expected an investment account')
-      first.type = AccountType.TRADITIONAL401K
-      payload.assets.push({ ...first, id: 'acc-2', displayName: 'Vestwell Roth', type: AccountType.Roth401K })
-    }
-
-    const importFile = (text: string, accountId = 'acc-1') => useSyncStore().importCsv(new File([text], 'vestwell.csv', { type: 'text/csv' }), accountId)
-
-    beforeEach(() => {
-      setActivePinia(createPinia())
-      initVestwellVault()
-    })
-
-    it('fills both accounts from one file whichever Vestwell account was picked', async () => {
-      const result = await importFile(FILE, 'acc-2')
-
-      expect(result.errors).toEqual([])
-      expect(result.added).toBe(6)
-      const payload = useVaultStore().payload!
-      const byAccount = (id: string) => payload.transactions.filter((t) => t.accountId === id).length
-      expect(byAccount('acc-1')).toBe(4)
-      expect(byAccount('acc-2')).toBe(2)
-    })
-
-    it('builds each account from its own rows, with the cash all invested or paid out', async () => {
-      await importFile(FILE)
-
-      const payload = useVaultStore().payload!
-      const trad = payload.positions.find((p) => p.accountId === 'acc-1')
-      const roth = payload.positions.find((p) => p.accountId === 'acc-2')
-      expect(trad).toMatchObject({ symbol: '97184W251', quantity: 3.98, currentPrice: 50 })
-      expect(roth).toMatchObject({ symbol: '97184W251', quantity: 2, currentPrice: 50 })
-      const accounts = payload.assets.filter((a) => a.kind === AssetKind.Investment)
-      expect(accounts.map((a) => (a.kind === AssetKind.Investment ? a.cashBalance : null))).toEqual([0, 0])
-    })
-
-    it('saves the file price of a fund with no public ticker and a stand-in for its data', async () => {
-      await importFile(FILE)
-
-      const payload = useVaultStore().payload!
-      expect(payload.priceHistory['97184W251']).toEqual([
-        { date: '2026-12-05', close: 50 },
-        { date: '2026-12-06', close: 50 },
-      ])
-      expect(payload.fundOverrides['97184W251']).toEqual({ proxy: 'VOO' })
-    })
-
-    it('keeps a stand-in that the user already chose', async () => {
-      useVaultStore().payload!.fundOverrides['97184W251'] = { proxy: 'SPY' }
-      await importFile(FILE)
-      expect(useVaultStore().payload!.fundOverrides['97184W251']).toEqual({ proxy: 'SPY' })
-    })
-
-    it('adds nothing when the same file is imported again', async () => {
-      await importFile(FILE)
-      const again = await importFile(FILE)
-
-      expect(again.errors).toEqual([])
-      expect(again.added).toBe(0)
-      expect(again.duplicates).toBe(6)
-      expect(useVaultStore().payload!.transactions).toHaveLength(6)
-    })
-
-    it('adds nothing when a spreadsheet re-wrote the amounts of the same file', async () => {
-      await importFile(FILE)
-      const rewritten = FILE.replace(/\$/g, '')
-        .replace(/\.000/g, '')
-        .replace(/\.00(?=,)/g, '')
-      const again = await importFile(rewritten)
-
-      expect(again.errors).toEqual([])
-      expect(again.added).toBe(0)
-      expect(useVaultStore().payload!.transactions).toHaveLength(6)
-    })
-
-    it('keeps 3-decimal units exact when a fee sale of the same day is listed before its buy', async () => {
-      const result = await importFile(
-        [
-          HEADER,
-          'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$0.37,-0.037,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
-          'Asset Fee,,,-$0.37,0,,12/05/2026,12/05/2026,2026,Salary Deferral',
-          'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$101.23,10.123,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
-          'Employee Contribution,,,$101.23,0,,12/05/2026,12/05/2026,2026,Salary Deferral',
-        ].join('\n'),
-      )
-
-      expect(result.errors).toEqual([])
-      const payload = useVaultStore().payload!
-      expect(payload.positions.find((p) => p.accountId === 'acc-1')).toMatchObject({ quantity: 10.086 })
-      const trad = payload.assets.find((a) => a.id === 'acc-1')
-      expect(trad && trad.kind === AssetKind.Investment ? trad.cashBalance : null).toBe(0)
-    })
-
-    it('lets the user delete an imported row, and an import brings it back', async () => {
-      await importFile(FILE)
-      const data = useDataStore()
-      const row = useVaultStore().payload!.transactions[0]!
-
-      data.deleteTransaction(row.id)
-      expect(useVaultStore().payload!.transactions).toHaveLength(5)
-
-      const again = await importFile(FILE)
-      expect(again.added).toBe(1)
-    })
-
-    it('keeps rows that an exchange Sync wrote locked', () => {
-      const data = useDataStore()
-      const payload = useVaultStore().payload!
-      payload.transactions.push({
-        id: 'tx-sync',
-        externalId: 'cb-1',
-        accountId: 'acc-1',
-        type: TransactionType.Buy,
-        assetType: AssetType.Crypto,
-        symbol: 'BTC',
-        description: '',
-        quantity: 1,
-        price: 1,
-        date: '2026-12-05T00:00:00.000Z',
-        fees: 0,
-        importSource: ImportSource.COINBASE_SYNC,
-        importedAt: '2026-12-05T00:00:00.000Z',
-        notes: null,
-        matchedLotIds: [],
-      })
-
-      expect(() => data.deleteTransaction('tx-sync')).toThrow('API-synced')
-      expect(() => data.updateTransaction('tx-sync', { quantity: 2 })).toThrow('API-synced')
-    })
-
-    it('lets the user edit an imported row', async () => {
-      await importFile(FILE)
-      const buy = useVaultStore().payload!.transactions.find((t) => t.type === TransactionType.Buy)!
-
-      useDataStore().updateTransaction(buy.id, { notes: 'checked' })
-
-      expect(useVaultStore().payload!.transactions.find((t) => t.id === buy.id)?.notes).toBe('checked')
-    })
-
-    it('keeps the fee shares out of the position when a deleted same-day buy comes back with the next import', async () => {
-      const file = [
-        HEADER,
-        'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$0.37,-0.037,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
-        'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$101.23,10.123,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
-      ].join('\n')
-      await importFile(file)
-      const payload = useVaultStore().payload!
-      useDataStore().deleteTransaction(payload.transactions.find((t) => t.type === TransactionType.Buy)!.id)
-
-      await importFile(file)
-
-      expect(useVaultStore().payload!.positions.find((p) => p.accountId === 'acc-1')).toMatchObject({ quantity: 10.086 })
-    })
-
-    it('warns about a fund with no stand-in, and not once the user has set one', async () => {
-      const row = 'Investing Saver Contribution,12345A678,Sample Trust Fund,-$40.00,4.000,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral'
-      await importFile([HEADER, row].join('\n'))
-      expect(useUiStore().banner).toMatchObject({ type: 'warning' })
-      expect(useUiStore().banner?.message).toContain('12345A678')
-
-      useUiStore().clearBanner()
-      useVaultStore().payload!.fundOverrides['12345A678'] = { proxy: 'VTI' }
-      await importFile([HEADER, row.replace('12/05/2026,12/05/2026', '12/06/2026,12/06/2026')].join('\n'))
-      expect(useUiStore().banner).toMatchObject({ type: 'success' })
-    })
-
-    it('keeps two identical rows of one file', async () => {
-      const row = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
-      const result = await importFile([HEADER, row, row].join('\n'))
-      expect(result.added).toBe(2)
-    })
-
-    it('rejects a file with a missing column and changes nothing', async () => {
-      const before = JSON.stringify(useVaultStore().payload)
-      const result = await importFile(FILE.replace('Funding Source', 'Source'))
-
-      expect(result.added).toBe(0)
-      expect(result.errors[0]).toContain('Funding Source')
-      expect(JSON.stringify(useVaultStore().payload)).toBe(before)
-    })
-
-    it('rejects the whole file for one bad row and changes nothing', async () => {
-      const before = JSON.stringify(useVaultStore().payload)
-      const result = await importFile(`${FILE}\nEmployer Match,,,$5.00,0,,12/07/2026,12/07/2026,2026,Salary Deferral`)
-
-      expect(result.added).toBe(0)
-      expect(result.errors).toHaveLength(1)
-      expect(result.errors[0]).toContain('Row 7')
-      expect(JSON.stringify(useVaultStore().payload)).toBe(before)
-    })
-
-    it('leaves the import status as an error after a rejected file, not as importing', async () => {
-      const store = useSyncStore()
-      await importFile('Dollars\n1')
-      expect(store.isSyncing).toBe(false)
-      expect(store.lastError).toContain('Missing required column')
-    })
-  })
-
-  it('validates required columns for account bank format', async () => {
-    initVault(Bank.OPTUM)
-    const store = useSyncStore()
-
-    const csv = ['Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount', '2026-06-01,BUY,AAPL,BUY,1,100,0,100'].join('\n')
-
-    const result = await store.importCsv(new File([csv], 'wrong.csv', { type: 'text/csv' }), 'acc-1')
-
-    expect(result.added).toBe(0)
-    expect(result.errors[0]).toContain('Missing required CSV columns')
-    expect(result.errors[0]).toContain('transaction type')
-    expect(result.errors[0]).toContain('requested action')
-    expect(result.errors[0]).toContain('fund name')
-    expect(result.errors[0]).toContain('shares')
-    expect(result.errors[0]).toContain('share price')
-  })
-
-  it('imports a Schwab file with shares that moved, cash and a T-bill, and adds nothing the second time', async () => {
-    initVault(Bank.SCHWAB)
-    const store = useSyncStore()
-    const csv = [
-      'Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
-      '02/10/2026,Security Transfer,ABCD,SAMPLE COMPANY,"1,250",,,',
-      '02/11/2026,Security Transfer,ABCD,SAMPLE COMPANY,-250,,,',
-      '02/12/2026,Security Transfer,,SAMPLE CASH,,,,$500.00',
-      '02/13/2026,Security Transfer,,SAMPLE NOTE,,,,',
-      '02/16/2026,Buy,912797ZZ9,US TREASURY BILL26 U S T BILL DUE 07/01/26,"10,000",98.00,,"-$9,800.00"',
-      '02/17/2026,Sell,912797ZZ9,US TREASURY BILL26 U S T BILL DUE 07/01/26,"5,000",0.985,,"$4,925.00"',
-      '02/18/2026,Security Transfer,,NO SYMBOL,12,,,',
-    ].join('\n')
-    const file = () => new File([csv], 'schwab.csv', { type: 'text/csv' })
-
-    const result = await store.importCsv(file(), 'acc-1')
-
-    expect(result).toMatchObject({ added: 5, duplicates: 0 })
-    expect(result.errors).toHaveLength(1)
-    const payload = useVaultStore().payload!
-    expect(payload.transactions.map((t) => [t.type, t.quantity, t.price, Boolean(t.securityTransfer)])).toEqual([
-      [TransactionType.TRANSFER_IN, 1250, 0, true],
-      [TransactionType.TRANSFER_OUT, -250, 0, true],
-      [TransactionType.TRANSFER_IN, null, 500, false],
-      [TransactionType.Buy, 10000, 0.98, false],
-      [TransactionType.Sell, 5000, 0.985, false],
-    ])
-    expect(payload.positions.map((p) => [p.symbol, p.quantity])).toEqual([
-      ['ABCD', 1000],
-      ['912797ZZ9', 5000],
-    ])
-
-    payload.transactions[0]!.securityTransfer = { sameShares: false, costBasis: 20000, acquiredOn: '2021-05-04' }
-    expect(await store.importCsv(file(), 'acc-1')).toMatchObject({ added: 0, duplicates: 5 })
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+
+function open(transactions: Transaction[] = [buy(10, 100, YESTERDAY)], overrides: Partial<VaultPayload> = {}) {
+  setActivePinia(createPinia())
+  const vault = useVaultStore()
+  const payload = stockPayload(transactions, { assets: [stockAccount(), cryptoAccount('w1', 'Sample exchange')], ...overrides })
+  recalculateDerivedDataFromTransactions(payload)
+  vault.payload = payload
+  vault.status = VaultStatus.UNLOCKED
+  const sync = useSyncStore()
+  const log: string[] = []
+  const run = (services: FakeServices, how: 'start' | 'startIfDue' | 'retryFailed' | 'readAllFundData' = 'start') =>
+    sync[how]({ ...FAST, fetchImpl: fakeWorker(services, log) })
+  return { vault, sync, log, run }
+}
+
+function addCoinbase(): string {
+  return useCryptoStore().addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
+}
+
+const stockAccountOf = (p: VaultPayload) => p.assets.find((a) => a.id === 'acc1') as Account
+
+const FUND = { profiles: [profile({ symbol: 'ABCD' })] }
+const STOCK: FakeServices = { history: { ABCD: closes(110) }, price: { ABCD: 112 }, fund: FUND }
+
+beforeEach(() => setWorkerUrl(WORKER_URL))
+afterEach(() => {
+  setWorkerUrl(null)
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('when a Sync starts', () => {
+  it('starts on open when no full Sync is known', async () => {
+    const { log, run } = open()
+    await run(STOCK, 'startIfDue')
+    expect(log).toContain('history ABCD 1mo')
   })
 
   it.each([
-    ['a file with no data rows', 'Date,Action,Symbol', 'data rows'],
-    ['a file with a missing column', 'Date,Action\n2026-06-01,BUY', 'Missing required CSV columns'],
-  ])('ends the import as an error after %s, so the next import can start', async (_name, csv, message) => {
-    initVault(Bank.SCHWAB)
-    const store = useSyncStore()
+    [14, false],
+    [16, true],
+    [-5, true],
+  ])('with a last full Sync %i minutes ago, starting is %s', async (minutes, starts) => {
+    const { sync, log, run } = open(undefined, { lastFullSyncAt: minutesAgo(minutes) })
+    await run(STOCK, 'startIfDue')
+    expect(log.length > 0).toBe(starts)
+    expect(sync.view).toBe('fresh')
+  })
 
-    const result = await store.importCsv(new File([csv], 'bad.csv', { type: 'text/csv' }), 'acc-1')
+  it('does not start when the switch is off, but the button starts it', async () => {
+    const { sync, log, run } = open(undefined, { syncOnOpen: false, lastFullSyncAt: minutesAgo(60) })
+    await run(STOCK, 'startIfDue')
+    expect(log).toEqual([])
+    expect(sync.view).toBe('saved')
+    await run(STOCK)
+    expect(log.length).toBeGreaterThan(0)
+  })
 
-    expect(result.errors[0]).toContain(message)
-    expect(store.isSyncing).toBe(false)
-    expect(store.syncStatus).toBe(SyncStatus.ERROR)
-    expect(store.lastError).toContain(message)
-    expect(useVaultStore().payload!.lastSyncSummary).toBeNull()
+  it('does not start offline, and starts when the device comes back online', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    const { sync, log, run } = open()
+    await run(STOCK, 'startIfDue')
+    expect(log).toEqual([])
+    expect(sync.view).toBe('offline')
+
+    vi.stubGlobal('fetch', fakeWorker(STOCK, log))
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(sync.view).toBe('fresh'))
+    expect(log).toContain('history ABCD 1mo')
+  })
+
+  it('runs once when it is started twice', async () => {
+    const { log, run } = open()
+    await Promise.all([run(STOCK), run(STOCK)])
+    expect(log.filter((line) => line.startsWith('history'))).toHaveLength(1)
+  })
+
+  it('does nothing when the file is locked', async () => {
+    const { vault, sync, log, run } = open()
+    vault.lockVault()
+    await run(STOCK)
+    expect(log).toEqual([])
+    expect(sync.view).toBe('never')
   })
 })
+
+describe('what a Sync reads', () => {
+  it('asks Coinbase, stocks, coins, metals and fund data before any of them answers', async () => {
+    const { sync } = open([buy(10, 100, YESTERDAY), cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 100, date: YESTERDAY })])
+    addCoinbase()
+    useNetWorthStore().addAsset({
+      kind: AssetKind.PreciousMetals,
+      displayName: 'Sample gold',
+      metal: { metal: Metal.Gold, weight: 1, unit: WeightUnit.TroyOunce, purityPct: 100 },
+    })
+    const log: string[] = []
+    const answer = fakeWorker({}, log)
+    const silent = ((input: RequestInfo | URL, init?: RequestInit) => {
+      void answer(input, init)
+      return new Promise<Response>(() => {})
+    }) as typeof fetch
+    void sync.start({ ...FAST, fetchImpl: silent })
+
+    await vi.waitFor(() =>
+      expect(log.map((line) => line.split(' ').slice(0, 2).join(' ')).sort()).toEqual([
+        'coinbase /v2/accounts',
+        'fund ABCD',
+        'history ABCD',
+        'history BTC-USD',
+        'history GC=F',
+      ]),
+    )
+    expect(sync.view).toBe('updating')
+    expect(sync.sources.map((source) => source.shortLabel).sort()).toEqual(['Coinbase', 'coins', 'fund data', 'metals', 'stocks'])
+    sync.reset()
+  })
+
+  it('reads the price of a coin that first appears in a new record', async () => {
+    const { vault, log, run } = open([])
+    addCoinbase()
+    const day = addDays(TODAY, -200)
+    const record = coinbaseRecord({ id: 'r1', type: 'staking_reward', created_at: `${day}T12:00:00Z` }, 'ETH', '2', '0.00')
+    await run({ coinbase: { accounts: ['a'], records: { a: [record] } }, history: { 'ETH-USD': closes(3000, 250) } })
+
+    expect(log).toContain('history ETH-USD 1y')
+    expect(vault.payload!.transactions[0]).toMatchObject({ symbol: 'ETH', price: 3000 })
+    expect(vault.payload!.positions[0]).toMatchObject({ symbol: 'ETH', currentPrice: 3000, marketValue: 6000 })
+  })
+
+  it('reads older prices of a held coin that a new record needs, without mixing up the two reads', async () => {
+    const { vault, sync, run } = open([cryptoTx({ accountId: 'w1', type: BUY, symbol: 'ETH', quantity: 1, price: 3000, date: YESTERDAY })])
+    addCoinbase()
+    const record = coinbaseRecord({ id: 'r1', type: 'staking_reward', created_at: `${addDays(TODAY, -200)}T12:00:00Z` }, 'ETH', '2', '0.00')
+    await run({ coinbase: { accounts: ['a'], records: { a: [record] } }, history: { 'ETH-USD': closes(3000, 250) } })
+
+    expect(vault.payload!.priceHistory['ETH-USD']![0]!.date <= addDays(TODAY, -200)).toBe(true)
+    expect(sync.sources.find((source) => source.id === 'coins')).toMatchObject({ read: 1, failed: [] })
+  })
+
+  it('reads the price of a holding that the user adds during the reads', async () => {
+    const { vault, sync } = open()
+    const answer = fakeWorker({ history: { ABCD: closes(110), WXYZ: closes(50) }, fund: FUND })
+    let isAdded = false
+    await sync.start({
+      ...FAST,
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!isAdded) {
+          isAdded = true
+          useDataStore().addManual({
+            ...{ accountId: 'acc1', type: TransactionType.Buy, assetType: AssetType.Stock, symbol: 'WXYZ', description: '', fees: 0, notes: null },
+            quantity: 2,
+            price: 40,
+            date: YESTERDAY,
+          })
+        }
+        return answer(input, init)
+      }) as typeof fetch,
+    })
+    expect(vault.payload!.positions.map((p) => [p.symbol, p.currentPrice])).toEqual([
+      ['ABCD', 110],
+      ['WXYZ', 50],
+    ])
+  })
+
+  it('reads fund data when it is missing or older than 30 days, and all of it on request', async () => {
+    const { vault, log, run } = open()
+    const funds = () => log.filter((line) => line.startsWith('fund'))
+    await run(STOCK)
+    expect(funds()).toHaveLength(1)
+    await run(STOCK)
+    expect(funds()).toHaveLength(1)
+    vault.payload!.fundData.ABCD!.fetchedAt = '2026-01-01T00:00:00.000Z'
+    await run(STOCK)
+    expect(funds()).toHaveLength(2)
+
+    log.length = 0
+    await run(STOCK, 'readAllFundData')
+    expect(log).toEqual(['fund ABCD'])
+  })
+
+  it('does not ask again for fund data that Yahoo does not list, except on request', async () => {
+    const { sync, log, run } = open()
+    const services = { ...STOCK, fund: {} }
+    await run(services)
+    await run(services)
+    expect(log.filter((line) => line.startsWith('fund'))).toHaveLength(1)
+    expect(sync.view).toBe('fresh')
+    expect(sync.sources.find((source) => source.id === 'funds')).toMatchObject({ state: 'done', unlisted: ['ABCD'] })
+    await run(services, 'readAllFundData')
+    expect(log.filter((line) => line.startsWith('fund'))).toHaveLength(2)
+  })
+
+  it('says when there is nothing to read, and leaves the next open free to Sync', async () => {
+    const { vault, sync, run } = open([], { assets: [] })
+    await run({})
+    expect(sync.view).toBe('empty')
+    expect(vault.payload!.lastFullSyncAt).toBeUndefined()
+    expect(vault.isDirty).toBe(false)
+  })
+})
+
+describe('a source that fails', () => {
+  const RECORDS = { a: [coinbaseRecord({ id: 'r1', type: 'buy', created_at: `${YESTERDAY}T12:00:00Z` }, 'BTC', '1', '100.00')] }
+  const ALL: FakeServices = { ...STOCK, history: { ABCD: closes(110), 'BTC-USD': closes(120) }, coinbase: { accounts: ['a'], records: RECORDS } }
+
+  it('is named, and the others are saved', async () => {
+    const { vault, sync, run } = open()
+    addCoinbase()
+    await run({ ...ALL, coinbase: undefined })
+
+    expect(sync.view).toBe('failed')
+    expect(sync.failedSources.map((source) => source.label)).toEqual(['Coinbase'])
+    expect(sync.failedSources[0]!.error).toContain('500')
+    expect(vault.payload!.positions[0]).toMatchObject({ currentPrice: 112 })
+    expect(vault.payload!.lastFullSyncAt).toBeUndefined()
+  })
+
+  it('is the only one that "Try again" reads, and the Sync is full after it', async () => {
+    const { vault, sync, log, run } = open()
+    addCoinbase()
+    await run({ ...ALL, coinbase: undefined })
+    log.length = 0
+    await run(ALL, 'retryFailed')
+
+    expect(log.filter((line) => !line.startsWith('coinbase'))).toEqual(['history BTC-USD 1mo'])
+    expect(sync.view).toBe('fresh')
+    expect(sync.sources.find((source) => source.label === 'Coinbase')).toMatchObject({ state: 'done', newRecords: 1 })
+    expect(sync.sources.find((source) => source.id === 'stocks')).toMatchObject({ state: 'done', read: 1 })
+    expect(vault.payload!.transactions.map((t) => t.symbol)).toEqual(['ABCD', 'BTC'])
+    expect(isRecent(vault.payload!.lastFullSyncAt)).toBe(true)
+  })
+
+  it('names a symbol with no answer, keeps its price, and reads only that symbol again', async () => {
+    const { vault, sync, log, run } = open([buy(10, 100, YESTERDAY), buy(1, 5, YESTERDAY, { symbol: 'WXYZ' })])
+    const history = { ABCD: closes(110), WXYZ: closes(6) }
+    await run({ ...STOCK, history, historyStatus: { WXYZ: 502 } })
+
+    expect(sync.failedSources).toMatchObject([{ id: 'stocks', read: 1, failed: ['WXYZ'] }])
+    expect(vault.payload!.positions.map((p) => p.currentPrice)).toEqual([112, 5])
+    log.length = 0
+    await run({ ...STOCK, history }, 'retryFailed')
+    expect(log).toEqual(['history WXYZ 1mo'])
+    expect(sync.sources.find((source) => source.id === 'stocks')).toMatchObject({ state: 'done', read: 2, failed: [] })
+    expect(vault.payload!.positions.map((p) => p.currentPrice)).toEqual([112, 6])
+  })
+
+  it('stays named when "Try again" fails too, and when only fund data is read', async () => {
+    const { vault, sync, run } = open()
+    addCoinbase()
+    await run({ ...ALL, coinbase: undefined })
+    await run({ ...ALL, coinbase: undefined }, 'retryFailed')
+    expect(sync.failedSources.map((source) => source.label)).toEqual(['Coinbase'])
+    await run(ALL, 'readAllFundData')
+    expect(sync.failedSources.map((source) => source.label)).toEqual(['Coinbase'])
+    expect(vault.payload!.lastFullSyncAt).toBeUndefined()
+  })
+
+  it('is gone when the user removed its connection', async () => {
+    const { sync, run } = open()
+    const id = addCoinbase()
+    await run({ ...ALL, coinbase: undefined })
+    useCryptoStore().removeConnection(id)
+    await run(ALL, 'retryFailed')
+    expect(sync.view).toBe('fresh')
+    expect(sync.sources.map((source) => source.label)).toEqual(['Stocks and funds', 'Fund data'])
+  })
+
+  it('names every source when the Worker has no address', async () => {
+    const { sync, run } = open()
+    setWorkerUrl(null)
+    await run(STOCK)
+    expect(sync.failedSources.map((source) => source.id).sort()).toEqual(['funds', 'stocks'])
+  })
+
+  it('names a metal that has no price, because Yahoo lists each metal', async () => {
+    const { sync, run } = open([])
+    addGold()
+    await run({ history: { 'GC=F': [] } })
+    expect(sync.failedSources).toMatchObject([{ id: 'metals', failed: ['Gold'] }])
+  })
+
+  it('is not a fund that has its price from a bank file', async () => {
+    const { sync, log, run } = open([buy(10, 100, YESTERDAY, { symbol: '12345A678' })], { priceHistory: { '12345A678': [{ date: '2026-06-04', close: 101 }] } })
+    await run({ fund: {} })
+    expect(log.filter((line) => line.startsWith('history'))).toEqual([])
+    expect(sync.failedSources).toEqual([])
+    expect(sync.fromFile).toEqual([{ symbol: '12345A678', date: '2026-06-04' }])
+  })
+})
+
+describe('how a Sync ends', () => {
+  it('makes the balance equal the Positions plus cash, with one save for all sources', async () => {
+    const { vault, run } = open([deposit(2000, YESTERDAY), buy(10, 100, YESTERDAY)])
+    const saveVault = vi.spyOn(vault, 'saveVault').mockResolvedValue()
+    vault.fileHandle = {} as FileSystemFileHandle
+    addGold()
+    await run({ ...STOCK, history: { ABCD: closes(110), 'GC=F': closes(2000) } })
+
+    expect(stockAccountOf(vault.payload!)).toMatchObject({ cashBalance: 1000, currentBalance: 1000 + 10 * 112 })
+    expect(useNetWorthStore().netWorth).toBe(2120 + 2000)
+    expect(saveVault.mock.calls).toEqual([[{ background: true }]])
+  })
+
+  it('saves nothing when nothing changed, and still knows the time', async () => {
+    const { vault, sync, run } = open()
+    await run(STOCK)
+    const saveVault = vi.spyOn(vault, 'saveVault').mockResolvedValue()
+    vault.fileHandle = {} as FileSystemFileHandle
+    vault.isDirty = false
+    vault.payload!.lastFullSyncAt = '2026-01-01T00:00:00.000Z'
+    await run(STOCK)
+
+    expect(saveVault).not.toHaveBeenCalled()
+    expect(vault.isDirty).toBe(false)
+    expect(isRecent(sync.lastFullSyncAt)).toBe(true)
+  })
+
+  it('downloads nothing without a file to write, and shows the change as unsaved', async () => {
+    const { vault, run } = open()
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL')
+    await run(STOCK)
+    expect(vault.isDirty).toBe(true)
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('changes nothing when the file is locked during the reads, also not in the next file', async () => {
+    const { vault, sync } = open()
+    const first = vault.payload!
+    const before = JSON.stringify(first)
+    const answer = fakeWorker(STOCK)
+    const running = sync.start({
+      ...FAST,
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (vault.payload === first) {
+          vault.lockVault()
+          vault.payload = stockPayload([buy(1, 1, YESTERDAY)])
+        }
+        return answer(input, init)
+      }) as typeof fetch,
+    })
+    await running
+
+    expect(JSON.stringify(first)).toBe(before)
+    expect(vault.payload!.priceHistory).toEqual({})
+    expect(vault.isDirty).toBe(false)
+    expect(sync.view).toBe('never')
+    expect(sync.sources).toEqual([])
+  })
+
+  it('keeps an edit that the user makes during the reads', async () => {
+    const { vault, sync } = open()
+    const answer = fakeWorker(STOCK)
+    await sync.start({
+      ...FAST,
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (vault.payload!.transactions.length === 1) vault.mutatePayload((p) => p.transactions.push(deposit(500, YESTERDAY)))
+        return answer(input, init)
+      }) as typeof fetch,
+    })
+    expect(vault.payload!.transactions).toHaveLength(2)
+    expect(stockAccountOf(vault.payload!)).toMatchObject({ cashBalance: -500, currentBalance: 620 })
+  })
+
+  it('changes nothing and says so when the calculation fails', async () => {
+    const { vault, sync, run } = open()
+    vault.payload!.taxLots.push(null as never)
+    const before = JSON.stringify(vault.payload)
+    await run(STOCK)
+    expect(sync.view).toBe('failed')
+    expect(sync.lastError).not.toBeNull()
+    expect(JSON.stringify(vault.payload)).toBe(before)
+  })
+
+  it('counts a day change from the day before, and keeps it after an edit', async () => {
+    const { vault, run } = open()
+    await run({ ...STOCK, history: { ABCD: [...closes(108.5).slice(0, -1), { date: TODAY, close: 110 }] }, price: { ABCD: 110 } })
+    expect(vault.payload!.positions[0]).toMatchObject({ currentPrice: 110, dayGainLoss: 15, pricedOn: TODAY })
+    useDataStore().addManual({
+      ...{ accountId: 'acc1', type: TransactionType.DEPOSIT, assetType: AssetType.Stock, symbol: '', description: '', fees: 0, notes: null },
+      quantity: null,
+      price: 5,
+      date: YESTERDAY,
+    })
+    expect(vault.payload!.positions[0]).toMatchObject({ currentPrice: 110, marketValue: 1100, dayGainLoss: 15 })
+    expect(vault.payload!.lastSyncedAt).toBeNull()
+  })
+
+  it('works on a file with a record that has no symbol', async () => {
+    const { vault, run } = open([deposit(5, YESTERDAY, { symbol: undefined as unknown as string }), buy(10, 100, YESTERDAY)])
+    await run(STOCK)
+    expect(vault.payload!.positions[0]).toMatchObject({ currentPrice: 112 })
+  })
+
+  it('does not read a stock that is sold and has its closes', async () => {
+    const day = addDays(TODAY, -10)
+    const { log, run } = open([buy(10, 100, day), sell(10, 100, addDays(TODAY, -8))], { priceHistory: { ABCD: closes(100, 30) } })
+    await run({})
+    expect(log).toEqual([])
+  })
+})
+
+function addGold(): void {
+  useNetWorthStore().addAsset({
+    kind: AssetKind.PreciousMetals,
+    displayName: 'Sample gold',
+    metal: { metal: Metal.Gold, weight: 1, unit: WeightUnit.TroyOunce, purityPct: 100 },
+  })
+}
+
+function isRecent(time: string | null | undefined): boolean {
+  return Date.now() - Date.parse(time ?? '') < 60_000
+}

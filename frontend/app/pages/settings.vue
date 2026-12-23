@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useAccountFilter } from '~/composables/useAccountFilter'
 import { maskAccountNumber } from '~/utils/accounts'
 import { useDataStore } from '~/stores/data.store'
-import { useMarketStore } from '~/stores/market.store'
+import { useImportStore } from '~/stores/import.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
@@ -16,8 +16,8 @@ import { todayISO } from '~/utils/netWorth'
 
 const vaultStore = useVaultStore()
 const syncStore = useSyncStore()
+const importStore = useImportStore()
 const dataStore = useDataStore()
-const marketStore = useMarketStore()
 const netWorthStore = useNetWorthStore()
 
 const editAccountId = ref<string | null>(null)
@@ -69,8 +69,8 @@ const displayPreferences = computed(() => {
 })
 
 const importStatusLabel = computed(() => {
-  if (syncStore.isSyncing) return 'Importing'
-  if (syncStore.lastError) return 'Error'
+  if (importStore.isSyncing) return 'Importing'
+  if (importStore.lastError) return 'Error'
   if (vaultStore.payload?.lastSyncSummary) return 'Ready'
   return 'Idle'
 })
@@ -229,7 +229,7 @@ async function importTransactions(): Promise<void> {
     return
   }
 
-  const result = await syncStore.importCsv(importFile.value, importAccountId.value)
+  const result = await importStore.importCsv(importFile.value, importAccountId.value)
   importErrors.value = result.errors
 }
 
@@ -253,8 +253,16 @@ function clearVaultData(): void {
     payload.fundOverrides = {}
     payload.lastSyncSummary = null
     payload.lastSyncedAt = null
+    delete payload.lastFullSyncAt
   })
+  // A Sync that still reads would put the deleted prices and records back.
+  syncStore.reset()
 }
+
+const syncOnOpen = computed({
+  get: () => vaultStore.payload?.syncOnOpen !== false,
+  set: (isOn: boolean) => vaultStore.mutatePayload((payload) => (payload.syncOnOpen = isOn)),
+})
 
 const isRebuilding = ref(false)
 
@@ -380,47 +388,31 @@ async function changePassphrase(): Promise<void> {
         {{ importErrors.join(' ') }}
       </div>
       <div class="mt-3 flex flex-wrap gap-2">
-        <UButton label="Import CSV" size="xs" color="primary" :loading="syncStore.isSyncing" @click="importTransactions" />
+        <UButton label="Import CSV" size="xs" color="primary" :loading="importStore.isSyncing" @click="importTransactions" />
       </div>
     </section>
 
-    <!-- Market data section -->
+    <!-- Sync section -->
     <section>
-      <h2 class="text-2xs mb-3 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Market data</h2>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Status</p>
-          <p class="text-sm font-[var(--font-mono)] font-semibold text-(--ui-text)">{{ marketStore.syncStatus }}</p>
-        </div>
-        <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Symbols cached</p>
-          <p class="text-sm font-[var(--font-mono)] font-semibold text-(--ui-text)">{{ Object.keys(vaultStore.payload?.priceHistory ?? {}).length }}</p>
-        </div>
-        <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">
-            {{ marketStore.progress ? `Fetching ${marketStore.progress.current} / ${marketStore.progress.total}` : 'Progress' }}
+      <h2 class="text-2xs mb-3 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Sync</h2>
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
+        <div class="space-y-1">
+          <USwitch v-model="syncOnOpen" size="xs" label="Sync when I open the file" aria-label="Sync when I open the file" />
+          <p class="text-xs text-(--ui-text-muted)">
+            A Sync reads new exchange records, prices and fund data. It does not start again within 15 minutes of the last full one.
           </p>
         </div>
-      </div>
-      <div
-        v-if="marketStore.lastError"
-        role="alert"
-        :class="
-          'mt-3 rounded-sm border ' +
-          'border-[var(--color-signal-red)]/30 bg-[var(--color-signal-red)]/10 px-3 py-2 text-xs font-[var(--font-mono)] text-[var(--color-signal-red)]'
-        "
-      >
-        {{ marketStore.lastError }}
-      </div>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <UButton
-          label="Refresh Prices"
-          size="xs"
-          color="primary"
-          :loading="marketStore.isSyncing"
-          :disabled="marketStore.isSyncing"
-          @click="marketStore.refreshMarketData()"
-        />
+        <div class="space-y-1">
+          <UButton
+            label="Read all fund data again"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :disabled="syncStore.isRunning"
+            @click="syncStore.readAllFundData()"
+          />
+          <p class="text-xs text-(--ui-text-muted)">A Sync reads fund data only when it is older than 30 days.</p>
+        </div>
       </div>
     </section>
 

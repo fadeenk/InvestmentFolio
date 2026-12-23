@@ -53,7 +53,10 @@ function newPriceOf(position: Position, payload: VaultPayload, live: ReadonlyMap
   if (now) return now
   const closes = payload.priceHistory[symbol] ?? []
   const last = closes.at(-1)
-  if (!last || last.date < (position.pricedOn ?? '')) return null
+  const pricedOn = position.pricedOn ?? ''
+  if (!last || last.date < pricedOn) return null
+  // A price of the same day that differs came later than the close was read.
+  if (last.date === pricedOn && roundCurrency(last.close) !== position.currentPrice) return null
   return { price: last.close, previousClose: closes.at(-2)?.close ?? last.close, date: last.date }
 }
 

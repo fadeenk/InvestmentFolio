@@ -1,14 +1,14 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import AllocationPage from '~/pages/allocation.vue'
+import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AllocationClass, AssetKind, AssetType, Bank, ValuationMode } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
 import { account, otherAsset, position, profile, profiles, valuation } from '../../helpers/allocation'
 import { cryptoPayload } from '../../helpers/crypto'
-
-type WorkerGlobal = typeof globalThis & { __FOLIO_WORKER_URL__?: string }
+import { WORKER_URL, fakeWorker, setWorkerUrl } from '../../helpers/worker'
 
 const stubs = {
   NuxtLink: { template: '<a><slot /></a>' },
@@ -44,27 +44,18 @@ function seed(withData: boolean): void {
   vault.status = VaultStatus.UNLOCKED
 }
 
-function fakeFetch(): typeof fetch {
-  return (async (input: RequestInfo | URL) => {
-    const symbols = (new URL(String(input)).searchParams.get('symbols') ?? '').split(',')
-    const found = symbols.includes('SPXX') ? { SPXX } : {}
-    return new Response(JSON.stringify({ profiles: found, notFound: [], failed: {} }), { status: 200 })
-  }) as typeof fetch
-}
-
 describe('allocation page', () => {
   let wrapper: ReturnType<typeof mount> | undefined
 
   beforeEach(() => {
     setActivePinia(createPinia())
-    ;(globalThis as WorkerGlobal).__FOLIO_WORKER_URL__ = 'https://worker.example'
+    setWorkerUrl(WORKER_URL)
   })
 
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
-    vi.unstubAllGlobals()
-    delete (globalThis as WorkerGlobal).__FOLIO_WORKER_URL__
+    setWorkerUrl(null)
   })
 
   it('shows an unlock prompt when the vault is locked', () => {
@@ -99,12 +90,12 @@ describe('allocation page', () => {
     expect(wrapper.find('[data-testid="fund-data-line"]').text()).toContain('Fund data as of')
   })
 
-  it('tells the user to read fund data when there is none, and lists the holdings with no class', () => {
+  it('points to Sync when there is no fund data, and lists the holdings with no class', () => {
     seed(false)
 
     wrapper = mount(AllocationPage, { global: { stubs } })
 
-    expect(wrapper.find('[data-testid="fund-data-line"]').text()).toContain('Refresh fund data')
+    expect(wrapper.find('[data-testid="fund-data-line"]').text()).toContain('Press Sync')
     const needs = wrapper.find('[data-testid="needs-class"]')
     expect(needs.exists()).toBe(true)
     expect(needs.text()).toContain('SPXX')
@@ -140,13 +131,12 @@ describe('allocation page', () => {
     expect(wrapper.find('[data-testid="allocation-total"]').text()).toBe('$2,000.00')
   })
 
-  it('reads fund data when the button is pressed', async () => {
+  it('has no button of its own, and shows the fund data that a Sync reads', async () => {
     seed(false)
-    vi.stubGlobal('fetch', fakeFetch())
     wrapper = mount(AllocationPage, { global: { stubs } })
+    expect(wrapper.findAll('button').filter((b) => /refresh|read all|sync/i.test(b.text()))).toEqual([])
 
-    await wrapper.find('[data-testid="refresh-fund-data"]').trigger('click')
-    await flushPromises()
+    await useSyncStore().start({ fetchImpl: fakeWorker({ fund: { profiles: [SPXX] } }), retryDelayMs: 0 })
 
     const vault = useVaultStore()
     expect(Object.keys(vault.payload!.fundData)).toEqual(['SPXX'])

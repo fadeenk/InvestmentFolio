@@ -57,6 +57,21 @@ describe('applyLivePrices', () => {
     expect(payload.positions[0]).toMatchObject({ currentPrice: 13, marketValue: 130, dayGainLoss: 5, pricedOn: TODAY })
   })
 
+  it('keeps the price of now over a close of the same day', () => {
+    const payload = file([buy(10, 9, '2026-01-05')])
+    payload.priceHistory.ABCD = [...CLOSES, { date: TODAY, close: 14 }]
+    applyLivePrices(payload, live(15, 12), TODAY)
+    applyLivePrices(payload, new Map(), TODAY)
+    expect(payload.positions[0]).toMatchObject({ currentPrice: 15, dayGainLoss: 30 })
+  })
+
+  it('gives a day change to a fund whose newest close is already its price', () => {
+    const payload = file([buy(10, 9, '2026-01-05')])
+    expect(payload.positions[0]).toMatchObject({ currentPrice: 12, dayGainLoss: 0, pricedOn: '2026-06-09' })
+    applyLivePrices(payload, new Map(), TODAY)
+    expect(payload.positions[0]).toMatchObject({ currentPrice: 12, dayGainLoss: 10 })
+  })
+
   it('uses the newest close of a fund that has its prices from a bank file', () => {
     const payload = file([buy(10, 9, '2026-01-05')])
     payload.priceHistory.ABCD = [...CLOSES, { date: TODAY, close: 14 }]

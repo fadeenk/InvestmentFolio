@@ -6,7 +6,7 @@ import CryptoTransfers from '~/components/crypto/CryptoTransfers.vue'
 import CryptoUncategorized from '~/components/crypto/CryptoUncategorized.vue'
 import CryptoPage from '~/pages/crypto/index.vue'
 import CryptoTaxPage from '~/pages/crypto/tax.vue'
-import { useCryptoStore } from '~/stores/crypto.store'
+import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
@@ -109,18 +109,13 @@ describe('crypto page', () => {
     expect(wrapper.text()).toContain('Worthless')
   })
 
-  it('enables Sync only when a connection exists', async () => {
+  it('has no Sync or price button of its own, and keeps the tax report', () => {
     unlock()
-    const store = useCryptoStore()
     wrapper = mount(CryptoPage, { global: { stubs } })
-    const sync = () => wrapper!.findAll('button').find((b) => b.text() === 'Sync')!
 
-    expect(sync().attributes('disabled')).toBeDefined()
-
-    store.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: 'pem' })
-    await wrapper.vm.$nextTick()
-
-    expect(sync().attributes('disabled')).toBeUndefined()
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels.filter((label) => /sync|refresh/i.test(label))).toEqual([])
+    expect(labels).toContain('Tax report')
   })
 
   it('lists a sale with no tax lot under "Check these records"', () => {
@@ -135,10 +130,7 @@ describe('crypto page', () => {
 
   it('shows a Sync result with what was added and what was skipped', async () => {
     unlock()
-    const store = useCryptoStore()
-    store.lastResult = {
-      startedAt: '2024-06-01T00:00:00.000Z',
-      completedAt: '2024-06-01T00:01:00.000Z',
+    useSyncStore().lastExchangeResult = {
       connections: [
         {
           connectionId: 'x1',
@@ -169,10 +161,7 @@ describe('crypto page', () => {
 
   it('shows how many saved records took a new fee', () => {
     unlock()
-    const store = useCryptoStore()
-    store.lastResult = {
-      startedAt: '2024-06-01T00:00:00.000Z',
-      completedAt: '2024-06-01T00:01:00.000Z',
+    useSyncStore().lastExchangeResult = {
       connections: [
         {
           connectionId: 'x1',

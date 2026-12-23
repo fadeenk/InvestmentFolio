@@ -21,7 +21,7 @@ import { randomUUID } from '@/utils/crypto'
 import { newRows } from '@/utils/importMatch'
 import type { NewTransaction } from '@/utils/importMatch'
 import { isSyncLocked, recalculateDerivedDataFromTransactions } from '@/utils/ledger'
-import { useMarketStore } from '@/stores/market.store'
+import { useSyncStore } from '@/stores/sync.store'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
 import { localDate, todayISO } from '@/utils/netWorth'
@@ -505,8 +505,7 @@ export const useDataStore = defineStore('data', () => {
       recalculateDerivedDataFromTransactions(p)
       generateBalanceHistories(p)
     })
-    const marketStore = useMarketStore()
-    await marketStore.refreshMarketData()
+    await useSyncStore().start()
   }
 
   // ════════════════════════════════════════════════════════════════

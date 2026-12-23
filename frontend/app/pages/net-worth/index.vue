@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useMetalsStore } from '~/stores/metals.store'
+import { computed, ref } from 'vue'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
@@ -9,7 +8,7 @@ import { KIND_ORDER } from '~/utils/assetKinds'
 import { buildInsurance } from '~/utils/insurance'
 import { explainTotals } from '~/utils/totalsExplained'
 import { buildJewelry, goldPricePerGram, isJewelry, silverPricePerGram } from '~/utils/jewelry'
-import { METAL_LABELS } from '~/utils/metals'
+import { METAL_LABELS, heldMetals, metalCloseOn } from '~/utils/metals'
 import { buildNetWorthSeries, earliestDataDate, todayISO } from '~/utils/netWorth'
 import type { AssetLine } from '~/utils/netWorth'
 import { buildNetWorthChange, nearestDate, presetRange } from '~/utils/netWorthChange'
@@ -17,7 +16,6 @@ import type { DateRange, PresetKey } from '~/utils/netWorthChange'
 
 const vault = useVaultStore()
 const store = useNetWorthStore()
-const metals = useMetalsStore()
 const ui = useUiStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
@@ -94,26 +92,14 @@ function onChartRange(range: { from: number; to: number }): void {
   changePreset.value = 'custom'
 }
 
-// Metal prices are read when the page opens (once a day), and on demand.
-watch(
-  isUnlocked,
-  (unlocked) => {
-    if (unlocked) void metals.refreshIfDue()
-  },
-  { immediate: true },
-)
-const newestMetalClose = computed(() => {
-  const dates = metals.held.map((m) => metals.newestClose(m)).filter((d): d is string => d !== null)
-  return dates.length === 0 ? null : dates.reduce((min, d) => (d < min ? d : min))
-})
-
+const metals = computed(() => (vault.payload ? heldMetals(vault.payload.assets) : []))
 const metalStatus = computed(() => {
-  const names = metals.held.map((m) => METAL_LABELS[m]).join(' and ')
+  const closes = metals.value.map((m) => ({ metal: m, date: metalCloseOn(vault.payload?.priceHistory, m, todayISO())?.date ?? null }))
+  const unpriced = closes.filter((c) => c.date === null)
   // A held metal with no saved price must not hide behind the date of the other one.
-  const allPriced = metals.held.every((m) => metals.newestClose(m) !== null)
-  return newestMetalClose.value && allPriced
-    ? `${names} prices from Yahoo, newest close ${ui.formatDate(newestMetalClose.value)}.`
-    : `${names} prices from Yahoo: none saved yet for every metal.`
+  if (unpriced.length > 0) return `No ${unpriced.map((c) => METAL_LABELS[c.metal].toLowerCase()).join(' and ')} price yet. Press Sync to read it.`
+  const oldest = closes.map((c) => c.date!).reduce((min, d) => (d < min ? d : min))
+  return `${metals.value.map((m) => METAL_LABELS[m]).join(' and ')} prices from Yahoo, newest close ${ui.formatDate(oldest)}.`
 })
 
 const formOpen = ref(false)
@@ -199,11 +185,7 @@ function openForm(mode: 'asset' | 'debt', itemId: string | null = null, jewelryP
 
       <NetWorthReminders v-if="store.reminders.length > 0" :reminders="store.reminders" />
 
-      <div v-if="metals.held.length > 0" data-testid="metal-prices" class="flex flex-wrap items-center gap-3 text-xs text-(--ui-text-muted)">
-        <span>{{ metalStatus }}</span>
-        <UButton label="Refresh metal prices" size="xs" color="neutral" variant="outline" :loading="metals.isRefreshing" @click="metals.refreshPrices()" />
-        <span v-if="metals.lastError" role="alert" class="text-[var(--color-signal-red)]">{{ metals.lastError }}</span>
-      </div>
+      <p v-if="metals.length > 0" data-testid="metal-prices" class="text-xs text-(--ui-text-muted)">{{ metalStatus }}</p>
 
       <NetWorthChart :points="chartPoints" @range-selected="onChartRange($event)" />
 

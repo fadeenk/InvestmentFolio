@@ -79,7 +79,7 @@ function workingCopy(p: VaultPayload): VaultPayload {
 function visibleValues(p: VaultPayload): string {
   return JSON.stringify([
     p.positions.map((position) => ({ ...position, snapshotAt: '' })),
-    accountsOf(p).map((a) => [a.id, a.currentBalance, a.cashBalance, a.balanceHistory?.at(-1)?.date]),
+    accountsOf(p).map((a) => [a.id, a.currentBalance, a.cashBalance, a.balanceHistory]),
   ])
 }
 

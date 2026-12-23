@@ -790,7 +790,7 @@ Source: IRS Publication 550 (2025), <https://www.irs.gov/publications/p550>, rea
 - Its newest record that moves shares says Cash Equivalent.
 - One of its records says Bond and describes a T-bill.
 
-An older purchase with the wrong kind does not decide, so a stock keeps its closes after a correction. A fund with a name like a T-bill follows the kind of its records.
+An older purchase with the wrong kind does not decide, so a stock keeps its closes after a correction. A fund with a name like a T-bill follows the kind of its records. A Sync and an edit bring a saved Position of an older kind to this rule.
 
 ### 20.6 Gains, prices and lots
 

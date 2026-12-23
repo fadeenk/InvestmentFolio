@@ -15,7 +15,7 @@ import { addDays, todayISO } from '~/utils/netWorth'
 import { profile } from '../../helpers/allocation'
 import { coinbaseRecord } from '../../helpers/coinbase'
 import { BUY, cryptoAccount, cryptoTx } from '../../helpers/crypto'
-import { buy, deposit, sell, stockAccount, stockPayload } from '../../helpers/stock'
+import { billBuy, billMatured, buy, deposit, sell, stockAccount, stockPayload } from '../../helpers/stock'
 import { WORKER_URL, fakeWorker, setWorkerUrl } from '../../helpers/worker'
 import type { FakeServices } from '../../helpers/worker'
 
@@ -438,17 +438,56 @@ describe('how a Sync ends', () => {
   })
 
   it('saves nothing when nothing changed, and still knows the time', async () => {
-    const { vault, sync, run } = open()
-    await run(STOCK)
+    const { vault, sync, run } = open([
+      buy(10, 100, YESTERDAY),
+      cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 100, date: addDays(TODAY, -20) }),
+    ])
+    const services: FakeServices = { ...STOCK, history: { ABCD: closes(110), 'BTC-USD': closes(120) } }
+    await run(services)
+    expect(vault.payload!.assets.find((a) => a.id === 'w1')).toMatchObject({ currentBalance: 120 })
     const saveVault = vi.spyOn(vault, 'saveVault').mockResolvedValue()
     vault.fileHandle = {} as FileSystemFileHandle
     vault.isDirty = false
     vault.payload!.lastFullSyncAt = '2026-01-01T00:00:00.000Z'
-    await run(STOCK)
+    await run(services)
 
     expect(saveVault).not.toHaveBeenCalled()
     expect(vault.isDirty).toBe(false)
     expect(isRecent(sync.lastFullSyncAt)).toBe(true)
+  })
+
+  it('saves a correction of the balance history alone, once', async () => {
+    const { vault, run } = open([deposit(1000, '2026-01-02'), billBuy(1000, 0.98, '2026-05-20'), billMatured(1000, '2026-06-08'), buy(1, 100, YESTERDAY)])
+    await run(STOCK)
+    const history = stockAccountOf(vault.payload!).balanceHistory!.map((point) => ({ ...point }))
+    stockAccountOf(vault.payload!).balanceHistory = history.map((point, i) => (i < 5 ? { ...point, balance: 20 } : point))
+    const saveVault = vi.spyOn(vault, 'saveVault').mockResolvedValue()
+    vault.fileHandle = {} as FileSystemFileHandle
+
+    await run(STOCK)
+    expect(stockAccountOf(vault.payload!).balanceHistory).toEqual(history)
+    expect(saveVault).toHaveBeenCalledTimes(1)
+
+    await run(STOCK)
+    expect(saveVault).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts a held bill that the file has as a bond at its face value, in Positions and in the history', async () => {
+    const { vault, run } = open([deposit(1000, '2026-01-02'), billBuy(1000, 0.98, '2026-05-20', { assetType: AssetType.Bond }), buy(1, 100, YESTERDAY)])
+    const bill = vault.payload!.positions.find((p) => p.symbol === '912797ZZ9')!
+    Object.assign(bill, { assetType: AssetType.Bond, currentPrice: 0.98, marketValue: 980 })
+    await run(STOCK)
+
+    const p = vault.payload!
+    expect(p.positions.find((position) => position.symbol === bill.symbol)).toMatchObject({
+      assetType: AssetType.CashEquivalent,
+      currentPrice: 1,
+      marketValue: 1000,
+      unrealizedGainLoss: 20,
+    })
+    expect(p.taxLots.find((lot) => lot.symbol === bill.symbol)).toMatchObject({ currentValue: 1000 })
+    expect(stockAccountOf(p)).toMatchObject({ cashBalance: -80, currentBalance: -80 + 1000 + 112 })
+    expect(stockAccountOf(p).balanceHistory![0]).toEqual({ date: '2026-06-01', balance: 1020 })
   })
 
   it('downloads nothing without a file to write, and shows the change as unsaved', async () => {

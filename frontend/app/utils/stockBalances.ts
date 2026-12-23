@@ -22,6 +22,12 @@ function roundCurrency(value: number): number {
   return Math.round(value * 100) / 100 + 0
 }
 
+/** The symbols that the records of the stock accounts make worth $1 a share. */
+function cashEquivalentsOf(payload: VaultPayload): Set<string> {
+  const cryptoIds = cryptoAccountIds(payload)
+  return cashEquivalentSymbols(payload.transactions.filter((tx) => !cryptoIds.has(tx.accountId)))
+}
+
 /** The Positions of the stock accounts. An older file can hold several snapshots of one: the newest counts. */
 export function currentPositions(payload: VaultPayload): Position[] {
   const cryptoIds = cryptoAccountIds(payload)
@@ -52,8 +58,14 @@ function newPriceOf(position: Position, payload: VaultPayload, live: ReadonlyMap
 /** Give the Positions and open lots of the stock accounts the prices of `live`, else their newest close. */
 export function applyLivePrices(payload: VaultPayload, live: ReadonlyMap<string, LivePrice>, today: string = todayISO()): void {
   const positions = currentPositions(payload)
+  const cashEquivalents = cashEquivalentsOf(payload)
   let isChanged = false
   for (const position of positions) {
+    // A file can hold a Position that got its kind from an older rule.
+    if (cashEquivalents.has(position.symbol.toUpperCase()) && position.assetType !== AssetType.CashEquivalent) {
+      position.assetType = AssetType.CashEquivalent
+      isChanged = true
+    }
     const next = newPriceOf(position, payload, live)
     if (!next) continue
     const { price, previousClose, date } = next
@@ -113,8 +125,7 @@ function keepTypedBalance(history: readonly BalancePoint[], balance: number, day
 /** Calculate the cash, the balance and the balance history of each stock account from its records, Positions and prices. */
 export function generateBalanceHistories(payload: VaultPayload, today: string = todayISO()): void {
   const days = weekdaysUntil(today)
-  const cryptoIds = cryptoAccountIds(payload)
-  const cashEquivalents = cashEquivalentSymbols(payload.transactions.filter((tx) => !cryptoIds.has(tx.accountId)))
+  const cashEquivalents = cashEquivalentsOf(payload)
 
   const recordsByAccount = new Map<string, Array<{ day: string; tx: Transaction }>>()
   for (const tx of payload.transactions) {

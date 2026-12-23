@@ -358,7 +358,9 @@ export const useSyncStore = defineStore('sync', () => {
         prices: isEmpty(scope.prices) && failedPrices.size === 0 ? failures.prices : failedPrices,
         funds: isEmpty(scope.funds) ? failures.funds : new Set(failedFunds),
       }
-      if (scope === EVERYTHING) fullAt = sources.value.length > 0 ? now : null
+      // A symbol that came in after the last read needs another Sync, so this one is not full.
+      const isMissed = planPrices(file, { today }).needs.some((need) => !askedNames.has(need.name) && !file.priceHistory[need.symbol]?.length)
+      if (scope === EVERYTHING) fullAt = sources.value.length > 0 && !isMissed ? now : null
       const hasFailure = failures.records.size + failures.prices.size + failures.funds.size > 0
       const isFull = fullAt !== null && !hasFailure
 

@@ -125,23 +125,25 @@ function isFillable(account: Account, today: string): boolean {
 }
 
 /**
- * Finds the fund of a record in an Optum account, or null when it is none of `names`. A file writes the fund name as the
- * description, and it stays there when the symbol becomes a ticker. A record with another description (the user can change
- * it) belongs to the fund of its ticker, unless 2 funds have that ticker.
+ * The fund of a record in an Optum account, or null when it is none of `names`. A file writes the fund name as the
+ * description, and it stays there when the symbol becomes a ticker.
  */
-function fundFinder(names: ReadonlySet<string>, ...answers: FundTickers[]): (tx: NewTransaction) => string | null {
+function fundOf(tx: NewTransaction, names: ReadonlySet<string>): string | null {
+  const description = upper(tx.description)
+  if (tx.importSource === ImportSource.CSV_IMPORT && names.has(description)) return description
+  const symbol = upper(tx.symbol)
+  return names.has(symbol) ? symbol : null
+}
+
+/**
+ * Finds the fund of a record by the saved tickers too. A record that the user typed, or whose description the user changed,
+ * has only its ticker. It is of no fund when 2 funds have that ticker.
+ */
+function savedFundFinder(saved: FundTickers): (tx: NewTransaction) => string | null {
+  const names = new Set(Object.keys(saved))
   const byTicker = new Map<string, string | null>()
-  for (const [name, ticker] of answers.flatMap((tickers) => Object.entries(tickers))) {
-    const symbol = ticker ?? name
-    const isShared = byTicker.has(symbol) && byTicker.get(symbol) !== name
-    byTicker.set(symbol, isShared ? null : name)
-  }
-  return (tx) => {
-    const description = upper(tx.description)
-    if (tx.importSource === ImportSource.CSV_IMPORT && names.has(description)) return description
-    const symbol = upper(tx.symbol)
-    return names.has(symbol) ? symbol : (byTicker.get(symbol) ?? null)
-  }
+  for (const [name, ticker] of Object.entries(saved)) byTicker.set(ticker ?? name, byTicker.has(ticker ?? name) ? null : name)
+  return (tx) => fundOf(tx, names) ?? byTicker.get(upper(tx.symbol)) ?? null
 }
 
 function optumAccountIds(p: VaultPayload): Set<string> {
@@ -169,13 +171,13 @@ function moveRecords(
 /** A changed ticker counts in every Optum account, because the answer does. */
 function planChanges(p: VaultPayload, answers: FundTickers, symbols: Map<string, string>): FundMove[] {
   const saved: FundTickers = p.fundTickers ?? {}
-  const fundOf = fundFinder(new Set(Object.keys(saved)), saved)
+  const findFund = savedFundFinder(saved)
   const optumIds = optumAccountIds(p)
   const changes: FundMove[] = []
   for (const [name, old] of Object.entries(saved)) {
     const ticker = answers[name]
     if (ticker === undefined || ticker === old) continue
-    changes.push(moveRecords(p.transactions, symbols, name, ticker, (tx) => optumIds.has(tx.accountId) && fundOf(tx) === name))
+    changes.push(moveRecords(p.transactions, symbols, name, ticker, (tx) => optumIds.has(tx.accountId) && findFund(tx) === name))
   }
   return changes
 }
@@ -187,8 +189,8 @@ function newestPrice(rows: readonly FileRow[]): SharePrice | null {
 }
 
 function questionOf(p: VaultPayload, accountIds: ReadonlySet<string>, rows: readonly FileRow[], name: string): FundQuestion {
-  const fundOf = fundFinder(new Set([name]))
-  const renamed = p.transactions.find((tx) => accountIds.has(tx.accountId) && upper(tx.symbol) !== name && fundOf(tx) === name)
+  const names = new Set([name])
+  const renamed = p.transactions.find((tx) => accountIds.has(tx.accountId) && upper(tx.symbol) !== name && fundOf(tx, names) === name)
   // A word is only a ticker by its look, so the user still has to take it over.
   const suggested = renamed ? parseTicker(renamed.symbol) : name.length <= 6 ? parseTicker(name) : null
   return {
@@ -210,10 +212,11 @@ export function planImport(p: VaultPayload, staged: readonly StagedFile[], answe
   /** What the files before this one add. Fund records have the name as symbol here. */
   const earlier: NewTransaction[] = []
 
-  const count = (file: FilePlan, records: readonly NewTransaction[], incoming: readonly NewTransaction[]): void => {
-    const fresh = newRows(records, incoming)
-    file.added = earlier.length > 0 && fresh.length > 0 ? newRows([...records, ...earlier], incoming) : fresh
-    file.inApp = incoming.length - fresh.length
+  /** `findNew` gives the rows that are not among the saved records and `more`. */
+  const count = (file: FilePlan, rows: number, findNew: (more: readonly NewTransaction[]) => NewTransaction[]): void => {
+    const fresh = findNew([])
+    file.added = earlier.length > 0 && fresh.length > 0 ? findNew(earlier) : fresh
+    file.inApp = rows - fresh.length
     file.inOtherFile = fresh.length - file.added.length
     earlier.push(...file.added)
   }
@@ -247,20 +250,30 @@ export function planImport(p: VaultPayload, staged: readonly StagedFile[], answe
 
     file.accounts = [account]
     const incoming = rows.map((row) => ({ ...row, accountId: account.id }))
-    if (bank !== Bank.OPTUM) return count(file, p.transactions, incoming)
+    if (bank !== Bank.OPTUM) return count(file, rows.length, (more) => newRows([...p.transactions, ...more], incoming))
 
-    // The records still have the tickers from before the changes of this save.
-    const fundOf = fundFinder(new Set([...funds, ...Object.keys(saved)]), saved, tickers)
-    const records = p.transactions.map((tx) => {
-      const fund = tx.accountId === account.id ? fundOf(tx) : null
-      return fund === null || fund === tx.symbol ? tx : { ...tx, symbol: fund }
+    const names = new Set([...funds, ...Object.keys(saved)])
+    /** Records of a known fund, with the name as symbol. */
+    const named: NewTransaction[] = []
+    /** The others. One whose description the user changed has only the ticker from before this save. */
+    const others: NewTransaction[] = []
+    for (const tx of p.transactions) {
+      const fund = tx.accountId === account.id ? fundOf(tx, names) : null
+      if (fund === null) others.push(tx)
+      else named.push({ ...tx, symbol: fund })
+    }
+    const tickerNow = (name: string): string => (saved[name] === undefined ? tickers[name] : saved[name]) ?? name
+    count(file, rows.length, (more) => {
+      const fresh = newRows([...named, ...others, ...more], incoming)
+      const byTicker = new Map(fresh.filter((row) => tickerNow(row.symbol) !== row.symbol).map((row) => [{ ...row, symbol: tickerNow(row.symbol) }, row]))
+      const isNew = new Set(newRows(others, [...byTicker.keys()]).map((row) => byTicker.get(row)))
+      return fresh.filter((row) => tickerNow(row.symbol) === row.symbol || isNew.has(row))
     })
-    count(file, records, incoming)
     file.added = file.added.map((row) => ({ ...row, symbol: tickers[row.symbol] ?? row.symbol }))
     for (const name of funds) {
       const ticker = tickers[name]
       if (!ticker) continue
-      const move = moveRecords(p.transactions, symbols, name, ticker, (tx) => tx.accountId === account.id && fundOf(tx) === name)
+      const move = moveRecords(p.transactions, symbols, name, ticker, (tx) => tx.accountId === account.id && fundOf(tx, names) === name)
       if (move.count > 0) file.moves.push(move)
     }
   }
@@ -299,7 +312,7 @@ export function planImport(p: VaultPayload, staged: readonly StagedFile[], answe
     const filled = new Set(placed.transactions.map((row) => row.accountId))
     file.accounts = accounts.filter((account) => filled.has(account.id))
     file.needStandIn = content.file.unmapped.filter((symbol) => !p.fundOverrides[symbol]?.proxy)
-    count(file, p.transactions, placed.transactions)
+    count(file, placed.transactions.length, (more) => newRows([...p.transactions, ...more], placed.transactions))
     return file
   })
 
@@ -311,11 +324,11 @@ export function savedFunds(p: VaultPayload): SavedFund[] {
   const saved: FundTickers = p.fundTickers ?? {}
   const tickers = Object.entries(saved)
   if (tickers.length === 0) return []
-  const fundOf = fundFinder(new Set(Object.keys(saved)), saved)
+  const findFund = savedFundFinder(saved)
   const optumIds = optumAccountIds(p)
   const byName = new Map<string, Transaction[]>()
   for (const tx of p.transactions) {
-    const name = optumIds.has(tx.accountId) ? fundOf(tx) : null
+    const name = optumIds.has(tx.accountId) ? findFund(tx) : null
     if (name !== null) byName.set(name, [...(byName.get(name) ?? []), tx])
   }
   return tickers.map(([name, ticker]) => {

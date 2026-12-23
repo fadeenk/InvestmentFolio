@@ -11,6 +11,7 @@ import { AssetKind, AssetType, Metal, TransactionType, WeightUnit } from '~/type
 import { VaultStatus } from '~/types/vault'
 import type { Account, Transaction, VaultPayload } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
+import * as letPage from '~/utils/letPageAnswer'
 import { addDays, todayISO } from '~/utils/netWorth'
 import { profile } from '../../helpers/allocation'
 import { coinbaseRecord } from '../../helpers/coinbase'
@@ -646,6 +647,23 @@ describe('a Sync for the new symbols of an import', () => {
     window.dispatchEvent(new Event('online'))
     await vi.waitFor(() => expect(sync.view).toBe('fresh'))
     expect(historyOf(log, 'WXYZ')).toBe(1)
+  })
+
+  it('is needed after a Sync that ended without the symbol, also when the page is closed before it', async () => {
+    const { vault, sync, log } = open(undefined, { lastFullSyncAt: minutesAgo(5) })
+    // The import comes in after the last read, just before the Sync changes the data.
+    vi.spyOn(letPage, 'letPageAnswer').mockImplementationOnce(async () => {
+      vault.mutatePayload((p) => p.transactions.push(buy(2, 40, YESTERDAY, { symbol: 'WXYZ', importedAt: new Date().toISOString() })))
+    })
+    await sync.start({ ...FAST, fetchImpl: fakeWorker(NEW, log) })
+    expect(historyOf(log, 'WXYZ')).toBe(0)
+    expect(vault.payload!.priceHistory.ABCD).toBeDefined()
+    expect(sync.view).not.toBe('fresh')
+
+    const next = open(undefined, JSON.parse(JSON.stringify(vault.payload)) as VaultPayload)
+    await next.run(NEW, 'startIfDue')
+    expect(historyOf(next.log, 'WXYZ')).toBe(1)
+    expect(next.sync.view).toBe('fresh')
   })
 
   describe('on the next open, soon after a full Sync', () => {

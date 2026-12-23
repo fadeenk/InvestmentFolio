@@ -933,7 +933,7 @@ An older file does not change when it opens. The build before this stage opens a
 An Optum file names a fund and gives no ticker, so a Sync cannot read its price.
 
 - The row of the file asks for the ticker of each new name. "It has no ticker" is an answer too: the fund then keeps its name as symbol, as before. The answer goes into `fundTickers`, so the next file does not ask.
-- A new record gets the ticker as symbol and keeps the fund name as description. Repeat rows are found by the fund name, so a repeat import adds nothing, whatever the ticker is. A record whose description the user changed is found by its ticker, unless 2 funds have that ticker.
+- A new record gets the ticker as symbol and keeps the fund name as description. Repeat rows are found by the fund name, so a repeat import adds nothing, whatever the ticker is. A record whose description the user changed is found by its ticker.
 - The save moves the saved records of that name in that account to the ticker. The page says how many before the save. Share counts and cash stay the same. What the user set for the holding on Allocation moves too.
 - "Tickers of … Optum funds" lists the saved answers. A change there moves the records of that fund in every Optum account, with the same Save.
 - **Price check.** The page compares the share price in the file with the close of the ticker on that day. More than 5% apart, or a ticker that Yahoo does not list, gives a warning. It does not stop the save, because a fund can have a price that Yahoo does not have. The check sends only the ticker to the Worker, as a Sync does.
@@ -948,7 +948,7 @@ An Optum file names a fund and gives no ticker, so a Sync cannot read its price.
 ### 22.6 After the save
 
 - The page says what each file did, and shows the balance of each touched account and the net worth, before the save and now. "Now" follows the data, so it is right after a Sync too.
-- When a file brought a symbol with no price, a Sync starts. Until it ends, the page names the symbol and says that it counts at cost. An offline device starts that Sync when it comes online. When the page was closed first, the next open starts it, also less than 15 minutes after a full Sync.
+- When a file brought a symbol with no price, a Sync starts. Until it ends, the page names the symbol and says that it counts at cost. An offline device starts that Sync when it comes online. When the page was closed first, the next open starts it, also less than 15 minutes after a full Sync. A Sync is not full when a symbol came in after its last read.
 
 ### 22.7 Phone menu
 

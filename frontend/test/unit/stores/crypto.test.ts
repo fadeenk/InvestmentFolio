@@ -431,8 +431,8 @@ describe('crypto store: prices and worthless coins', () => {
     const { vault, crypto } = withBitcoin()
     // A Yahoo point that is newer than the own trade (2024-01-01) wins, and it is far older than a week.
     vault.payload!.priceHistory['BTC-USD'] = [{ date: '2024-06-01', close: 7000 }]
+    recalculateDerivedDataFromTransactions(vault.payload!)
 
-    expect(crypto.coins).toEqual([])
     await syncAll(fakeWorker({ history: {} }))
 
     expect(crypto.coins[0]!.price).toMatchObject({ price: 7000, isOld: true, asOf: '2024-06-01', source: 'yahoo' })

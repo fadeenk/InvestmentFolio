@@ -185,6 +185,24 @@ describe('the saved records of a fund', () => {
     expect((await plan(p, {}, optum(cash, cash, own, own))).files[0]).toMatchObject({ inApp: 2 })
   })
 
+  it('do not cover the row of a new fund that gets the same ticker, in any order of the rows', async () => {
+    const edited = saved('3/2/2026', 2, 50, { symbol: 'SMPLX', description: 'my first purchase' })
+    const p = open({ transactions: [edited], fundTickers: { [FUND]: 'SMPLX' } })
+    const [mine, other] = [optumBuy(FUND, '3/2/2026', 2, 50), optumBuy(SECOND_FUND, '3/2/2026', 2, 50)]
+    // The fund of the record keeps its ticker, or gives it up in the same save.
+    for (const answers of [{ [SECOND_FUND]: 'SMPLX' }, { [SECOND_FUND]: 'SMPLX', [FUND]: 'OTHR' }]) {
+      for (const [text, inApp] of [
+        [optum(other), 0],
+        [optum(other, mine), 1],
+        [optum(mine, other), 1],
+      ] as const) {
+        const file = (await plan(p, answers, text)).files[0]!
+        expect(file.inApp).toBe(inApp)
+        expect(file.added.map((t) => [t.symbol, t.description])).toEqual([['SMPLX', SECOND_FUND]])
+      }
+    }
+  })
+
   it('do not match the rows of another fund that has the same ticker', async () => {
     const other = saved('3/2/2026', 2, 50, { symbol: 'SMPLX', description: SECOND_FUND })
     const p = open({ transactions: [other], fundTickers: { [FUND]: 'SMPLX', [SECOND_FUND]: 'SMPLX' } })

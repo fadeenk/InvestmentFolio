@@ -253,12 +253,13 @@ export function planImport(p: VaultPayload, staged: readonly StagedFile[], answe
     if (bank !== Bank.OPTUM) return count(file, rows.length, (more) => newRows([...p.transactions, ...more], incoming))
 
     const names = new Set([...funds, ...Object.keys(saved)])
+    const findFund = savedFundFinder(saved)
     /** Records of a known fund, with the name as symbol. */
     const named: NewTransaction[] = []
-    /** The others. One whose description the user changed has only the ticker from before this save. */
+    /** The others. One whose description the user changed has only a ticker, and no saved fund or more than one has that. */
     const others: NewTransaction[] = []
     for (const tx of p.transactions) {
-      const fund = tx.accountId === account.id ? fundOf(tx, names) : null
+      const fund = tx.accountId === account.id ? (fundOf(tx, names) ?? findFund(tx)) : null
       if (fund === null) others.push(tx)
       else named.push({ ...tx, symbol: fund })
     }

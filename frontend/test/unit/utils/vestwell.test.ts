@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AccountType, AssetKind, AssetType, Bank, ImportSource, TransactionType, ValuationMode } from '~/types/enums'
 import type { Account } from '~/types/vault'
-import { VESTWELL_COLUMNS, VESTWELL_FUND_PROXIES, parseVestwellCsv } from '~/utils/vestwell'
+import { VESTWELL_COLUMNS, VESTWELL_FUND_PROXIES, placeVestwellRows, readVestwellCsv } from '~/utils/vestwell'
 
 const HEADER = 'Transaction Type,Security Ticker,Security Name,Dollars,Units,Unit Price,Trade Date,Settlement Date,Contribution Year,Funding Source'
 
@@ -35,15 +35,25 @@ const csv = (...rows: string[]): string => [HEADER, ...rows].join('\n')
 const CONTRIBUTION = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
 const BUY = 'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$100.00,2.000,$50.00,12/05/2026,12/05/2026,2026,Salary Deferral'
 
+/** Read a file and give its rows their accounts, as an import does. */
+function readAndPlace(text: string, accounts: readonly Account[]) {
+  const read = readVestwellCsv(text)
+  if (!read.ok) return read
+  const placed = placeVestwellRows(read.file.rows, accounts)
+  if (!placed.ok) return placed
+  const { prices, proxies, unmapped } = read.file
+  return { ok: true as const, value: { transactions: placed.transactions, prices, proxies, unmapped } }
+}
+
 function errorsOf(text: string, accounts: readonly Account[] = ACCOUNTS): string[] {
-  const result = parseVestwellCsv(text, accounts)
+  const result = readAndPlace(text, accounts)
   if (result.ok) throw new Error('expected the file to be rejected')
   return result.errors
 }
 
-describe('parseVestwellCsv', () => {
+describe('a Vestwell file', () => {
   it('maps each transaction type and routes rows by funding source', () => {
-    const result = parseVestwellCsv(
+    const result = readAndPlace(
       csv(
         CONTRIBUTION,
         BUY,
@@ -74,7 +84,7 @@ describe('parseVestwellCsv', () => {
   })
 
   it('prices a buy from its dollars so the cash it uses matches the file', () => {
-    const result = parseVestwellCsv(
+    const result = readAndPlace(
       csv('Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$100.00,3.000,$33.33,12/05/2026,12/05/2026,2026,Salary Deferral'),
       ACCOUNTS,
     )
@@ -84,7 +94,7 @@ describe('parseVestwellCsv', () => {
   })
 
   it('takes the price of a fund with no public ticker from the file and leaves a public fund to Yahoo', () => {
-    const result = parseVestwellCsv(
+    const result = readAndPlace(
       csv(
         BUY,
         'Investing Saver Contribution,FPADX,Sample Public Fund,-$40.00,4.000,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral',
@@ -102,7 +112,7 @@ describe('parseVestwellCsv', () => {
   })
 
   it('lists a public stand-in for each fund with no public ticker', () => {
-    const result = parseVestwellCsv(
+    const result = readAndPlace(
       csv(BUY, 'Investing Saver Contribution,FPADX,Sample Public Fund,-$40.00,4.000,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral'),
       ACCOUNTS,
     )
@@ -116,7 +126,7 @@ describe('parseVestwellCsv', () => {
   })
 
   it('lists a fund with no public ticker and no known stand-in, so the user can set one', () => {
-    const result = parseVestwellCsv(
+    const result = readAndPlace(
       csv('Investing Saver Contribution,12345A678,Sample Trust Fund,-$40.00,4.000,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral'),
       ACCOUNTS,
     )
@@ -126,8 +136,8 @@ describe('parseVestwellCsv', () => {
   })
 
   it('gives a row the same id when a spreadsheet re-wrote the amounts', () => {
-    const original = parseVestwellCsv(csv(BUY), ACCOUNTS)
-    const rewritten = parseVestwellCsv(
+    const original = readAndPlace(csv(BUY), ACCOUNTS)
+    const rewritten = readAndPlace(
       csv('Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-100,2,50,12/05/2026,12/05/2026,2026,Salary Deferral'),
       ACCOUNTS,
     )
@@ -136,8 +146,8 @@ describe('parseVestwellCsv', () => {
   })
 
   it('gives identical rows of one file their own ids and the same ids when the file is read again', () => {
-    const first = parseVestwellCsv(csv(CONTRIBUTION, CONTRIBUTION), ACCOUNTS)
-    const second = parseVestwellCsv(csv(CONTRIBUTION, CONTRIBUTION), ACCOUNTS)
+    const first = readAndPlace(csv(CONTRIBUTION, CONTRIBUTION), ACCOUNTS)
+    const second = readAndPlace(csv(CONTRIBUTION, CONTRIBUTION), ACCOUNTS)
     if (!first.ok || !second.ok) throw new Error('expected both files to parse')
     const ids = first.value.transactions.map((t) => t.externalId)
     expect(new Set(ids).size).toBe(2)
@@ -145,7 +155,7 @@ describe('parseVestwellCsv', () => {
   })
 
   it('does not tie an id to the funding source label alone: the same row in the other account has another id', () => {
-    const result = parseVestwellCsv(csv(CONTRIBUTION, CONTRIBUTION.replace('Salary Deferral', 'Employee Roth')), ACCOUNTS)
+    const result = readAndPlace(csv(CONTRIBUTION, CONTRIBUTION.replace('Salary Deferral', 'Employee Roth')), ACCOUNTS)
     if (!result.ok) throw new Error(result.errors.join(' '))
     const [a, b] = result.value.transactions
     expect(a!.externalId).not.toEqual(b!.externalId)
@@ -153,7 +163,7 @@ describe('parseVestwellCsv', () => {
 
   it('accepts a quoted amount with a thousands separator and Windows line endings', () => {
     const text = [HEADER, 'Employee Contribution,,,"$1,234.50",0,,12/05/2026,12/05/2026,2026,Salary Deferral', ''].join('\r\n')
-    const result = parseVestwellCsv(text, ACCOUNTS)
+    const result = readAndPlace(text, ACCOUNTS)
     if (!result.ok) throw new Error(result.errors.join(' '))
     expect(result.value.transactions[0]!.price).toBe(1234.5)
   })
@@ -214,7 +224,7 @@ describe('parseVestwellCsv', () => {
     })
 
     it('ignores closed accounts and accounts of another institution when it picks the account', () => {
-      const result = parseVestwellCsv(csv(CONTRIBUTION), [
+      const result = readAndPlace(csv(CONTRIBUTION), [
         account('closed', AccountType.TRADITIONAL401K, Bank.VESTWELL, '2020-01-01'),
         account('other', AccountType.TRADITIONAL401K, Bank.OTHER),
         TRAD,

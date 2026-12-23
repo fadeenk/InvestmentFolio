@@ -7,7 +7,7 @@ import { Bank, ImportSource } from '@/types/enums'
 import { SyncStatus } from '@/types/vault'
 import { parseCsvText, getCsvSchemaForAccount, toTransactionType, toAssetType, normalizeDate } from '@/utils/csv'
 import type { NewTransaction } from '@/utils/importMatch'
-import { parseVestwellCsv } from '@/utils/vestwell'
+import { placeVestwellRows, readVestwellCsv } from '@/utils/vestwell'
 
 export interface SyncSummary {
   startedAt: string
@@ -125,15 +125,18 @@ export const useImportStore = defineStore('import', () => {
    * Vestwell account was picked. The file is read in full before anything is saved: one bad row imports nothing.
    */
   function importVestwell(text: string, startedAt: string): { added: number; duplicates: number; errors: string[] } {
-    const parsed = parseVestwellCsv(text, vaultStore.accounts)
-    if (!parsed.ok) {
-      lastError.value = parsed.errors.join(' ')
+    const parsed = readVestwellCsv(text)
+    const placed = parsed.ok ? placeVestwellRows(parsed.file.rows, vaultStore.accounts) : parsed
+    if (!parsed.ok || !placed.ok) {
+      const errors = placed.ok ? [] : placed.errors
+      lastError.value = errors.join(' ')
       syncStatus.value = SyncStatus.ERROR
       uiStore.setBanner('error', 'The Vestwell file was rejected and nothing was imported.')
-      return { added: 0, duplicates: 0, errors: parsed.errors }
+      return { added: 0, duplicates: 0, errors }
     }
 
-    const { transactions, prices, proxies, unmapped } = parsed.value
+    const { transactions } = placed
+    const { prices, proxies, unmapped } = parsed.file
     // Prices and stand-in funds go in first so the Positions that the import builds use the file's prices.
     vaultStore.mutatePayload((p) => {
       for (const [symbol, points] of Object.entries(prices)) {

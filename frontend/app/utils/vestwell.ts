@@ -8,9 +8,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AccountType, AssetType, Bank, ImportSource, TransactionType } from '@/types/enums'
-import type { Account, PricePoint, Transaction } from '@/types/vault'
+import type { Account, PricePoint } from '@/types/vault'
 import { isAccountClosed } from '@/utils/accounts'
 import { normalizeDate, parseCsvText, toNumber } from '@/utils/csv'
+import type { NewTransaction } from '@/utils/importMatch'
 import { todayISO } from '@/utils/netWorth'
 
 export const VESTWELL_COLUMNS = [
@@ -46,10 +47,11 @@ const MAX_REPORTED_ERRORS = 10
 /** Dollars may differ from units times unit price by the rounding of the unit price. */
 const AMOUNT_TOLERANCE = { flat: 1, ratio: 0.01 }
 
-export type VestwellTransaction = Omit<Transaction, 'id' | 'importedAt'>
+/** A record that has no account yet: its funding source says which one it goes to. */
+export type VestwellRow = Omit<NewTransaction, 'accountId'> & { sourceKey: string }
 
-export interface VestwellImport {
-  transactions: VestwellTransaction[]
+export interface VestwellFile {
+  rows: VestwellRow[]
   /** Unit prices of the funds that have no public ticker (symbol → daily points, oldest first). */
   prices: Record<string, PricePoint[]>
   /** Public stand-in for each fund of the file that has no public ticker (symbol → ticker). */
@@ -58,7 +60,7 @@ export interface VestwellImport {
   unmapped: string[]
 }
 
-export type VestwellResult = { ok: true; value: VestwellImport } | { ok: false; errors: string[] }
+type Rejected = { ok: false; errors: string[] }
 
 type Kind = 'contribution' | 'buy' | 'feeSale' | 'fee'
 
@@ -69,7 +71,7 @@ const KIND_BY_TYPE: Record<string, Kind> = {
   'asset fee': 'fee',
 }
 
-const reject = (errors: string[]): VestwellResult => ({ ok: false, errors })
+const reject = (errors: string[]): Rejected => ({ ok: false, errors })
 
 /** A fund id that is not a public ticker: nine letters and digits (a CUSIP). */
 export function hasNoPublicTicker(symbol: string): boolean {
@@ -111,7 +113,20 @@ function resolveAccounts(sources: Iterable<string>, accounts: readonly Account[]
   return { byType, errors }
 }
 
-export function parseVestwellCsv(text: string, accounts: readonly Account[]): VestwellResult {
+/** Give each row the account of its funding source, or say which account the vault does not have. */
+export function placeVestwellRows(rows: readonly VestwellRow[], accounts: readonly Account[]): { ok: true; transactions: NewTransaction[] } | Rejected {
+  const { byType, errors } = resolveAccounts(
+    rows.map((row) => row.sourceKey),
+    accounts,
+  )
+  if (errors.length > 0) return reject(errors)
+  return {
+    ok: true,
+    transactions: rows.map(({ sourceKey, ...row }) => ({ ...row, accountId: byType.get(FUNDING_SOURCES[sourceKey]!.type)! })),
+  }
+}
+
+export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } | Rejected {
   const rows = parseCsvText(text)
   if (rows.length === 0) return reject(['The Vestwell file has no data rows.'])
 
@@ -120,8 +135,7 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
   if (missing.length > 0) return reject([`Missing required column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Nothing was imported.`])
 
   const errors: string[] = []
-  const sources: string[] = []
-  const drafts: Array<Omit<VestwellTransaction, 'accountId'> & { sourceKey: string }> = []
+  const drafts: VestwellRow[] = []
   const seenIds = new Map<string, number>()
   const prices = new Map<string, Map<string, number>>()
   const proxies: Record<string, string> = {}
@@ -144,7 +158,7 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
       const { iso, day } = parseDate(field('Trade Date'))
       const tradeDate = field('Trade Date')
 
-      let draft: Omit<VestwellTransaction, 'accountId' | 'externalId'>
+      let draft: Omit<VestwellRow, 'sourceKey' | 'externalId'>
       if (kind === 'contribution' || kind === 'fee') {
         if (ticker !== '') throw new Error(`Security Ticker must be empty for ${typeLabel}`)
         if (units !== 0) throw new Error(`Units must be 0 for ${typeLabel}`)
@@ -209,7 +223,6 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
       const n = (seenIds.get(base) ?? 0) + 1
       seenIds.set(base, n)
 
-      sources.push(sourceKey)
       drafts.push({ ...draft, externalId: `${base}|${n}`, sourceKey })
     } catch (err) {
       errors.push(`${at}: ${err instanceof Error ? err.message : 'could not be read'}.`)
@@ -217,16 +230,11 @@ export function parseVestwellCsv(text: string, accounts: readonly Account[]): Ve
   })
 
   if (errors.length === 0) {
-    const resolved = resolveAccounts(sources, accounts)
-    if (resolved.errors.length > 0) return reject(resolved.errors)
-    const transactions = drafts.map(({ sourceKey, ...rest }): VestwellTransaction => {
-      return { ...rest, accountId: resolved.byType.get(FUNDING_SOURCES[sourceKey]!.type)! }
-    })
     const priceSeries: Record<string, PricePoint[]> = {}
     for (const [symbol, byDay] of prices) {
       priceSeries[symbol] = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, close]) => ({ date, close }))
     }
-    return { ok: true, value: { transactions, prices: priceSeries, proxies, unmapped: [...unmapped] } }
+    return { ok: true, file: { rows: drafts, prices: priceSeries, proxies, unmapped: [...unmapped] } }
   }
 
   const shown = errors.slice(0, MAX_REPORTED_ERRORS)

@@ -32,6 +32,7 @@
   --chart-5: #0d9488;
   --chart-6: #ea580c;
   --chart-7: #9333ea;
+  --chart-others: #8b929e;
 }
 
 /* ── Dark theme ── */
@@ -60,6 +61,7 @@
   --chart-5: #64ffda;
   --chart-6: #ffab40;
   --chart-7: #ff6e40;
+  --chart-others: #6b7280;
 }
 
 /* Override NuxtUI CSS variables */

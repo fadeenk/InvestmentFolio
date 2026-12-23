@@ -616,7 +616,7 @@ A new required field needs a `schemaVersion` bump, so the payload goes from `5` 
 The Dashboard and Positions pages filter by account. The filter is one menu with a search field, so its width does not grow with the number of accounts. An account is closed on and after its `closedOn` date.
 
 - Closed accounts are hidden from the filter, from the Dashboard accounts table and from the Dashboard Balances chart.
-- The Portfolio value and Performance charts always sum every account, so hiding a closed account does not drop its balances from before it closed. The overview cards, the Allocation chart and the Income chart also count every account: a closed account holds nothing today, and its past income is real.
+- The Portfolio value and Performance charts always sum every account, so hiding a closed account does not drop its balances from before it closed. The overview cards, the Allocation chart and the income charts (section 23) also count every account: a closed account holds nothing today, and its past income is real.
 - The switch "Show closed accounts (n)" shows them again. It appears only when an account is closed. The choice is saved in the browser, not in the file.
 - When the selected account becomes hidden, the filter goes back to all accounts.
 - The same switch hides closed accounts in the account filters of the Transactions and Income pages (each page keeps its own choice), and in the Settings account list. Moving an account up or down in Settings swaps it with the next shown account, so a hidden account keeps its place. The Settings default account filter keeps a saved account that is closed, so the menu does not go blank.
@@ -963,3 +963,30 @@ At 360 px the bottom bar holds Net worth, Allocation, Investments and Crypto, an
 - **Size, 2026-12-22.** A made-up file of about 14 MB with 5,000 records, 3 files with more than 5,000 rows, a production build in Chromium, 4 runs: the drop took 56 to 63 ms and the save 191 to 226 ms. The longest block of the page was 137 ms. `e2e/update-page.e2e.ts` measures it.
 - An Optum import in the build before this stage counts the shares of a fund with a saved ticker twice. This can happen only on a device that still runs that build.
 - A record from a file has the time of midnight in the time zone of the device. The same file on a device in another time zone does not match those records. It was so before this stage.
+
+## 23. Income charts
+
+Decision from Fadee (2026-12-23): one chart had a series for each account and each type of income, and with 13 accounts nobody could read it. The Investments page has 3 charts in its place. `utils/incomeCharts.ts` makes their data, `utils/yearBars.ts` places the bars and the labels, and `components/charts/YearBarsChart.vue` draws them.
+
+1. **Income by year**: one bar for each year, with dividends and interest stacked.
+2. **Dividends by account**: one bar for each year, stacked by account.
+3. **Interest by account**: the same for interest.
+
+### 23.1 Rules
+
+- The 3 charts have the same years, from the first to the last year with income. A year with no income in between keeps its place.
+- Every year stays on the chart. With less space the bars get thinner. The totals above the bars show only when all of them fit, and year labels that would touch are left out. The last year always has its label. A bar has no numbers in it.
+- A chart by account gives 5 accounts a color: those with the highest amount in any one year of that chart. A new, large account thus has a color in its first year. The others are one gray part, "N other accounts".
+- The colors are `--chart-0`, `1`, `2`, `4`, `3`, from the bottom of a bar to its top. Neighbors in this order stay apart for a color-blind reader in both themes. The order 0 to 4 does not pass in the light theme.
+- An account with a color in both charts has the same color in both. One color can stand for one account in the dividends chart and for another in the interest chart, because there are only 5.
+- A selected account keeps the color that it has beside the others. A chart with one account has no legend.
+- The legend is below the chart and takes no space from the bars.
+- A part of a bar that is thinner than half a pixel is not drawn. The box of the year has its amount.
+
+### 23.2 The box of a year
+
+- It opens when the pointer is over a year, on a tap, and with the arrow keys. Escape, or a tap outside the chart, closes it.
+- Income by year: the total, dividends, interest, the 6 largest accounts, and one line for the others.
+- By account: the total and the 10 largest accounts of that year with their colors, also those in the gray part, and one line for the others.
+- It is beside its year. On a narrow screen it is below the bars. It moves up or down to stay inside the part of the page that shows.
+- An account name is text that the user types, so it is never read as HTML.

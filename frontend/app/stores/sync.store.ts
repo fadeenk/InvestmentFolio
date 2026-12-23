@@ -344,6 +344,7 @@ export const useSyncStore = defineStore('sync', () => {
       }
       await Promise.all([rest, readPrices(incoming)])
       // The user can add a holding during the reads.
+      const revisionAtLastRead = vault.revision
       await readPrices(incoming)
       await letPageAnswer()
       if (isStopped()) return
@@ -359,7 +360,9 @@ export const useSyncStore = defineStore('sync', () => {
         funds: isEmpty(scope.funds) ? failures.funds : new Set(failedFunds),
       }
       // A symbol that came in after the last read needs another Sync, so this one is not full.
-      const isMissed = planPrices(file, { today }).needs.some((need) => !askedNames.has(need.name) && !file.priceHistory[need.symbol]?.length)
+      const isMissed =
+        vault.revision !== revisionAtLastRead &&
+        planPrices(file, { today }).needs.some((need) => !askedNames.has(need.name) && !file.priceHistory[need.symbol]?.length)
       if (scope === EVERYTHING) fullAt = sources.value.length > 0 && !isMissed ? now : null
       const hasFailure = failures.records.size + failures.prices.size + failures.funds.size > 0
       const isFull = fullAt !== null && !hasFailure

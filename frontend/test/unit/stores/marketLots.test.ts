@@ -8,7 +8,7 @@ import { VaultStatus } from '~/types/vault'
 import type { Account, Transaction } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { todayISO } from '~/utils/netWorth'
-import { buy, deposit, sharesIn, sharesOut, stockPayload } from '../../helpers/stock'
+import { billBuy, buy, deposit, sharesIn, sharesOut, stockPayload } from '../../helpers/stock'
 
 type WorkerGlobal = typeof globalThis & { __FOLIO_WORKER_URL__?: string }
 
@@ -94,6 +94,16 @@ describe('a market refresh', () => {
     await useMarketStore().refreshMarketData()
 
     expect(vault.payload!.positions[0]).toMatchObject({ currentPrice: 110, marketValue: 1100, dayGainLoss: 15, pricedOn: todayISO() })
+  })
+
+  it('updates the prices when a saved record has no symbol', async () => {
+    const noSymbol = { ...billBuy(1000, 0.99, '2026-01-05'), symbol: undefined as unknown as string }
+    const vault = open([noSymbol, buy(10, 100, '2026-01-05')])
+    quote(110, 108.5)
+
+    await useMarketStore().refreshMarketData()
+
+    expect(vault.payload!.positions.find((p) => p.symbol === 'ABCD')).toMatchObject({ currentPrice: 110, marketValue: 1100 })
   })
 
   it('gives no gain to shares whose cost is missing', async () => {

@@ -113,7 +113,7 @@ const filteredTransactions = computed(() => {
     .filter((tx) => (selectedType.value === 'ALL' ? true : tx.type === selectedType.value))
     .filter((tx) => {
       if (!symbolFilter.value) return true
-      return tx.symbol.toUpperCase().includes(symbolFilter.value.trim().toUpperCase())
+      return (tx.symbol ?? '').toUpperCase().includes(symbolFilter.value.trim().toUpperCase())
     })
     .filter((tx) => {
       if (!dateFrom.value) return true

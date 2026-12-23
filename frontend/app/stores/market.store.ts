@@ -13,7 +13,7 @@ import type { BalancePoint, Position, PricePoint, VaultPayload } from '@/types/v
 function getSymbolEarliestTxDate(symbol: string, transactions: VaultPayload['transactions']): string | null {
   const upper = symbol.toUpperCase()
   const dates = transactions
-    .filter((t) => t.symbol.toUpperCase() === upper)
+    .filter((t) => (t.symbol ?? '').toUpperCase() === upper)
     .map((t) => t.date)
     .filter(Boolean)
     .sort()

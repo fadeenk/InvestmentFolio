@@ -27,7 +27,7 @@ const billKey: KeyOf = (t) =>
   isTreasuryBill(t.description) ? [t.accountId, t.date, (t.symbol ?? '').trim().toUpperCase(), t.type, t.quantity].join('|') : null
 
 /** Pair each row with one saved record that has the same key. Returns the rows and the records that are left. */
-function pairOff(saved: readonly Transaction[], rows: readonly NewTransaction[], keyOf: KeyOf): { saved: Transaction[]; rows: NewTransaction[] } {
+function pairOff(saved: readonly NewTransaction[], rows: readonly NewTransaction[], keyOf: KeyOf): { saved: NewTransaction[]; rows: NewTransaction[] } {
   const wanted = new Map<string, number>()
   for (const row of rows) {
     const key = keyOf(row)
@@ -55,7 +55,7 @@ function pairOff(saved: readonly Transaction[], rows: readonly NewTransaction[],
  * trades, so rows are counted: each saved record covers one row of the file. A row with a source id is compared by that
  * id only. Records that the user typed are not compared.
  */
-export function newRows(saved: readonly Transaction[], incoming: readonly NewTransaction[]): NewTransaction[] {
+export function newRows(saved: readonly NewTransaction[], incoming: readonly NewTransaction[]): NewTransaction[] {
   const savedIds = new Set(saved.map((t) => t.externalId).filter(Boolean))
   const exact = pairOff(
     saved.filter((t) => t.importSource !== ImportSource.MANUAL),

@@ -339,6 +339,16 @@ describe('normalizePayload: price history and Sync fields', () => {
     expect(gaps(undefined)).toBeUndefined()
     expect(gaps('none')).toBeUndefined()
   })
+
+  it('keeps the ticker of each fund name, and null for a fund that has none', () => {
+    const tickers = (fundTickers: unknown) => normalizePayload({ schemaVersion: SCHEMA_VERSION, fundTickers }).payload.fundTickers
+    expect(tickers({ 'Sample Fund - A': ' smplx ', 'SAMPLE FUND - B': null, BAD: 5, WORSE: ' ', ' ': 'X' })).toEqual({
+      'SAMPLE FUND - A': 'SMPLX',
+      'SAMPLE FUND - B': null,
+    })
+    expect(tickers(undefined)).toBeUndefined()
+    expect(tickers('none')).toBeUndefined()
+  })
 })
 
 describe('normalizePayload: v2 to v3', () => {

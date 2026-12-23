@@ -98,8 +98,7 @@ function parseDate(raw: string): { iso: string; day: string } {
 }
 
 /** The account of each funding source that the file uses, or the reasons there is none. */
-function resolveAccounts(sources: Iterable<string>, accounts: readonly Account[]): { byType: Map<AccountType, string>; errors: string[] } {
-  const today = todayISO()
+function resolveAccounts(sources: Iterable<string>, accounts: readonly Account[], today: string): { byType: Map<AccountType, string>; errors: string[] } {
   const open = accounts.filter((a) => a.bank === Bank.VESTWELL && !isAccountClosed(a, today))
   const byType = new Map<AccountType, string>()
   const errors: string[] = []
@@ -114,10 +113,15 @@ function resolveAccounts(sources: Iterable<string>, accounts: readonly Account[]
 }
 
 /** Give each row the account of its funding source, or say which account the vault does not have. */
-export function placeVestwellRows(rows: readonly VestwellRow[], accounts: readonly Account[]): { ok: true; transactions: NewTransaction[] } | Rejected {
+export function placeVestwellRows(
+  rows: readonly VestwellRow[],
+  accounts: readonly Account[],
+  today: string = todayISO(),
+): { ok: true; transactions: NewTransaction[] } | Rejected {
   const { byType, errors } = resolveAccounts(
     rows.map((row) => row.sourceKey),
     accounts,
+    today,
   )
   if (errors.length > 0) return reject(errors)
   return {

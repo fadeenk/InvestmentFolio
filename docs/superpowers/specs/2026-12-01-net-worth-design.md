@@ -957,6 +957,6 @@ At 360 px the bottom bar holds Net worth, Allocation, Investments and Crypto, an
 ### 22.8 Checked, and known limits
 
 - **Same results as before.** `test/fixtures/import-parity.json` holds what the old import in Settings gave for one made-up file of each format. The new import gives the same records, lots, Positions, balances and prices.
-- **Size, 2026-12-22.** A made-up file of about 14 MB with 5,000 records, 3 files with more than 5,000 rows, a production build in Chromium, 3 runs: the drop took 56 to 75 ms and the save 219 to 232 ms. The longest block of the page was 105 ms. `e2e/update-page.e2e.ts` measures it.
+- **Size, 2026-12-22.** A made-up file of about 14 MB with 5,000 records, 3 files with more than 5,000 rows, a production build in Chromium, 3 runs: the drop took 58 to 71 ms and the save 226 to 256 ms. The longest block of the page was 150 ms. `e2e/update-page.e2e.ts` measures it.
 - An Optum import in the build before this stage counts the shares of a fund with a saved ticker twice. This can happen only on a device that still runs that build.
 - A record from a file has the time of midnight in the time zone of the device. The same file on a device in another time zone does not match those records. It was so before this stage.

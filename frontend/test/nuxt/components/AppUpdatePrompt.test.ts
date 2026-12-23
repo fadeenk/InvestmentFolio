@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { ref } from 'vue'
 import AppUpdatePrompt from '~/components/AppUpdatePrompt.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -65,13 +66,11 @@ describe('AppUpdatePrompt', () => {
     wrapper.unmount()
   })
 
-  it('dismisses when user clicks Got it', async () => {
-    const updateServiceWorker = vi.fn(() => Promise.resolve())
-
+  it('goes away when user clicks Got it', async () => {
     mocks.mockUseRegisterSW.mockReturnValue({
-      needRefresh: { value: false },
-      offlineReady: { value: true },
-      updateServiceWorker,
+      needRefresh: ref(false),
+      offlineReady: ref(true),
+      updateServiceWorker: vi.fn(() => Promise.resolve()),
     })
 
     const wrapper = mount(AppUpdatePrompt, { global: { stubs: stubs() } })
@@ -81,7 +80,7 @@ describe('AppUpdatePrompt', () => {
     const gotIt = buttons.find((b) => b.text() === 'Got it')
     expect(gotIt).toBeDefined()
     await gotIt!.trigger('click')
-    expect(updateServiceWorker).toHaveBeenCalledWith(false)
+    expect(wrapper.find('[data-testid="update-prompt"]').exists()).toBe(false)
 
     wrapper.unmount()
   })

@@ -4,7 +4,8 @@ import type { Account, Transaction, VaultPayload } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import type { LivePrice } from '~/utils/priceReader'
 import { BALANCE_HISTORY_START, applyLivePrices, generateBalanceHistories } from '~/utils/stockBalances'
-import { billBuy, buy, deposit, sell, sharesIn, sharesOut, stockAccount, stockPayload } from '../../helpers/stock'
+import { cryptoAccount } from '../../helpers/crypto'
+import { billBuy, billMatured, billSell, buy, deposit, sell, sharesIn, sharesOut, stockAccount, stockPayload } from '../../helpers/stock'
 
 /** A Wednesday. */
 const TODAY = '2026-06-10'
@@ -192,6 +193,54 @@ describe('generateBalanceHistories', () => {
     const payload = file([buy(100, 1, '2026-06-01', { assetType: AssetType.Stock }), buy(100, 1, '2026-06-02', { assetType: AssetType.CashEquivalent })])
     generateBalanceHistories(payload, TODAY)
     expect(account(payload).balanceHistory!.at(-2)!.balance).toBe(0)
+  })
+
+  const plain = (assetType: AssetType): Partial<Transaction> => ({ symbol: 'BILLX', description: 'SAMPLE BILL', assetType })
+
+  it.each([
+    ['a sale recorded as a bond', billBuy(1000, 0.98, '2026-05-20', plain(AssetType.CashEquivalent)), billMatured(1000, '2026-06-08', plain(AssetType.Bond))],
+    [
+      'a purchase recorded as a bond',
+      billBuy(1000, 0.98, '2026-05-20', plain(AssetType.Bond)),
+      billMatured(1000, '2026-06-08', plain(AssetType.CashEquivalent)),
+    ],
+    ['a T-bill description', billBuy(1000, 0.98, '2026-05-20', { assetType: AssetType.Bond }), billMatured(1000, '2026-06-08', { assetType: AssetType.Bond })],
+  ])('counts a bill at its face value on each day it was held: %s', (_name, bought, redeemed) => {
+    const payload = file([deposit(1000, '2026-01-02'), bought, redeemed])
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual(Array(8).fill(1020))
+  })
+
+  it('counts the rest of a bill at its face value in Positions too, after a partial sale recorded as a bond', () => {
+    const payload = file([
+      deposit(1000, '2026-01-02'),
+      billBuy(1000, 0.98, '2026-05-20', plain(AssetType.CashEquivalent)),
+      billSell(400, 1, '2026-06-08', plain(AssetType.Bond)),
+    ])
+    generateBalanceHistories(payload, TODAY)
+    expect(payload.positions).toMatchObject([{ assetType: AssetType.CashEquivalent, quantity: 600, currentPrice: 1, marketValue: 600 }])
+    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual(Array(8).fill(1020))
+  })
+
+  it('counts a stock at its closes when only an older purchase says cash equivalent', () => {
+    const payload = file([buy(10, 10, '2026-06-01', { assetType: AssetType.CashEquivalent }), buy(10, 10, '2026-06-02'), sell(5, 10, '2026-06-03')])
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).balanceHistory!.at(-2)!.balance).toBe(15 * 12 - 150)
+  })
+
+  it('counts a fund with the name of a bill at its closes when its records say fund', () => {
+    const payload = file([buy(10, 10, '2026-06-01', { description: 'US TREASURY BILL FUND', assetType: AssetType.ETF })])
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).balanceHistory!.at(-2)!.balance).toBe(10 * 12 - 100)
+  })
+
+  it('does not take the kind of a symbol from a coin with the same name', () => {
+    const coin = buy(1, 5, '2026-06-05', { symbol: 'BILLX', accountId: 'coins', assetType: AssetType.Crypto })
+    const payload = file([billBuy(1000, 1, '2026-05-20', plain(AssetType.CashEquivalent)), billMatured(1000, '2026-06-08', plain(AssetType.Bond)), coin], {
+      assets: [stockAccount(), cryptoAccount('coins')],
+    })
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual(Array(8).fill(0))
   })
 
   it('dates an account by the day its balance last changed', () => {

@@ -784,6 +784,14 @@ Source: IRS Publication 550 (2025), <https://www.irs.gov/publications/p550>, rea
 
 **Price.** Schwab lists a bill's price per $100 of face value, and some rows per $1. The import compares the listed price, and the listed price ÷ 100, with Amount ÷ Quantity (fees taken out) and saves the one that fits. When neither fits, it saves the price from the Amount. A bill row matches a saved one per $1 or per $100, and then by date, bill and quantity alone, so a repeat import adds nothing whatever price was saved.
 
+**Worth $1 a share.** Positions, the balance history and the Sync use one rule for the symbols that are worth $1 a share and need no price (`cashEquivalentSymbols` in `utils/stockLedger.ts`). The records of one bill can have different kinds: older imports saved a T-bill as Bond, newer imports save it as Cash Equivalent. A symbol of the stock accounts is worth $1 a share when one of these is true:
+
+- Its newest purchase, or other record that brings shares in, says Cash Equivalent.
+- Its newest record that moves shares says Cash Equivalent.
+- One of its records says Bond and describes a T-bill.
+
+An older purchase with the wrong kind does not decide, so a stock keeps its closes after a correction. A fund with a name like a T-bill follows the kind of its records.
+
 ### 20.6 Gains, prices and lots
 
 - Each sale records the gain of the shares it sold, one closed lot for each lot it took from. As in the crypto ledger, the fee of the sale comes off the proceeds.
@@ -847,6 +855,7 @@ The new fields are optional and an older build ignores them, so the version stay
 ### 21.5 The end of a Sync
 
 - The balance of each calculated account is its Positions plus its cash, at the same prices that Positions shows. The balance history has a point for each weekday, and the point of today is that balance. An account with no records and no Positions keeps the balance that the user typed.
+- The balance history counts a cash equivalent at $1 a share on each day it was held (20.5), also after the bill was redeemed. An edit of a record and a Sync calculate the history with the same rule. Before the Sync, an edit took the kinds from the open Positions only. A redeemed bill then counted as 0 until the next price update, so the history of an account with such bills goes up to its correct value.
 - The file is saved only when a value or a record changed. A Sync that only moves times keeps them for the next save.
 - An edit that the user makes during a Sync stays, because the answers go into the data as it is at the end.
 - The save asks for no permission and downloads nothing. With no file to write, the footer shows "Unsaved".

@@ -6,7 +6,7 @@ import { addDays } from '~/utils/netWorth'
 import { planPrices, rangeFrom } from '~/utils/pricePlan'
 import { otherAsset } from '../../helpers/allocation'
 import { BUY, SELL, cryptoAccount, cryptoPayload, cryptoTx } from '../../helpers/crypto'
-import { billBuy, buy, sell, sharesIn, stockPayload, stockTx } from '../../helpers/stock'
+import { billBuy, billMatured, billSell, buy, sell, sharesIn, stockPayload, stockTx } from '../../helpers/stock'
 
 const TODAY = '2026-12-01'
 
@@ -75,6 +75,13 @@ describe('planPrices: stocks', () => {
     const noSymbol = { ...buy(1, 1, '2026-07-01'), symbol: undefined as unknown as string }
     const cash = buy(500, 1, '2026-07-01', { symbol: 'CASHX', assetType: AssetType.CashEquivalent })
     expect(symbols(stockPayload([noSymbol, cash, billBuy(1000, 0.99, '2026-07-01')]))).toEqual([])
+  })
+
+  it('never reads a bill whose sale was recorded as a bond', () => {
+    const kind = (assetType: AssetType) => ({ symbol: 'BILLX', description: 'SAMPLE BILL', assetType })
+    const bought = billBuy(1000, 0.98, '2026-06-05', kind(AssetType.CashEquivalent))
+    expect(symbols(stockPayload([bought, billMatured(1000, '2026-07-01', kind(AssetType.Bond))]))).toEqual([])
+    expect(symbols(stockPayload([bought, billSell(400, 1, '2026-07-01', kind(AssetType.Bond))]))).toEqual([])
   })
 
   it('counts shares that came from another broker as held', () => {

@@ -12,7 +12,7 @@ import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { addDays, localDate, todayISO } from '@/utils/netWorth'
 import { positionCost, positionGain } from '@/utils/positionCost'
 import type { LivePrice } from '@/utils/priceReader'
-import { refreshLotValues, sharesDelta, transactionCashDelta } from '@/utils/stockLedger'
+import { cashEquivalentSymbols, refreshLotValues, sharesDelta, transactionCashDelta } from '@/utils/stockLedger'
 
 /** The first day of the balance history. No stock needs an older close. */
 export const BALANCE_HISTORY_START = '2026-06-01'
@@ -20,17 +20,6 @@ export const BALANCE_HISTORY_START = '2026-06-01'
 function roundCurrency(value: number): number {
   // Adding 0 turns a rounded -0 into 0, so a balance that nets to nothing does not show as "-$0.00".
   return Math.round(value * 100) / 100 + 0
-}
-
-/** Symbols that are worth $1 a share. The newest record that moves shares decides. */
-export function cashEquivalentSymbols(records: readonly Transaction[]): Set<string> {
-  const newest = new Map<string, { date: string; assetType: AssetType }>()
-  for (const tx of records) {
-    if (!tx.symbol || sharesDelta(tx) === 0) continue
-    const symbol = tx.symbol.toUpperCase()
-    if (tx.date >= (newest.get(symbol)?.date ?? '')) newest.set(symbol, { date: tx.date, assetType: tx.assetType })
-  }
-  return new Set([...newest].filter(([, { assetType }]) => assetType === AssetType.CashEquivalent).map(([symbol]) => symbol))
 }
 
 /** The Positions of the stock accounts. An older file can hold several snapshots of one: the newest counts. */
@@ -124,7 +113,8 @@ function keepTypedBalance(history: readonly BalancePoint[], balance: number, day
 /** Calculate the cash, the balance and the balance history of each stock account from its records, Positions and prices. */
 export function generateBalanceHistories(payload: VaultPayload, today: string = todayISO()): void {
   const days = weekdaysUntil(today)
-  const cashEquivalents = cashEquivalentSymbols(payload.transactions)
+  const cryptoIds = cryptoAccountIds(payload)
+  const cashEquivalents = cashEquivalentSymbols(payload.transactions.filter((tx) => !cryptoIds.has(tx.accountId)))
 
   const recordsByAccount = new Map<string, Array<{ day: string; tx: Transaction }>>()
   for (const tx of payload.transactions) {

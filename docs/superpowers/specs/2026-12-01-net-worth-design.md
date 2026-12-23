@@ -716,3 +716,87 @@ Decisions from Fadee (2026-12-13). The code is `utils/insurance.ts`, `utils/tota
 - Each breakdown lists its rows largest first. Unknown, Other and Not classified come last. Equal rows keep the table order. The chart colors follow the row order.
 - Each row has an info button that lists its holdings ("SYMBOL · account") and whole Assets with the value of each, largest first, at most 10.
 - The Dashboard is now "Investments" (path `/dashboard` stays). It shows investment accounts only: cash and crypto accounts leave its account menu, table, summary, charts and income.
+
+## 20. Correct numbers
+
+Decisions from Fadee (2026-12-22), stage 1 of 3. Later stages: one Sync that starts on open, and one Update page with the imports. The stock rules are in `utils/stockLedger.ts`; `utils/ledger.ts` writes their result to the payload.
+
+### 20.1 File format (schemaVersion 9)
+
+| Field                             | Meaning                                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transactions[].securityTransfer` | Marks a `TRANSFER_IN` or `TRANSFER_OUT` that moves shares, not cash. Without it, a transfer in an investment account moves cash, as before                |
+| `…securityTransfer.sameShares`    | The answer to "Are these the same shares?": `true`, `false`, or `null` before the answer. `false` on a `TRANSFER_OUT`: the user said that the shares left |
+| `…securityTransfer.costBasis`     | Total USD cost of the shares, typed by the user. `null`: the cost is missing                                                                              |
+| `…securityTransfer.acquiredOn`    | Purchase date (YYYY-MM-DD), typed by the user. `null`: the transfer date counts                                                                           |
+| `taxLots[].costMissing`           | The lot came from a security transfer with no cost                                                                                                        |
+| `closedLots[].costMissing`        | The gain of this sale is unknown; `realizedGainLoss` is 0                                                                                                 |
+| `closedLots[].interest`           | The part of the proceeds that is T-bill interest, not gain                                                                                                |
+| `positions[].costBasis`           | Total cost of the shares whose cost is known                                                                                                              |
+| `positions[].costMissingQuantity` | Shares whose cost is missing                                                                                                                              |
+| `positions[].pricedOn`            | Date of the price that the Position shows                                                                                                                 |
+| `lastSyncedAt`, `lastSyncSummary` | The time of the last Sync (Coinbase and Etherscan), and the last CSV import. Each changes only when its own job runs                                      |
+
+All the new fields are optional. The version goes from `8` to `9` because an older build would read a security transfer as cash.
+
+A v8 file changes like this on its first open:
+
+- A CSV-imported Schwab `Buy` at price 0 with a quantity becomes a security transfer in. Its share count stays.
+- The tax lots, closed lots, income and Positions of the stock accounts are calculated again with the rules below, but only for an account whose share counts stay the same. The other accounts keep their records until the next edit or import.
+- No account balance and no balance history changes, and crypto accounts are left alone.
+- `lastSyncedAt` takes the newest Sync time of the exchange connections. An import summary that a Sync wrote is rebuilt from the newest imported records.
+
+### 20.2 Income
+
+- The year menu on Income changes that page only. The year on closed positions is separate.
+- The menu and the year table list every year that has income for the chosen account, newest first. When the chosen year has none, the page shows the newest year that has.
+- The categories are Dividends, Interest and Crypto rewards (staking, earn, airdrop, mining). Each is rounded to cents and Total is their sum, in the cards, the year table, the months and the securities.
+
+### 20.3 Security transfers
+
+A Schwab "Security Transfer" row holds no cost. Its rules:
+
+- **Quantity above 0:** the shares arrive and open a lot labelled "Cost missing". **Below 0:** the shares leave. The oldest lots close with no gain and no closed-lot record. An amount on a row with a quantity is not cash.
+- **No quantity, an amount:** cash only, in or out by the sign of the amount.
+- **Same shares?** When the lots bought earlier in the account still hold at least as many shares of the symbol on the transfer date, Positions asks "Are these the same shares?" under "Check these records". With yes, the transfer opens no lot. Until then, and with no, the shares count. An answer can be changed.
+- **Cost.** The user types the total cost and the purchase date on Positions, also after the shares are sold. With no cost, the lot adds its value but no gain to the totals and to the after-tax view. A sale of it is "Gain unknown" and is in no gain total.
+- **Older files.** An older build saved every row as a `Buy` at price 0 and counted shares that left as shares that arrived. The file keeps those counts on open, and Positions asks "Did these shares leave the account?" for a row with a quantity below 0. A cash-only row of an older file was saved as a `Buy` at its signed amount and keeps its cash effect. When the user changes its type to a transfer on Transactions, the amount loses its sign and the type gives the direction, so a repeat import still matches it.
+
+### 20.4 Import
+
+- Identical rows count. When a file holds a row 2 times and the account has it 1 time, the import adds 1. A repeat import adds nothing. Records typed by hand are not compared.
+- A security transfer matches a saved one by date, symbol and signed quantity, so an answer or a typed cost changes nothing. A `Buy` that an older build saved for a cash-only row matches its new form.
+- An import that stops early (no data rows, a missing column) ends as an error, so the Import button works again.
+
+### 20.5 T-bills
+
+A bill is a record whose description starts with "US TREASURY BIL". Its due date is in the purchase description ("... DUE 05/26/26"). The maturity row says "MATURED" and has no due date.
+
+- **At maturity** (a "MATURED" row, or a sale on or after the due date), the gain is interest on that day.
+- **On an earlier sale**, interest is the smaller of the gain and the ratable share of the discount. The rest is a short-term gain. Discount = face value minus cost. Ratable share = discount × days held ÷ days from the day after the purchase up to and including the due date.
+- **A loss** stays a capital loss. With no due date known, the gain stays a short-term gain.
+- The interest is an income record, so it shows on Income, and it leaves the gain of the closed lot.
+
+Source: IRS Publication 550 (2025), <https://www.irs.gov/publications/p550>, read 2026-12-22.
+
+- Chapter 1, "U.S. Treasury Bills, Notes, and Bonds", Treasury bills: "The difference between the discounted price you pay for the bills and the face value you receive at maturity is interest income. Generally, you report this interest income when the bill is paid at maturity."
+- Chapter 4, "Discounted Debt Instruments", Short-term government obligations: "Treat gains on short-term federal, state, or local government obligations (other than tax-exempt obligations) as ordinary income up to your ratable share of the acquisition discount. … Acquisition discount is the stated redemption price at maturity minus your basis in the obligation." The section starts with the rule that any other gain or loss is a capital gain or loss.
+- Chapter 1, "Market Discount Bonds", Ratable accrual method (which "Discount on Short-Term Obligations" also uses): "Figure the daily installments by dividing the market discount by the number of days after the date you acquired the bond, up to and including its maturity date. Multiply the daily installments by the number of days you held the bond".
+
+**Price.** Schwab lists a bill's price per $100 of face value, and some rows per $1. The import compares the listed price, and the listed price ÷ 100, with Amount ÷ Quantity (fees taken out) and saves the one that fits. When neither fits, it saves the price from the Amount. A bill row matches a saved one per $1 or per $100, and then by date, bill and quantity alone, so a repeat import adds nothing whatever price was saved.
+
+### 20.6 Gains, prices and lots
+
+- Each sale records the gain of the shares it sold, one closed lot for each lot it took from. As in the crypto ledger, the fee of the sale comes off the proceeds.
+- Stocks sell the oldest lot first, and Settings says so. Lots of one day sell in the order of the file. The cost basis menus are gone. A choice saved in an older file is not used.
+- A recalculation keeps the last price and the day change of each Position. A newer close in the saved price history replaces the price and sets the day change to 0. A refresh that gets no quote for a symbol follows the same rule. A crypto Sync or price refresh does not touch the stock accounts.
+- An open lot shows its value at the price of its Position, also after a price refresh.
+
+### 20.7 Cash below 0
+
+Cash leaves on the order date, but a new T-bill is paid for on its issue date, up to 5 days later. When an investment account's cash is below 0, the accounts table on Investments shows one of two notes:
+
+- "Includes purchases that have not settled": the purchases dated in the 7 days up to the account's newest record are at least as large as the gap.
+- "Cash is below 0. A record may be missing.": otherwise.
+
+Dates and amounts stay as they are.

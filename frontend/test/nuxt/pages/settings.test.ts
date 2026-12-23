@@ -94,6 +94,15 @@ describe('settings page', () => {
     expect(text).toContain('Change passphrase')
   })
 
+  it('says which lot a sale uses, and offers no choice that does nothing', () => {
+    const wrapper = mountPage()
+
+    expect(wrapper.text()).toContain('Stocks sell the oldest lot first')
+    expect(wrapper.find('[aria-label="Cost basis method"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Default cost basis method"]').exists()).toBe(false)
+    expect(wrapper.html()).not.toContain('AverageCost')
+  })
+
   it('calls vault passphrase update when form is valid', async () => {
     const vault = useVaultStore()
     const changeSpy = vi.spyOn(vault, 'changePassphrase').mockResolvedValue(undefined)

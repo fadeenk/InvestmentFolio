@@ -5,8 +5,8 @@ import { useUiStore } from './ui'
 import { useVaultStore } from './vault.store'
 import { Bank, ImportSource } from '@/types/enums'
 import { SyncStatus } from '@/types/vault'
-import type { Transaction } from '@/types/vault'
 import { parseCsvText, getCsvSchemaForAccount, toTransactionType, toAssetType, normalizeDate } from '@/utils/csv'
+import type { NewTransaction } from '@/utils/importMatch'
 import { parseVestwellCsv } from '@/utils/vestwell'
 
 export interface SyncSummary {
@@ -50,24 +50,16 @@ export const useSyncStore = defineStore('sync', () => {
 
       let rows = parseCsvText(text)
 
-      if (rows.length === 0) {
-        return { added: 0, duplicates: 0, errors: ['CSV file does not contain data rows'] }
-      }
+      if (rows.length === 0) throw new Error('CSV file does not contain data rows')
 
       const schema = getCsvSchemaForAccount(account)
 
       const firstRow = rows[0] ?? {}
       const missingColumns = schema.requiredColumns.filter((column) => !(column in firstRow))
-      if (missingColumns.length > 0) {
-        return {
-          added: 0,
-          duplicates: 0,
-          errors: [`Missing required CSV columns: ${missingColumns.join(', ')}`],
-        }
-      }
+      if (missingColumns.length > 0) throw new Error(`Missing required CSV columns: ${missingColumns.join(', ')}`)
 
       rows = schema.filterRow ? rows.filter(schema.filterRow) : rows
-      const incoming: Array<Omit<Transaction, 'id' | 'importedAt'>> = []
+      const incoming: NewTransaction[] = []
 
       for (const row of rows) {
         try {
@@ -87,6 +79,7 @@ export const useSyncStore = defineStore('sync', () => {
             importSource: ImportSource.CSV_IMPORT,
             notes: parsed.notes,
             matchedLotIds: [],
+            ...(parsed.securityTransfer ? { securityTransfer: parsed.securityTransfer } : {}),
           })
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Unknown CSV parse error'

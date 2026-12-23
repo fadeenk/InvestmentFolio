@@ -481,18 +481,90 @@ describe('CSV_SCHEMAS_BY_BANK', () => {
       expect(result.price).toBe(1)
     })
 
-    it('mapRow maps "Security Transfer" to Buy', () => {
-      const result = schema.mapRow({
-        date: '2024-01-05',
-        action: 'Security Transfer',
-        symbol: 'AAPL',
-        description: 'APPLE INC',
-        quantity: '50',
-        price: '0',
-        'fees & comm': '0',
-        amount: '0',
+    describe('"Security Transfer" rows', () => {
+      const transfer = (quantity: string, amount = '', symbol = 'ABCD') =>
+        schema.mapRow({
+          date: '2024-01-05',
+          action: 'Security Transfer',
+          symbol,
+          description: 'SAMPLE COMPANY',
+          quantity,
+          price: '',
+          'fees & comm': '',
+          amount,
+        })
+      const unanswered = { sameShares: null, costBasis: null, acquiredOn: null }
+
+      it('moves shares in when the quantity is above 0', () => {
+        expect(transfer('50')).toMatchObject({ rawType: TransactionType.TRANSFER_IN, quantity: 50, price: 0, securityTransfer: unanswered })
       })
-      expect(result.rawType).toBe(TransactionType.Buy)
+
+      it.each([
+        ['-1,250', -1250],
+        ['1,250-', -1250],
+        ['(1,250)', -1250],
+      ])('moves shares out for the quantity %s', (quantity, expected) => {
+        expect(transfer(quantity)).toMatchObject({ rawType: TransactionType.TRANSFER_OUT, quantity: expected, price: 0, securityTransfer: unanswered })
+      })
+
+      it('does not take the amount of a row with shares as a price', () => {
+        expect(transfer('50', '$5,000.00')).toMatchObject({ rawType: TransactionType.TRANSFER_IN, quantity: 50, price: 0 })
+      })
+
+      it('moves only cash when the row has an amount and no quantity', () => {
+        const cashIn = transfer('', '$500.00', '')
+        expect(cashIn).toMatchObject({ rawType: TransactionType.TRANSFER_IN, quantity: null, price: 500 })
+        expect(cashIn.securityTransfer).toBeUndefined()
+        expect(transfer('0', '-$500.00', '')).toMatchObject({ rawType: TransactionType.TRANSFER_OUT, quantity: null, price: 500 })
+      })
+
+      it('skips a row with no quantity and no amount', () => {
+        expect(schema.filterRow!({ action: 'Security Transfer', quantity: '', amount: '' })).toBe(false)
+        expect(schema.filterRow!({ action: 'Security Transfer', quantity: '0', amount: '$0.00' })).toBe(false)
+        expect(schema.filterRow!({ action: 'Security Transfer', quantity: '-3', amount: '' })).toBe(true)
+        expect(schema.filterRow!({ action: 'Security Transfer', quantity: '', amount: '-$5.00' })).toBe(true)
+      })
+
+      it('refuses shares with no symbol', () => {
+        expect(() => transfer('50', '', ' ')).toThrow('no symbol')
+      })
+    })
+
+    describe('T-bill prices', () => {
+      const bill = (action: string, price: string, amount: string, partial: Record<string, string> = {}) =>
+        schema.mapRow({
+          date: '2024-01-05',
+          action,
+          symbol: '912797ZZ9',
+          description: 'US TREASURY BILL26 U S T BILL DUE 07/01/26',
+          quantity: '10,000',
+          price,
+          'fees & comm': '',
+          amount,
+          ...partial,
+        }).price
+
+      it.each([
+        ['Buy', '98.00', '-$9,800.00', 0.98],
+        ['Buy', '0.98', '-$9,800.00', 0.98],
+        ['Sell', '99.2', '$9,920.00', 0.992],
+        ['Sell', '0.992', '$9,920.00', 0.992],
+        ['Sell', '', '$9,920.00', 0.992],
+        ['Sell', '55', '$9,920.00', 0.992],
+        ['Buy', '98.00', '', 0.98],
+        ['Sell', '0.992', '', 0.992],
+      ])('reads a %s at "%s" for %s as %d per $1', (action, price, amount, expected) => {
+        expect(bill(action, price, amount)).toBeCloseTo(expected, 8)
+      })
+
+      it('takes the fee out of the amount before it compares', () => {
+        expect(bill('Buy', '', '-$9,825.00', { 'fees & comm': '$25.00' })).toBeCloseTo(0.98, 8)
+        expect(bill('Sell', '', '$9,895.00', { 'fees & comm': '$25.00' })).toBeCloseTo(0.992, 8)
+      })
+
+      it('leaves the price of other securities alone', () => {
+        expect(bill('Sell', '99.2', '$9,920.00', { description: 'SAMPLE COMPANY' })).toBe(99.2)
+      })
     })
 
     it('mapRow maps "Journal" with TRANSFER FUNDS to DEPOSIT', () => {

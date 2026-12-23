@@ -6,6 +6,7 @@ import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetType, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, TransactionType, AssetKind, ValuationMode } from '~/types/enums'
 import { TermType, VaultStatus, type Account, type VaultPayload } from '~/types/vault'
+import { billBuy } from '../../helpers/stock'
 
 function createPayload(): VaultPayload {
   const now = new Date().toISOString()
@@ -126,6 +127,15 @@ describe('dashboard page', () => {
     expect(wrapper.find('[data-testid="perf-chart"]').exists()).toBe(true)
   })
 
+  it('keeps its content while the vault is being saved', () => {
+    useVaultStore().status = VaultStatus.SAVING
+
+    wrapper = mountDashboard()
+
+    expect(wrapper.text()).not.toContain('Unlock your vault')
+    expect(wrapper.text()).toContain('No accounts found.')
+  })
+
   it('renders account and position rows with computed summary values', () => {
     const vault = useVaultStore()
     const payload = createPayload()
@@ -213,6 +223,26 @@ describe('dashboard page', () => {
     expect(text).not.toContain('Unlock your vault')
     expect(text).toContain('Main Brokerage')
     expect(text).toContain('Legacy IRA')
+  })
+
+  it('explains cash below 0 in the row of its account', () => {
+    const vault = useVaultStore()
+    vault.status = VaultStatus.UNLOCKED
+    vault.payload = createPayload()
+    vault.payload.assets = [
+      { ...investmentAccount('acc-a', 'Sample bills', null, []), cashBalance: -900 } as Account,
+      { ...investmentAccount('acc-b', 'Sample gap', null, []), cashBalance: -900 } as Account,
+      { ...investmentAccount('acc-c', 'Sample cash', null, []), cashBalance: 900 } as Account,
+    ]
+    vault.payload.transactions = [billBuy(1000, 0.97, '2026-06-30', { accountId: 'acc-a' }), billBuy(500, 0.97, '2026-06-30', { accountId: 'acc-b' })]
+
+    const rows = mountDashboard()
+      .findAll('[data-testid="accounts-table"] tbody tr')
+      .map((row) => row.text())
+
+    expect(rows[0]).toContain('Includes purchases that have not settled')
+    expect(rows[1]).toContain('Cash is below 0. A record may be missing.')
+    expect(rows[2]).not.toMatch(/settled|missing/)
   })
 
   it('keeps a hidden closed account in the value history before it closed', () => {

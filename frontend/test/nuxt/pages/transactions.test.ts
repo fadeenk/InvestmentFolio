@@ -17,6 +17,7 @@ import {
   ValuationMode,
 } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
+import { buy, stockPayload } from '../../helpers/stock'
 
 function createPayload(): VaultPayload {
   const now = new Date().toISOString()
@@ -82,7 +83,8 @@ function mountPage() {
         USwitch: { props: ['modelValue', 'label'], template: '<label>{{ label }}</label>' },
         UInput: {
           props: ['modelValue', 'type'],
-          template: '<input :type="type ?? \'text\'" :value="modelValue" />',
+          emits: ['update:modelValue'],
+          template: '<input :type="type ?? \'text\'" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
         },
       },
     },
@@ -147,5 +149,19 @@ describe('transactions page', () => {
     expect(text).toContain('Trades')
     expect(text).toContain('AAPL')
     expect(text).toContain('Buy Apple')
+  })
+
+  it('filters by symbol when a saved record has no symbol', async () => {
+    useVaultStore().payload = stockPayload([
+      { ...buy(1, 10, '2026-06-01'), symbol: undefined as unknown as string, description: 'No symbol here' },
+      { ...buy(2, 20, '2026-06-02'), description: 'Fund with a symbol' },
+    ])
+    const wrapper = mountPage()
+    expect(wrapper.text()).toContain('No symbol here')
+
+    await wrapper.find('input[aria-label="Filter by symbol"]').setValue('abcd')
+
+    expect(wrapper.text()).toContain('Fund with a symbol')
+    expect(wrapper.text()).not.toContain('No symbol here')
   })
 })

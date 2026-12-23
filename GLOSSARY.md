@@ -43,8 +43,34 @@ The quantity of one security or coin that one account holds, with its price and 
 _Avoid_: Holding, lot
 
 **Tax lot**:
-One purchase of a Position, kept with its date and cost so the app can work out gain or loss on a sale. Crypto lots are kept per wallet and sold newest first (LIFO).
+One purchase of a Position, kept with its date and cost so the app can work out gain or loss on a sale. Stock lots are sold oldest first (FIFO). Crypto lots are kept per wallet and sold newest first (LIFO).
 _Avoid_: Cost basis record, batch
+
+**Closed lot**:
+The shares that one sale took from one Tax lot, with their cost, proceeds and gain. A sale of part of a lot makes one too.
+_Avoid_: Closed position (a Position closes only when no shares are left)
+
+**Security transfer**:
+Shares of a security that came from, or went to, another broker with no purchase and no sale. It has no gain, and the broker's file gives no cost.
+_Avoid_: Transfer (that word is for coins between the user's own crypto accounts), deposit
+
+**Cost missing**:
+A Tax lot from a Security transfer whose cost nobody typed yet. Its value counts, its gain does not.
+_Avoid_: Zero cost, free shares
+
+**Gain unknown**:
+A Closed lot whose cost is missing. It is listed, and it is in no gain total.
+_Avoid_: No gain
+
+**T-bill interest**:
+The part of a US Treasury bill's gain that is interest: all of it at maturity, and the share of the discount earned so far on an earlier sale.
+_Avoid_: Short-term gain, discount gain
+
+## Income
+
+**Crypto rewards**:
+The name of Crypto income on the Income page, next to Dividends and Interest.
+_Avoid_: Staking (that is one kind of reward)
 
 ## Breakdowns
 

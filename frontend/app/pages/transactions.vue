@@ -6,7 +6,8 @@ import { useDataStore } from '~/stores/data.store'
 import { useUiStore } from '~/stores/ui'
 import type { ImportSource } from '~/types/enums'
 import { AssetType, TransactionType } from '~/types/enums'
-import { isSyncLocked, transactionCashDelta } from '~/utils/ledger'
+import { isSyncLocked } from '~/utils/ledger'
+import { isSecurityTransfer, transactionCashDelta } from '~/utils/stockLedger'
 
 type TransactionTab = 'ALL' | 'TRADES' | 'DIVIDENDS' | 'INTEREST' | 'TRANSFERS' | 'MANUAL'
 type FormMode = 'add' | 'edit'
@@ -72,6 +73,11 @@ const accountNameById = computed(() => {
 const typeOptions = Object.values(TransactionType)
 const assetTypeOptions = Object.values(AssetType)
 const isEditMode = computed(() => formMode.value === 'edit')
+/** The record in the form moves shares between brokers. */
+const movesShares = computed(() => {
+  const saved = dataStore.allTransactions.find((tx) => tx.id === editingId.value)
+  return saved !== undefined && isSecurityTransfer({ ...saved, type: transactionForm.value.type })
+})
 const formTitle = computed(() => (isEditMode.value ? 'Edit transaction' : 'New transaction'))
 
 const tabCounts = computed(() => ({
@@ -107,7 +113,7 @@ const filteredTransactions = computed(() => {
     .filter((tx) => (selectedType.value === 'ALL' ? true : tx.type === selectedType.value))
     .filter((tx) => {
       if (!symbolFilter.value) return true
-      return tx.symbol.toUpperCase().includes(symbolFilter.value.trim().toUpperCase())
+      return (tx.symbol ?? '').toUpperCase().includes(symbolFilter.value.trim().toUpperCase())
     })
     .filter((tx) => {
       if (!dateFrom.value) return true
@@ -455,6 +461,9 @@ function deleteTransaction(id: string): void {
           />
           <UInput v-model="transactionForm.symbol" placeholder="Symbol" aria-label="Symbol" size="xs" variant="outline" color="neutral" />
           <UInput v-model="transactionForm.description" placeholder="Description" aria-label="Description" size="xs" variant="outline" color="neutral" />
+          <p v-if="movesShares" class="text-xs text-(--ui-text-muted) md:col-span-2">
+            This record moves shares, so its price does not count. Type the cost and the purchase date of the shares on Positions.
+          </p>
           <UInput
             v-model="transactionForm.quantity"
             type="number"

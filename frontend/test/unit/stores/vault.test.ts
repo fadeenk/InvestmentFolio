@@ -2,6 +2,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useVaultStore } from '~/stores/vault.store'
 import { CostBasisMethod, Theme, DateFormat } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
+import { SCHEMA_VERSION } from '~/utils/migrate'
 import * as vaultUtils from '~/utils/vault'
 
 // ---------------------------------------------------------------------------
@@ -155,7 +156,7 @@ describe('vault store', () => {
       await store.createVault('test-passphrase')
 
       expect(store.payload).not.toBeNull()
-      expect(store.payload!.schemaVersion).toBe(8)
+      expect(store.payload!.schemaVersion).toBe(SCHEMA_VERSION)
       expect(store.payload!.assets).toEqual([])
       expect(store.payload!.owners).toHaveLength(1)
       expect(store.payload!.owners[0]!.name).toBe('Me')
@@ -794,7 +795,7 @@ describe('vault store', () => {
 
       await store.openVault(handle, 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(8)
+      expect(store.payload!.schemaVersion).toBe(SCHEMA_VERSION)
       expect(store.payload!.owners).toHaveLength(1)
       expect(store.accounts.map((a) => a.id)).toEqual(['acc-1', 'acc-2'])
       expect(write).toHaveBeenCalledTimes(1)
@@ -807,12 +808,12 @@ describe('vault store', () => {
 
       await store.openVault(makeMockFile(), 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(8)
+      expect(store.payload!.schemaVersion).toBe(SCHEMA_VERSION)
       expect(store.fileHandle).toBeNull()
       expect(store.isDirty).toBe(true)
     })
 
-    it('upgrades a schemaVersion 2 file to 8 and saves it at once', async () => {
+    it('upgrades a schemaVersion 2 file and saves it at once', async () => {
       const store = useVaultStore()
       mockDecrypt({ ...makeV1Payload(), schemaVersion: 2, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
       const write = vi.fn().mockResolvedValue(undefined)
@@ -823,15 +824,15 @@ describe('vault store', () => {
 
       await store.openVault(handle, 'passphrase')
 
-      expect(store.payload!.schemaVersion).toBe(8)
+      expect(store.payload!.schemaVersion).toBe(SCHEMA_VERSION)
       expect(store.payload!.exchangeConnections).toEqual([])
       expect(write).toHaveBeenCalledTimes(1)
       expect(store.isDirty).toBe(false)
     })
 
-    it('does not save a file that is already schemaVersion 8', async () => {
+    it('does not save a file that is already at the current version', async () => {
       const store = useVaultStore()
-      mockDecrypt({ ...makeV1Payload(), schemaVersion: 8, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
+      mockDecrypt({ ...makeV1Payload(), schemaVersion: SCHEMA_VERSION, accounts: undefined, owners: [{ id: 'o1', name: 'Me' }], assets: [] })
       const write = vi.fn().mockResolvedValue(undefined)
       const handle = {
         ...makeMockFileSystemFileHandle(),
@@ -863,7 +864,7 @@ describe('vault store', () => {
       await store.openVault(handle, 'passphrase')
 
       expect(store.status).toBe(VaultStatus.UNLOCKED)
-      expect(store.payload!.schemaVersion).toBe(8)
+      expect(store.payload!.schemaVersion).toBe(SCHEMA_VERSION)
       expect(store.payload).not.toHaveProperty('googleSheetsClientId')
       expect(store.payload!.afterTaxSettings.propertySaleCostPct).toBe(8)
       expect(write).toHaveBeenCalledTimes(1)
@@ -883,7 +884,7 @@ describe('vault store', () => {
         await store.openVault(handle, 'passphrase')
 
         expect(store.status).toBe(VaultStatus.UNLOCKED)
-        expect(store.payload!.schemaVersion).toBe(8)
+        expect(store.payload!.schemaVersion).toBe(SCHEMA_VERSION)
         expect(store.isDirty).toBe(true)
         expect(createObjectURL).not.toHaveBeenCalled()
         expect(store.fileHandle).not.toBeNull()
@@ -892,9 +893,9 @@ describe('vault store', () => {
       }
     })
 
-    it('opens a minimal schemaVersion 8 file that a script wrote', async () => {
+    it('opens a minimal file of the current version that a script wrote', async () => {
       const store = useVaultStore()
-      mockDecrypt({ schemaVersion: 8, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
+      mockDecrypt({ schemaVersion: SCHEMA_VERSION, owners: [{ id: 'o1', name: 'Me' }], assets: [{ id: 'a1', kind: 'property', displayName: 'Sample house' }] })
 
       await store.openVault(makeMockFile(), 'passphrase')
 

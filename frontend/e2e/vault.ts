@@ -36,4 +36,6 @@ export async function openVault(page: Page, file: Buffer): Promise<void> {
 export async function goInApp(page: Page, label: string, path: string): Promise<void> {
   await page.locator('aside').getByRole('link', { name: label }).click()
   await page.waitForURL(`**${path}`)
+  // The sidebar stays wide, over the page, while the pointer is on it.
+  await page.mouse.move(700, 500)
 }

@@ -10,8 +10,7 @@ import type {
   AllocationSlice,
   PortfolioValuePoint,
   IncomeRecord,
-  MonthlyIncomeSummary,
-  SecurityIncomeSummary,
+  SecurityTransfer,
   TaxLot,
   ClosedLot,
   TaxYearSummary,
@@ -19,11 +18,16 @@ import type {
 import { AccountType, AssetKind, AssetType, CostBasisMethod, ImportSource, TimeRange, TransactionType } from '@/types/enums'
 import { TermType } from '@/types/vault'
 import { randomUUID } from '@/utils/crypto'
+import { newRows } from '@/utils/importMatch'
+import type { NewTransaction } from '@/utils/importMatch'
 import { isSyncLocked, recalculateDerivedDataFromTransactions } from '@/utils/ledger'
 import { generateBalanceHistories, useMarketStore } from '@/stores/market.store'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
-import { todayISO } from '@/utils/netWorth'
+import { localDate, todayISO } from '@/utils/netWorth'
+import { positionCost } from '@/utils/positionCost'
+import { computeStockLedger, isSecurityTransfer } from '@/utils/stockLedger'
+import type { TransferCheck } from '@/utils/stockLedger'
 
 function buildSymbolToAssetType(payload: VaultPayload): Map<string, AssetType> {
   const map = new Map<string, AssetType>()
@@ -42,6 +46,18 @@ interface TransactionFilters {
   dateFrom: string | null
   dateTo: string | null
   importSource: ImportSource | null
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** A security transfer whose "Are these the same shares?" the user answered. */
+export interface AnsweredTransfer {
+  transactionId: string
+  accountId: string
+  symbol: string
+  date: string // YYYY-MM-DD
+  quantity: number
+  answer: 'same-shares' | 'new-shares' | 'left-account'
 }
 
 const DEFAULT_TX_FILTERS: TransactionFilters = {
@@ -214,37 +230,9 @@ export const useDataStore = defineStore('data', () => {
     return _externalIdSet.value.has(externalId)
   }
 
-  function _csvFingerprint(t: { accountId: string; date: string; type: TransactionType; symbol: string; quantity: number | null; price: number }): string {
-    const symbol = (t.symbol ?? '').trim().toUpperCase()
-    const quantity = t.quantity === null ? 'null' : String(t.quantity)
-    return [t.accountId, t.date, t.type, symbol, quantity, String(t.price)].join('|')
-  }
-
-  function isCsvDuplicate(accountId: string, date: string, type: TransactionType, symbol: string, quantity: number | null, price: number): boolean {
-    const key = _csvFingerprint({ accountId, date, type, symbol, quantity, price })
-    return allTransactions.value.some(
-      (t) =>
-        t.importSource !== ImportSource.MANUAL &&
-        _csvFingerprint({ accountId: t.accountId, date: t.date, type: t.type, symbol: t.symbol, quantity: t.quantity, price: t.price }) === key,
-    )
-  }
-
-  function insertMany(incoming: Omit<Transaction, 'id' | 'importedAt'>[]): number {
+  function insertMany(incoming: NewTransaction[]): number {
     const now = new Date().toISOString()
-    const seen = new Set<string>()
-    for (const t of allTransactions.value) {
-      if (t.importSource === ImportSource.MANUAL) continue
-      seen.add(_csvFingerprint({ accountId: t.accountId, date: t.date, type: t.type, symbol: t.symbol, quantity: t.quantity, price: t.price }))
-    }
-    const seenExternal = _externalIdSet.value
-    const toInsert: Transaction[] = []
-    for (const t of incoming) {
-      if (t.externalId && seenExternal.has(t.externalId)) continue
-      const key = _csvFingerprint({ accountId: t.accountId, date: t.date, type: t.type, symbol: t.symbol, quantity: t.quantity, price: t.price })
-      if (!t.externalId && seen.has(key)) continue
-      seen.add(key)
-      toInsert.push({ ...t, id: randomUUID(), importedAt: now })
-    }
+    const toInsert: Transaction[] = newRows(allTransactions.value, incoming).map((t) => ({ ...t, id: randomUUID(), importedAt: now }))
     if (toInsert.length === 0) return 0
     vaultStore.mutatePayload((p) => {
       p.transactions.push(...toInsert)
@@ -281,7 +269,10 @@ export const useDataStore = defineStore('data', () => {
       const tx = p.transactions.find((t) => t.id === id)
       if (!tx) throw new Error(`Transaction ${id} not found`)
       if (isSyncLocked(tx)) throw new Error('Cannot edit API-synced transactions')
+      const isNowTransfer = updates.type !== tx.type && (updates.type === TransactionType.TRANSFER_IN || updates.type === TransactionType.TRANSFER_OUT)
       Object.assign(tx, updates)
+      // An older build saved a cash-only transfer as a Buy at its signed amount. The type of a transfer gives its direction.
+      if (isNowTransfer && !tx.quantity) tx.price = Math.abs(tx.price)
       recalculateDerivedDataFromTransactions(p)
       generateBalanceHistories(p, buildSymbolToAssetType(p))
     })
@@ -296,6 +287,65 @@ export const useDataStore = defineStore('data', () => {
       p.transactions.splice(idx, 1)
       recalculateDerivedDataFromTransactions(p)
       generateBalanceHistories(p, buildSymbolToAssetType(p))
+    })
+  }
+
+  // ── Security transfers ───────────────────────────────────────────────────────
+
+  const transferChecks = computed<TransferCheck[]>(() => (vaultStore.payload ? computeStockLedger(vaultStore.payload).checks : []))
+
+  const answeredTransfers = computed<AnsweredTransfer[]>(() =>
+    allTransactions.value.flatMap((t) => {
+      const sameShares = t.securityTransfer?.sameShares
+      if (!isSecurityTransfer(t) || typeof sameShares !== 'boolean') return []
+      return [
+        {
+          transactionId: t.id,
+          accountId: t.accountId,
+          symbol: (t.symbol ?? '').toUpperCase(),
+          date: localDate(t.date, t.date),
+          quantity: Math.abs(t.quantity ?? 0),
+          answer: t.type === TransactionType.TRANSFER_OUT ? 'left-account' : sameShares ? 'same-shares' : 'new-shares',
+        },
+      ]
+    }),
+  )
+
+  function changeTransfer(id: string, change: (tx: Transaction, transfer: SecurityTransfer) => void): void {
+    vaultStore.mutatePayload((p) => {
+      const tx = p.transactions.find((t) => t.id === id)
+      if (!tx?.securityTransfer || !isSecurityTransfer(tx)) throw new Error(`Security transfer ${id} not found`)
+      change(tx, tx.securityTransfer)
+      recalculateDerivedDataFromTransactions(p)
+      generateBalanceHistories(p, buildSymbolToAssetType(p))
+    })
+  }
+
+  /** Answer "Are these the same shares?". Null takes the answer back, so the question can show again. */
+  function answerSameShares(id: string, sameShares: boolean | null): void {
+    changeTransfer(id, (tx, transfer) => {
+      if (sameShares === null && transfer.sameShares === false) tx.type = TransactionType.TRANSFER_IN
+      transfer.sameShares = sameShares
+    })
+  }
+
+  /** An older build counted shares that left as shares that arrived. The user confirms that they left. */
+  function confirmSharesLeft(id: string): void {
+    changeTransfer(id, (tx, transfer) => {
+      tx.type = TransactionType.TRANSFER_OUT
+      // Tells an answer from a file that said so itself, so the user can take the answer back.
+      transfer.sameShares = false
+    })
+  }
+
+  /** Save the total cost and the purchase date that the user typed. Null: the cost is missing, or the transfer date counts. */
+  function setTransferCost(id: string, costBasis: number | null, acquiredOn: string | null): void {
+    if (costBasis !== null && !(Number.isFinite(costBasis) && costBasis >= 0)) throw new Error('The cost must be 0 or more.')
+    if (acquiredOn !== null && !ISO_DATE.test(acquiredOn)) throw new Error('Type the purchase date as a date.')
+    changeTransfer(id, (tx, transfer) => {
+      if (acquiredOn !== null && acquiredOn > localDate(tx.date, tx.date)) throw new Error('The purchase date must be on or before the day the shares arrived.')
+      transfer.costBasis = costBasis
+      transfer.acquiredOn = acquiredOn
     })
   }
 
@@ -339,7 +389,7 @@ export const useDataStore = defineStore('data', () => {
     const positions = visiblePositions.value
     const payload = vaultStore.payload
     const totalMarketValue = positions.reduce((s, p) => s + p.marketValue, 0)
-    const totalCostBasis = positions.reduce((s, p) => s + p.avgCost * p.quantity, 0)
+    const totalCostBasis = positions.reduce((s, p) => s + positionCost(p), 0)
     const totalUnrealizedGainLoss = positions.reduce((s, p) => s + p.unrealizedGainLoss, 0)
     const totalDayGainLoss = positions.reduce((s, p) => s + p.dayGainLoss, 0)
     const unrealizedPct = totalCostBasis > 0 ? (totalUnrealizedGainLoss / totalCostBasis) * 100 : 0
@@ -476,62 +526,6 @@ export const useDataStore = defineStore('data', () => {
 
   const allIncome = computed<IncomeRecord[]>(() => vaultStore.payload?.dividends ?? [])
 
-  const incomeForSelectedYear = computed(() => allIncome.value.filter((d) => d.taxYear === selectedYear.value))
-  const incomePriorYear = computed(() => allIncome.value.filter((d) => d.taxYear === selectedYear.value - 1))
-
-  const availableYears = computed<number[]>(() => {
-    const years = new Set(allIncome.value.map((d) => d.taxYear))
-    return Array.from(years).sort((a, b) => b - a)
-  })
-
-  const incomeYtdTotals = computed(() => _aggregateIncome(incomeForSelectedYear.value))
-  const incomePriorYearTotals = computed(() => _aggregateIncome(incomePriorYear.value))
-
-  const incomeMonthlyGrid = computed<MonthlyIncomeSummary[]>(() => {
-    const year = selectedYear.value
-    const months: MonthlyIncomeSummary[] = Array.from({ length: 12 }, (_, i) => ({
-      yearMonth: `${year}-${String(i + 1).padStart(2, '0')}`,
-      totalDividends: 0,
-      interest: 0,
-      total: 0,
-    }))
-    for (const record of incomeForSelectedYear.value) {
-      const month = parseInt(record.date.slice(5, 7), 10) - 1
-      if (month < 0 || month > 11) continue
-      const m = months[month]
-      if (!m) continue
-      if (record.incomeType === TransactionType.Dividend) m.totalDividends += record.amount
-      if (record.incomeType === TransactionType.Interest) m.interest += record.amount
-      m.total = m.totalDividends + m.interest
-    }
-    return months
-  })
-
-  const incomeBySymbol = computed<SecurityIncomeSummary[]>(() => {
-    const currentRecords = incomeForSelectedYear.value.filter((d) => d.symbol)
-    const priorRecords = incomePriorYear.value.filter((d) => d.symbol)
-    const map = new Map<string, SecurityIncomeSummary>()
-    function getOrCreate(symbol: string): SecurityIncomeSummary {
-      let entry = map.get(symbol)
-      if (!entry) {
-        entry = { symbol, description: symbol, ytdTotal: 0, priorYearTotal: 0, dividend: 0, interest: 0 }
-        map.set(symbol, entry)
-      }
-      return entry
-    }
-    for (const r of currentRecords) {
-      const entry = getOrCreate(r.symbol!)
-      entry.ytdTotal += r.amount
-      if (r.incomeType === TransactionType.Dividend) entry.dividend += r.amount
-      if (r.incomeType === TransactionType.Interest) entry.interest += r.amount
-    }
-    for (const r of priorRecords) {
-      const entry = getOrCreate(r.symbol!)
-      entry.priorYearTotal += r.amount
-    }
-    return Array.from(map.values()).sort((a, b) => b.ytdTotal - a.ytdTotal)
-  })
-
   function insertIncome(incoming: Omit<IncomeRecord, 'id'>[]): number {
     const existingTxIds = new Set(allIncome.value.map((d) => d.transactionId))
     const toInsert = incoming.filter((r) => !existingTxIds.has(r.transactionId)).map((r) => ({ ...r, id: randomUUID() }))
@@ -603,7 +597,7 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.payload?.dividends.forEach((d) => years.add(d.taxYear))
     vaultStore.payload?.closedLots.forEach((l) => years.add(l.taxYear))
     allLots.value.forEach((l) => {
-      if (l.acquiredDate) years.add(new Date(l.acquiredDate).getFullYear())
+      if (l.acquiredDate) years.add(Number(localDate(l.acquiredDate, l.acquiredDate).slice(0, 4)))
     })
     return Array.from(years).sort((a, b) => b - a)
   })
@@ -644,24 +638,6 @@ export const useDataStore = defineStore('data', () => {
       p.taxLots.push(lot)
     })
     return id
-  }
-
-  function refreshLotValues(symbol: string, currentPrice: number): void {
-    const today = new Date()
-    vaultStore.mutatePayload((p) => {
-      for (const lot of p.taxLots) {
-        if (lot.symbol.toUpperCase() !== symbol.toUpperCase() || !lot.isOpen) continue
-        const currentValue = lot.remainingQuantity * currentPrice
-        const unrealizedGainLoss = currentValue - lot.adjustedCostBasis
-        const unrealizedGainLossPct = lot.adjustedCostBasis > 0 ? (unrealizedGainLoss / lot.adjustedCostBasis) * 100 : 0
-        const daysHeld = Math.floor((today.getTime() - new Date(lot.acquiredDate).getTime()) / (1000 * 60 * 60 * 24))
-        lot.currentValue = currentValue
-        lot.unrealizedGainLoss = unrealizedGainLoss
-        lot.unrealizedGainLossPct = unrealizedGainLossPct
-        lot.daysHeld = daysHeld
-        lot.isLongTerm = daysHeld >= 366
-      }
-    })
   }
 
   function closeLot(
@@ -779,11 +755,15 @@ export const useDataStore = defineStore('data', () => {
     transactionsForAccount,
     transactionsForSymbol,
     isDuplicate,
-    isCsvDuplicate,
     insertMany,
     addManual,
     updateTransaction,
     deleteTransaction,
+    transferChecks,
+    answeredTransfers,
+    answerSameShares,
+    confirmSharesLeft,
+    setTransferCost,
     setTxFilters,
     resetTxFilters,
     // Positions
@@ -803,14 +783,7 @@ export const useDataStore = defineStore('data', () => {
     rebuildLedger,
     // Income
     allIncome,
-    incomeForSelectedYear,
-    incomePriorYear,
-    availableYears,
     selectedYear,
-    incomeYtdTotals,
-    incomePriorYearTotals,
-    incomeMonthlyGrid,
-    incomeBySymbol,
     insertIncome,
     setIncomeYear,
     // Tax Lots
@@ -828,7 +801,6 @@ export const useDataStore = defineStore('data', () => {
     openLotsForAccount,
     getTaxYearSummary,
     openLot,
-    refreshLotValues,
     closeLot,
     markWashSale,
     selectLotsForSale,
@@ -891,16 +863,4 @@ function _snapshotFingerprint(position: Omit<Position, 'id'> | Position): string
     position.costBasisMethod,
     position.snapshotAt,
   ].join('|')
-}
-
-function _aggregateIncome(records: IncomeRecord[]) {
-  return records.reduce(
-    (acc, r) => {
-      acc.total += r.amount
-      if (r.incomeType === TransactionType.Dividend) acc.dividend += r.amount
-      if (r.incomeType === TransactionType.Interest) acc.interest += r.amount
-      return acc
-    },
-    { total: 0, dividend: 0, interest: 0 },
-  )
 }

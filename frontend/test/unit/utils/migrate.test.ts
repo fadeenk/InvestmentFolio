@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AccountType, AssetKind, Bank, Metal, ValuationMode, WeightUnit } from '~/types/enums'
+import { AccountType, AssetKind, AssetType, Bank, ImportSource, Metal, TransactionType, ValuationMode, WeightUnit } from '~/types/enums'
 import { SCHEMA_VERSION, normalizePayload } from '~/utils/migrate'
 
 function v1Payload(): Record<string, unknown> {
@@ -623,7 +623,7 @@ describe('normalizePayload: v7 to v8 (institution, coverage, insurance limits)',
     const { payload, migrated } = normalizePayload(v7)
 
     expect(migrated).toBe(true)
-    expect(payload.schemaVersion).toBe(8)
+    expect(payload.schemaVersion).toBe(SCHEMA_VERSION)
     expect(payload.insuranceLimits).toEqual({})
     expect(payload.assets[0]).not.toHaveProperty('institution')
     expect(payload.assets[0]).not.toHaveProperty('coverage')
@@ -647,6 +647,191 @@ describe('normalizePayload: v7 to v8 (institution, coverage, insurance limits)',
 
   it('refuses a coverage it does not know', () => {
     expect(() => normalizePayload({ ...v7, assets: [{ ...v7.assets[0], coverage: 'ncua' }] })).toThrow('does not know')
+  })
+})
+
+describe('normalizePayload: v8 to v9 (security transfers, price dates, Sync time)', () => {
+  const EMPTY = { sameShares: null, costBasis: null, acquiredOn: null }
+
+  function record(id: string, partial: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id,
+      externalId: null,
+      accountId: 'schwab',
+      type: TransactionType.Buy,
+      assetType: AssetType.Stock,
+      symbol: 'ABCD',
+      description: 'SAMPLE COMPANY',
+      quantity: 5,
+      price: 0,
+      fees: 0,
+      date: '2026-03-05',
+      importSource: ImportSource.CSV_IMPORT,
+      importedAt: '2026-06-01T10:00:00.000Z',
+      notes: null,
+      matchedLotIds: [],
+      ...partial,
+    }
+  }
+
+  function v8(partial: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      schemaVersion: 8,
+      owners: [{ id: 'o1', name: 'Me' }],
+      assets: [
+        { id: 'schwab', kind: AssetKind.Investment, displayName: 'Sample brokerage', bank: Bank.SCHWAB, type: AccountType.BROKERAGE },
+        { id: 'other', kind: AssetKind.Investment, displayName: 'Sample plan', bank: Bank.OTHER, type: AccountType.BROKERAGE },
+        { id: 'w1', kind: AssetKind.Crypto, displayName: 'Sample wallet', bank: Bank.OTHER, type: AccountType.BROKERAGE },
+      ],
+      ...partial,
+    }
+  }
+
+  function position(partial: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: 'p1',
+      accountId: 'schwab',
+      symbol: 'ABCD',
+      assetType: AssetType.Stock,
+      quantity: 5,
+      avgCost: 10,
+      currentPrice: 12,
+      snapshotAt: '2026-06-10',
+      ...partial,
+    }
+  }
+
+  const summary = {
+    startedAt: '2026-06-09T10:00:00.000Z',
+    completedAt: '2026-06-09T10:01:00.000Z',
+    accountsSynced: 2,
+    transactionsAdded: 7,
+    positionsUpdated: 0,
+    deduplicatedCount: 3,
+    errors: [],
+  }
+
+  it('turns an imported Schwab purchase at price 0 into a security transfer and keeps its quantity', () => {
+    const { payload, migrated } = normalizePayload(v8({ transactions: [record('in'), record('out', { quantity: -3 })] }))
+
+    expect(migrated).toBe(true)
+    expect(payload.schemaVersion).toBe(9)
+    expect(payload.transactions).toEqual([
+      { ...record('in'), type: TransactionType.TRANSFER_IN, securityTransfer: EMPTY },
+      { ...record('out', { quantity: -3 }), type: TransactionType.TRANSFER_IN, securityTransfer: EMPTY },
+    ])
+  })
+
+  it.each([
+    ['a price', { price: 12 }],
+    ['no quantity', { quantity: null }],
+    ['a quantity of 0', { quantity: 0 }],
+    ['no symbol', { symbol: '' }],
+    ['another type', { type: TransactionType.Sell }],
+    ['been typed by hand', { importSource: ImportSource.MANUAL }],
+    ['another broker', { accountId: 'other' }],
+  ])('leaves a record alone when it has %s', (_name, partial) => {
+    const { payload } = normalizePayload(v8({ transactions: [record('t1', partial)] }))
+
+    expect(payload.transactions).toEqual([record('t1', partial)])
+  })
+
+  it('does not convert a purchase at price 0 of a version 9 file', () => {
+    const { payload } = normalizePayload({ ...v8({ transactions: [record('t1')] }), schemaVersion: 9 })
+
+    expect(payload.transactions).toEqual([record('t1')])
+  })
+
+  it('replaces the values of a security transfer that it cannot read, on every open', () => {
+    const transfer = { type: TransactionType.TRANSFER_IN }
+    const { payload, migrated } = normalizePayload({
+      ...v8({
+        transactions: [
+          record('bad', { ...transfer, securityTransfer: { sameShares: 'yes', costBasis: -5, acquiredOn: '03/05/2026' } }),
+          record('empty', { ...transfer, securityTransfer: {} }),
+          record('good', { ...transfer, securityTransfer: { sameShares: false, costBasis: 500, acquiredOn: '2020-01-02' } }),
+          record('edited', { price: 9, securityTransfer: {} }),
+          record('none', { ...transfer, securityTransfer: null }),
+        ],
+      }),
+      schemaVersion: 9,
+    })
+
+    expect(migrated).toBe(false)
+    expect(payload.transactions.map((tx) => tx.securityTransfer)).toEqual([
+      EMPTY,
+      EMPTY,
+      { sameShares: false, costBasis: 500, acquiredOn: '2020-01-02' },
+      EMPTY,
+      undefined,
+    ])
+  })
+
+  it('gives a stock price its date: the last close when it is that close, else the day of the Position', () => {
+    const { payload } = normalizePayload(
+      v8({
+        priceHistory: { ABCD: [{ date: '2026-06-08', close: 12.004 }], WXYZ: [{ date: '2026-06-08', close: 40 }] },
+        positions: [
+          position(),
+          position({ id: 'quote', symbol: 'WXYZ', currentPrice: 41 }),
+          position({ id: 'cost', symbol: 'EFGH', currentPrice: 10 }),
+          position({ id: 'bill', symbol: '912797ZZ9', assetType: AssetType.CashEquivalent, currentPrice: 1 }),
+          position({ id: 'coin', accountId: 'w1', symbol: 'ETH', assetType: AssetType.Crypto }),
+        ],
+      }),
+    )
+
+    expect(payload.positions.map((p) => [p.id, p.pricedOn])).toEqual([
+      ['p1', '2026-06-08'],
+      ['quote', '2026-06-10'],
+      ['cost', undefined],
+      ['bill', undefined],
+      ['coin', undefined],
+    ])
+  })
+
+  it('takes the Sync time from the connections', () => {
+    const connection = (id: string, lastSyncedAt: string | null) => ({ id, provider: 'etherscan', accountId: 'w1', lastSyncedAt })
+    const file = v8({ lastSyncedAt: '2026-06-20T10:00:00.000Z' })
+
+    expect(normalizePayload({ ...file }).payload.lastSyncedAt).toBeNull()
+    expect(
+      normalizePayload({
+        ...file,
+        exchangeConnections: [connection('c1', '2026-06-02T10:00:00.000Z'), connection('c2', '2026-06-09T10:00:00.000Z'), connection('c3', null)],
+      }).payload.lastSyncedAt,
+    ).toBe('2026-06-09T10:00:00.000Z')
+  })
+
+  it('keeps the summary of an import', () => {
+    const { payload } = normalizePayload(v8({ transactions: [record('t1')], lastSyncSummary: summary }))
+
+    expect(payload.lastSyncSummary).toEqual(summary)
+  })
+
+  it('rebuilds a summary that a Sync wrote from the newest imported records', () => {
+    const transactions = [
+      record('t1', { price: 1, importedAt: '2026-05-01T10:00:00.000Z' }),
+      record('t2', { price: 1 }),
+      record('t3', { price: 1 }),
+      record('t4', { price: 1, accountId: 'w1', importSource: ImportSource.ETHERSCAN_SYNC, importedAt: '2026-06-09T10:00:00.000Z' }),
+    ]
+    const synced = { ...summary, transactionsUpdated: 0, positionsUpdated: 4 }
+
+    expect(normalizePayload(v8({ transactions, lastSyncSummary: synced })).payload.lastSyncSummary).toEqual({
+      startedAt: '2026-06-01T10:00:00.000Z',
+      completedAt: '2026-06-01T10:00:00.000Z',
+      accountsSynced: 0,
+      transactionsAdded: 2,
+      positionsUpdated: 0,
+      deduplicatedCount: 0,
+      errors: [],
+    })
+    expect(normalizePayload(v8({ lastSyncSummary: synced })).payload.lastSyncSummary).toBeNull()
+  })
+
+  it('refuses a version 10 file', () => {
+    expect(() => normalizePayload({ ...v8(), schemaVersion: 10 })).toThrow('newer version')
   })
 })
 

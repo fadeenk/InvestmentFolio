@@ -5,6 +5,7 @@ import { useSyncStore } from '~/stores/sync.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetKind, AssetType, Bank, CostBasisMethod, DateFormat, ImportSource, Theme, TransactionType, ValuationMode } from '~/types/enums'
+import { SyncStatus } from '~/types/vault'
 
 function initVault(bank: Bank): void {
   const vaultStore = useVaultStore()
@@ -402,5 +403,57 @@ describe('sync store csv import schemas', () => {
     expect(result.errors[0]).toContain('fund name')
     expect(result.errors[0]).toContain('shares')
     expect(result.errors[0]).toContain('share price')
+  })
+
+  it('imports a Schwab file with shares that moved, cash and a T-bill, and adds nothing the second time', async () => {
+    initVault(Bank.SCHWAB)
+    const store = useSyncStore()
+    const csv = [
+      'Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
+      '02/10/2026,Security Transfer,ABCD,SAMPLE COMPANY,"1,250",,,',
+      '02/11/2026,Security Transfer,ABCD,SAMPLE COMPANY,-250,,,',
+      '02/12/2026,Security Transfer,,SAMPLE CASH,,,,$500.00',
+      '02/13/2026,Security Transfer,,SAMPLE NOTE,,,,',
+      '02/16/2026,Buy,912797ZZ9,US TREASURY BILL26 U S T BILL DUE 07/01/26,"10,000",98.00,,"-$9,800.00"',
+      '02/17/2026,Sell,912797ZZ9,US TREASURY BILL26 U S T BILL DUE 07/01/26,"5,000",0.985,,"$4,925.00"',
+      '02/18/2026,Security Transfer,,NO SYMBOL,12,,,',
+    ].join('\n')
+    const file = () => new File([csv], 'schwab.csv', { type: 'text/csv' })
+
+    const result = await store.importCsv(file(), 'acc-1')
+
+    expect(result).toMatchObject({ added: 5, duplicates: 0 })
+    expect(result.errors).toHaveLength(1)
+    const payload = useVaultStore().payload!
+    expect(payload.transactions.map((t) => [t.type, t.quantity, t.price, Boolean(t.securityTransfer)])).toEqual([
+      [TransactionType.TRANSFER_IN, 1250, 0, true],
+      [TransactionType.TRANSFER_OUT, -250, 0, true],
+      [TransactionType.TRANSFER_IN, null, 500, false],
+      [TransactionType.Buy, 10000, 0.98, false],
+      [TransactionType.Sell, 5000, 0.985, false],
+    ])
+    expect(payload.positions.map((p) => [p.symbol, p.quantity])).toEqual([
+      ['ABCD', 1000],
+      ['912797ZZ9', 5000],
+    ])
+
+    payload.transactions[0]!.securityTransfer = { sameShares: false, costBasis: 20000, acquiredOn: '2021-05-04' }
+    expect(await store.importCsv(file(), 'acc-1')).toMatchObject({ added: 0, duplicates: 5 })
+  })
+
+  it.each([
+    ['a file with no data rows', 'Date,Action,Symbol', 'data rows'],
+    ['a file with a missing column', 'Date,Action\n2026-06-01,BUY', 'Missing required CSV columns'],
+  ])('ends the import as an error after %s, so the next import can start', async (_name, csv, message) => {
+    initVault(Bank.SCHWAB)
+    const store = useSyncStore()
+
+    const result = await store.importCsv(new File([csv], 'bad.csv', { type: 'text/csv' }), 'acc-1')
+
+    expect(result.errors[0]).toContain(message)
+    expect(store.isSyncing).toBe(false)
+    expect(store.syncStatus).toBe(SyncStatus.ERROR)
+    expect(store.lastError).toContain(message)
+    expect(useVaultStore().payload!.lastSyncSummary).toBeNull()
   })
 })

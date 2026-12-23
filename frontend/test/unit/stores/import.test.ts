@@ -446,6 +446,23 @@ describe('a Vestwell file', () => {
     expect(accountsOf(vault.payload).map((a) => a.cashBalance)).toEqual([5, 0])
   })
 
+  it('adds the shares and the cash of 2 buys of one fund at 2 prices on one day, and nothing the second time', async () => {
+    const buyAt = (dollars: string, price: string) =>
+      `Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$${dollars},2.000,$${price},12/05/2026,12/05/2026,2026,Salary Deferral`
+    const contribution = 'Employee Contribution,,,$210.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
+    const file = vestwell(contribution, buyAt('100.00', '50.00'), buyAt('110.00', '55.00'))
+
+    expect(await saveFile(file)).toMatchObject({ state: 'ready', added: { length: 3 }, rowErrors: [] })
+    expect(positionOf('acc-1')).toMatchObject({ symbol: '97184W251', quantity: 4 })
+    expect(accountsOf(vault.payload)[0]!.cashBalance).toBe(0)
+    const points = [{ date: '2026-12-05', close: 50 }]
+    expect(vault.payload!.priceHistory['97184W251']).toEqual(points)
+
+    expect(await saveFile(file)).toMatchObject({ added: [], inApp: 3, rowErrors: [] })
+    expect(positionOf('acc-1')).toMatchObject({ quantity: 4 })
+    expect(vault.payload!.priceHistory['97184W251']).toEqual(points)
+  })
+
   it('keeps two identical rows of one file', async () => {
     const row = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
     expect((await saveFile(vestwell(row, row))).added).toHaveLength(2)

@@ -172,7 +172,6 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
       const dollars = parseMoney(field('Dollars'), 'Dollars')
       const units = field('Units') === '' ? 0 : parseMoney(field('Units'), 'Units')
       const { iso, day } = parseDate(field('Trade Date'))
-      const tradeDate = field('Trade Date')
 
       let draft: Omit<VestwellRow, 'sourceKey' | 'externalId'>
       if (kind === 'contribution' || kind === 'fee') {
@@ -227,9 +226,8 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
 
         if (hasNoPublicTicker(ticker)) {
           const byDay = prices.get(ticker) ?? new Map()
-          const known = byDay.get(day)
-          if (known !== undefined && known !== unitPrice) throw new Error(`${ticker} has two unit prices on ${tradeDate}`)
-          byDay.set(day, unitPrice)
+          // A day has one price point. A row with another price is still a full record, because its price is Dollars ÷ Units.
+          if (!byDay.has(day)) byDay.set(day, unitPrice)
           prices.set(ticker, byDay)
           addStandIn(ticker)
         }

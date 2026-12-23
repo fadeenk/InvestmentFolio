@@ -161,6 +161,27 @@ describe('a Vestwell file', () => {
     })
   })
 
+  it('takes every row of a fund that has 2 unit prices on one day, and the first price of the file for that day', () => {
+    const { transactions, prices, proxies, rowErrors } = readPart(
+      csv(
+        BUY,
+        'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$110.04,2.000,$55.00,12/05/2026,12/05/2026,2026,Employee Roth',
+        'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$1.12,-0.020,$56.00,12/05/2026,12/05/2026,2026,Salary Deferral',
+      ),
+    )
+    expect(transactions.map(({ accountId, type, quantity }) => [accountId, type, quantity])).toEqual([
+      ['trad', TransactionType.Buy, 2],
+      ['roth', TransactionType.Buy, 2],
+      ['trad', TransactionType.Sell, 0.02],
+    ])
+    // Dollars ÷ Units, not the Unit Price of the row and not the price of the day.
+    expect(transactions[1]!.price).toBeCloseTo(55.02, 8)
+    expect(transactions[2]!.price).toBeCloseTo(56, 8)
+    expect(prices).toEqual({ '97184W251': [{ date: '2026-12-05', close: 50 }] })
+    expect(proxies).toEqual({ '97184W251': 'VOO' })
+    expect(rowErrors).toEqual([])
+  })
+
   it('lists a public stand-in for each fund with no public ticker', () => {
     const result = readAndPlace(
       csv(BUY, 'Investing Saver Contribution,FPADX,Sample Public Fund,-$40.00,4.000,$10.00,12/05/2026,12/05/2026,2026,Salary Deferral'),
@@ -353,15 +374,6 @@ describe('a Vestwell file', () => {
       expect(rowErrors).toHaveLength(1)
       expect(rowErrors[0]).toContain('Row 2')
       expect(rowErrors[0]).toContain(field)
-    })
-
-    it('with a second price for one fund on one day', () => {
-      const { transactions, prices, rowErrors } = readPart(
-        csv(BUY, 'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$110.00,2.000,$55.00,12/05/2026,12/05/2026,2026,Employee Roth'),
-      )
-      expect(transactions).toHaveLength(1)
-      expect(prices['97184W251']).toEqual([{ date: '2026-12-05', close: 50 }])
-      expect(rowErrors).toEqual(['Row 2: 97184W251 has two unit prices on 12/05/2026.'])
     })
   })
 })

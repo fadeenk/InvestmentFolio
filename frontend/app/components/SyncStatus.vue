@@ -38,17 +38,18 @@ const DOTS: Partial<Record<SyncView, string>> = {
 }
 const dotClass = computed(() => DOTS[sync.view] ?? 'bg-(--ui-text-muted)')
 const isFailed = computed(() => sync.view === 'failed')
+// The negative margin gives the focus ring room and keeps the dot in line with the page name above it.
+const STATUS_CLASS = [
+  '-mx-1.5 flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-1.5',
+  'text-left text-xs text-(--ui-text-muted) hover:text-(--ui-text) sm:flex-initial',
+]
 </script>
 
 <template>
   <div class="flex min-w-0 items-center gap-2">
     <span class="sr-only" role="status">{{ announced }}</span>
     <UPopover :content="{ align: 'end' }">
-      <button
-        type="button"
-        class="flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs text-(--ui-text-muted) hover:text-(--ui-text) sm:flex-initial"
-        data-testid="sync-details"
-      >
+      <button type="button" :class="STATUS_CLASS" data-testid="sync-details">
         <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="dotClass" aria-hidden="true" />
         <span class="truncate" data-testid="sync-status">{{ headline }}</span>
         <span class="sr-only">Show details</span>

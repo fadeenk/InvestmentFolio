@@ -84,7 +84,7 @@ describe('SyncStatus', () => {
     ['one source', [STOCKS, { ...COINBASE, state: 'failed', error: 'Coinbase: no answer' }], 'Could not read Coinbase. The rest is up to date.'],
     ['two symbols', [{ ...STOCKS, state: 'failed', failed: ['ABCD', 'EFGH'] }], 'Could not read ABCD and EFGH. The rest is up to date.'],
     ['many symbols', [{ ...STOCKS, state: 'failed', failed: ['A', 'B', 'C', 'D'] }], 'Could not read 4 stocks and funds. The rest is up to date.'],
-    ['every source', [{ ...STOCKS, state: 'failed', read: 0, failed: ['ABCD'] }], 'Could not read Stocks and funds.'],
+    ['every source', [{ ...STOCKS, state: 'failed', read: 0, failed: ['ABCD'] }], 'Could not read stocks.'],
   ] as Array<[string, SyncSource[], string]>)('names %s with no answer', (_name, sources, expected) => {
     expect(show({ sources }).text()).toBe(expected)
   })
@@ -146,6 +146,12 @@ describe('SyncStatus', () => {
     expect(panel()).toContain('Yahoo does not list OBSCURE')
     expect(panel()).toContain('Fund dataLess than 30 days old')
     expect(panel()).toContain('SAMPLE 2050 FUND Price from your file, 2026-05-31')
+  })
+
+  it('does not say that fund data is new when Yahoo has none', () => {
+    const { panel } = show({ sources: [source({ id: 'funds', label: 'Fund data', unlisted: ['ABCD'] })] })
+    expect(panel()).toContain('Yahoo does not list ABCD')
+    expect(panel()).not.toContain('30 days')
   })
 
   it('gives the reason of each failure, and says that the saved values stay', () => {

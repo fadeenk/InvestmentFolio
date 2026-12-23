@@ -26,6 +26,8 @@ export function diskFile(bytes: ArrayBuffer = new ArrayBuffer(0)) {
     bytes,
     /** Runs while the browser writes, before the new content is on disk. */
     whileWriting: async (): Promise<void> => {},
+    /** Runs while the browser looks up the permission. */
+    whileAsking: async (): Promise<void> => {},
     writes: 0,
     permission: 'granted' as 'granted' | 'denied' | 'prompt',
     permissionRequests: 0,
@@ -35,7 +37,10 @@ export function diskFile(bytes: ArrayBuffer = new ArrayBuffer(0)) {
     kind: 'file',
     name: 'sample.iFolio',
     getFile: async () => new File([disk.bytes], 'sample.iFolio'),
-    queryPermission: async () => disk.permission,
+    queryPermission: async () => {
+      await disk.whileAsking()
+      return disk.permission
+    },
     requestPermission: async () => {
       disk.permissionRequests++
       return disk.permission

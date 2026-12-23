@@ -55,6 +55,7 @@ import type {
   FundProfile,
   MetalHolding,
   Owner,
+  PriceGap,
   PricePoint,
   ReminderDays,
   SecurityTransfer,
@@ -529,6 +530,14 @@ function normalizePriceHistory(raw: unknown): Record<string, PricePoint[]> {
   return history
 }
 
+function normalizePriceGaps(raw: Loose): Record<string, PriceGap> {
+  const gaps: Record<string, PriceGap> = {}
+  for (const [symbol, gap] of Object.entries(raw)) {
+    if (isRecord(gap) && typeof gap.from === 'string' && typeof gap.askedOn === 'string') gaps[symbol] = { from: gap.from, askedOn: gap.askedOn }
+  }
+  return gaps
+}
+
 /** Fill every top-level field a load script may leave out. */
 function fillTopLevelDefaults(p: Loose): void {
   const defaults = createEmptyPayload()
@@ -543,6 +552,8 @@ function fillTopLevelDefaults(p: Loose): void {
     if (!Array.isArray(p[key])) p[key] = []
   }
   p.priceHistory = normalizePriceHistory(p.priceHistory)
+  if (isRecord(p.priceGaps)) p.priceGaps = normalizePriceGaps(p.priceGaps)
+  else delete p.priceGaps
   if (typeof p.lastFullSyncAt !== 'string') delete p.lastFullSyncAt
   if (typeof p.syncOnOpen !== 'boolean') delete p.syncOnOpen
   p.worthlessCoins = Array.isArray(p.worthlessCoins)

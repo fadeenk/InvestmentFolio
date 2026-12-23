@@ -217,6 +217,7 @@ export const useSyncStore = defineStore('sync', () => {
     // ── Prices ───────────────────────────────────────────────────────────────
 
     const prices = new Map<string, PriceAnswer>()
+    const answeredFrom = new Map<string, string>()
     const askedFrom = new Map<string, string>()
     const lastRead = new Map<string, Promise<void>>()
     const failedPrices = new Set<string>()
@@ -240,9 +241,11 @@ export const useSyncStore = defineStore('sync', () => {
       if (isFailed) {
         source.failed.push(need.name)
         failedPrices.add(need.symbol)
-      } else if (answer.state === 'unlisted') {
-        if (!source.unlisted.includes(need.name)) source.unlisted.push(need.name)
-      } else if (!before) source.read++
+      } else {
+        answeredFrom.set(need.symbol, need.from)
+        if (answer.state === 'read') source.read += before ? 0 : 1
+        else if (!source.unlisted.includes(need.name)) source.unlisted.push(need.name)
+      }
       if (--kind.open === 0) settle(source)
     }
 
@@ -293,10 +296,11 @@ export const useSyncStore = defineStore('sync', () => {
 
     async function readFunds(): Promise<void> {
       if (isEmpty(scope.funds)) return
-      const again = scope.funds === 'due' ? undefined : scope.funds
-      const skip = again ? undefined : new Set(unlistedFunds)
       const wanted = wantedSymbols(file)
       if (wanted.length === 0) return
+      const { funds } = scope
+      const again = funds === 'due' ? undefined : funds
+      const skip = funds === 'due' ? new Set(unlistedFunds) : funds === 'all' ? undefined : new Set(wanted.filter((symbol) => !funds.has(symbol)))
       const source = begin(FUND_SOURCE)
       if (fundSymbolsToRead(file, { again, skip }).length > 0) {
         const answer = await readFundData(file, { base, fetchImpl, again, skip })
@@ -332,10 +336,11 @@ export const useSyncStore = defineStore('sync', () => {
 
       phase.value = 'saving'
       const now = new Date().toISOString()
+      dropRemovedConnections(file)
 
       // What this Sync did not ask for keeps its earlier failure.
       failures = {
-        records: isEmpty(scope.records) ? failures.records : new Set(errors.keys()),
+        records: new Set([...(isEmpty(scope.records) ? failures.records : errors.keys())].filter((id) => file.exchangeConnections.some((c) => c.id === id))),
         prices: isEmpty(scope.prices) && failedPrices.size === 0 ? failures.prices : failedPrices,
         funds: isEmpty(scope.funds) ? failures.funds : new Set(failedFunds),
       }
@@ -345,7 +350,7 @@ export const useSyncStore = defineStore('sync', () => {
 
       // With no answer from any source, the open data stays exactly as it is.
       const isAnswered = !hasFailure || prices.size + reads.length + Object.keys(profiles).length > 0
-      const outcome = isAnswered ? applySync(file, { prices, connections: reads, profiles }, now, todayISO()) : null
+      const outcome = isAnswered ? applySync(file, { prices, answeredFrom, connections: reads, profiles }, now, todayISO()) : null
       if (outcome) {
         const write = (p: VaultPayload): void => {
           Object.assign(p, outcome.next)
@@ -377,6 +382,12 @@ export const useSyncStore = defineStore('sync', () => {
     running = null
     hasRun.value = true
     phase.value = 'idle'
+  }
+
+  /** A connection that the user removed is not a source any more. */
+  function dropRemovedConnections(p: VaultPayload): void {
+    const open = new Set(p.exchangeConnections.map((c) => `connection:${c.id}`))
+    sources.value = sources.value.filter((source) => !source.id.startsWith('connection:') || open.has(source.id))
   }
 
   function keepExchangeResult(
@@ -423,10 +434,9 @@ export const useSyncStore = defineStore('sync', () => {
 
   /** Read only what failed. When all of it answers now, the Sync is full. */
   async function retryFailed(options: SyncOptions = {}): Promise<void> {
-    if (isRunning.value) return
+    if (isRunning.value || !vault.payload) return
     if (failures.records.size + failures.prices.size + failures.funds.size === 0) return start(options)
-    const open = new Set(vault.payload?.exchangeConnections.map((c) => `connection:${c.id}`))
-    sources.value = sources.value.filter((source) => source.state !== 'failed' || !source.id.startsWith('connection:') || open.has(source.id))
+    dropRemovedConnections(vault.payload)
     for (const source of failedSources.value) Object.assign(source, { state: 'reading', failed: [], error: null })
     return run({ ...failures }, options)
   }

@@ -238,12 +238,13 @@ test.describe('on a phone', () => {
         path,
       )
       await page.waitForURL(`**${path}`)
-      for (const part of [page.getByTestId('sync-details'), page.getByRole('button', { name: 'Try again' })]) {
-        const box = await part.boundingBox()
-        expect(box, path).not.toBeNull()
-        expect(box!.x, path).toBeGreaterThanOrEqual(0)
-        expect(box!.x + box!.width, path).toBeLessThanOrEqual(390)
-      }
+      const statusBox = await page.getByTestId('sync-details').boundingBox()
+      const buttonBox = await page.getByRole('button', { name: 'Try again' }).boundingBox()
+      expect(statusBox, path).not.toBeNull()
+      expect(buttonBox, path).not.toBeNull()
+      expect(statusBox!.x, path).toBeGreaterThanOrEqual(0)
+      expect(statusBox!.x + statusBox!.width, path).toBeLessThanOrEqual(buttonBox!.x)
+      expect(buttonBox!.x + buttonBox!.width, path).toBeLessThanOrEqual(390)
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(0)
     }
 

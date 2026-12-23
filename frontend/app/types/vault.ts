@@ -35,6 +35,12 @@ export interface SyncSummary {
   errors: string[]
 }
 
+/** Days with no saved close that Yahoo could not fill. `from` is the first of them, `askedOn` the day of the read (both YYYY-MM-DD). */
+export interface PriceGap {
+  from: string
+  askedOn: string
+}
+
 export interface VaultPayload {
   schemaVersion: number
   createdAt: string // ISO 8601
@@ -61,6 +67,8 @@ export interface VaultPayload {
    * Used for portfolio value charting without requiring a live API call.
    */
   priceHistory: Record<string, PricePoint[]>
+  /** By the same symbol as `priceHistory`. */
+  priceGaps?: Record<string, PriceGap>
   metadata: VaultMetadata
   lastSyncSummary: SyncSummary | null
   /** Rates for the after-tax view. */

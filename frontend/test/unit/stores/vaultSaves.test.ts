@@ -75,6 +75,37 @@ describe('a file that changed on disk', () => {
     expect(vault.fileChanged).toBe(true)
   })
 
+  it('is not overwritten when the user locks the file while a save waits for permission', async () => {
+    const { disk, vault } = await opened()
+    const downloads = catchDownloads()
+    const newer = await vaultBytes(payloadWith('From another computer'), PASS)
+    disk.bytes = newer
+    rename(vault, 'Edited here')
+    disk.whileAsking = async () => vault.lockVault()
+
+    await expect(vault.saveVault({ background: true })).rejects.toThrow('changed on disk')
+
+    expect(disk.bytes).toBe(newer)
+    expect(downloads).toEqual([])
+    // The file is locked, so there is nothing to reload.
+    expect(vault.fileChanged).toBe(false)
+  })
+
+  it('is not overwritten with the older data when the user reloads it while a save waits', async () => {
+    const { disk, vault } = await opened()
+    const salt = new Uint8Array(disk.bytes.slice(9, 41))
+    const newer = await vaultBytes(payloadWith('From another computer'), PASS, salt)
+    disk.bytes = newer
+    rename(vault, 'Edited here')
+    disk.whileAsking = async () => void (await vault.reloadFile())
+
+    await expect(vault.saveVault({ background: true })).rejects.toThrow('changed on disk')
+
+    expect(disk.bytes).toBe(newer)
+    expect(vault.payload!.owners[0]!.name).toBe('From another computer')
+    expect(vault.fileChanged).toBe(false)
+  })
+
   it('is told apart from the versions that this page wrote', async () => {
     const { disk, vault } = await opened()
 

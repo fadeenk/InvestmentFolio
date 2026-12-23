@@ -254,6 +254,7 @@ function clearVaultData(): void {
     payload.lastSyncSummary = null
     payload.lastSyncedAt = null
     delete payload.lastFullSyncAt
+    delete payload.priceGaps
   })
   // A Sync that still reads would put the deleted prices and records back.
   syncStore.reset()

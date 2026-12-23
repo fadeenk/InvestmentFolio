@@ -599,7 +599,6 @@ Chosen as minor and reversible, from the brief and this spec:
 - The CSV export covers items and Valuations, not transactions. The JSON export stays the full export.
 - Known limit: a metal holding with no purchase date has no start date. The app values such a weighed Asset at its current weight on every past date that has a saved close (up to one year, from the first fetch) and uses typed Valuations only before the first close. Adding a weight to an older typed Asset therefore changes that year of history. Section 17.4 adds the purchase date, which starts the priced value.
 - A save after a price read goes only through a writable file handle and never downloads a copy (section 21.5).
-- The automatic metals read keeps its once-a-day limit for each metal, and starts again when another file opens.
 
 ## 17. Accounts filter, Debt interest rate, Jewelry
 
@@ -814,8 +813,9 @@ A Sync has two steps. First it reads every Source at the same time and changes n
 | `lastFullSyncAt` | The time of the last full Sync. Optional                                                     |
 | `syncOnOpen`     | `false` when the user turned "Sync when I open the file" off. Optional: without it, it is on |
 | `priceHistory`   | Each day holds `date` and `close` only                                                       |
+| `priceGaps`      | For each symbol: the days that Yahoo had no close for, and when it was asked. Optional       |
 
-Both new fields are optional and an older build ignores them, so the version stays 9. An older file loses the unused price fields (open, high, low, volume) when it opens. Its share counts, balances and closes stay the same.
+The new fields are optional and an older build ignores them, so the version stays 9. An older file loses the unused price fields (open, high, low, volume) when it opens. Its share counts, balances and closes stay the same.
 
 ### 21.2 Start
 
@@ -828,9 +828,10 @@ Both new fields are optional and an older build ignores them, so the version sta
 
 - **Held** (stocks, funds, coins not marked worthless, metals): from the last saved close to today. Each read overlaps the saved days by 7 days.
 - **No longer held:** only when the days it was held have a hole of more than 7 days between two closes. For a stock, only days from 2026-06-01 count, because the balance history starts there.
+- **A hole that Yahoo cannot fill** (a coin bought before the first close of Yahoo, or more than 10 years ago) is saved in `priceGaps` and read again after 30 days. Yahoo gives daily closes for 10 years at most.
 - **Never held** (a symbol only in dividend or interest records) and cash equivalents: never.
 - **New in this Sync:** a coin that first shows in a new record, and a holding that the user adds during the reads, get their price in the same Sync.
-- **Price from a bank file** (18.2): not read and not a failure. The status says "Price from your file" with its date.
+- **Price from a bank file** (18.2): not read, also not for fund data, and not a failure. The status says "Price from your file" with its date.
 - **Split.** The read compares a saved close with the fresh close of the same day. A difference above 1% means another scale, so the whole history is read again. The last saved day can hold a price from the middle of that day, so the day before it decides when there is one.
 - **Price of now.** A stock needs the price of now and the close of the day before. The Worker sends the price with the history. A Worker without that field answers one more request for the symbol (`/api/market/quotes`).
 
@@ -840,12 +841,12 @@ Both new fields are optional and an older build ignores them, so the version sta
 - Fund data is read when it is missing or older than 30 days, 10 symbols in one request. A symbol with no answer is asked for once more. "Read all fund data again" in Settings reads all of it.
 - Two connections of one exchange are read one after another, because the limit on requests belongs to the exchange. Coinbase and Etherscan are read at the same time.
 - A Source that fails keeps its saved values and is named. The others finish and are saved. "Try again" reads only what failed. When all of it answers then, the Sync counts as full from the time of its first run.
-- A symbol that Yahoo does not list is not a failure when the file has no close for it. With saved closes it is one.
+- A symbol that Yahoo does not list is a failure only when it is held and has saved closes: its price would grow old. In each other case the panel names it.
 - When no Source answers, the open data stays exactly as it is.
 
 ### 21.5 The end of a Sync
 
-- The balance of each calculated account is its Positions plus its cash, at the same prices that Positions shows. The last point of the balance history is that balance. An account with no records and no Positions keeps the balance that the user typed.
+- The balance of each calculated account is its Positions plus its cash, at the same prices that Positions shows. The balance history has a point for each weekday, and the point of today is that balance. An account with no records and no Positions keeps the balance that the user typed.
 - The file is saved only when a value or a record changed. A Sync that only moves times keeps them for the next save.
 - An edit that the user makes during a Sync stays, because the answers go into the data as it is at the end.
 - The save asks for no permission and downloads nothing. With no file to write, the footer shows "Unsaved".
@@ -858,14 +859,14 @@ Before each save, the app compares the first 54 bytes of the file on disk with t
 
 The top strip of each page has one status and one button. On a phone they have their own line.
 
-| Status                                    | When                                                              |
-| ----------------------------------------- | ----------------------------------------------------------------- |
-| Updating: stocks, coins, …                | A Sync runs. The list holds what is still being read              |
-| Up to date, 2:21 PM                       | The last Sync was full, in this session or in the last 15 minutes |
-| Could not read …. The rest is up to date. | A Source failed. The button is "Try again"                        |
-| Offline. Values from …                    | The device is offline. The time is that of the last full Sync     |
-| Last Sync …                               | The last full Sync is older and no Sync ran since the file opened |
-| No Sync yet, Nothing to read yet          | A new file, and a file with nothing to read                       |
+| Status                                    | When                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| Updating: stocks, coins, …                | A Sync runs. The list holds what is still being read                     |
+| Up to date, 2:21 PM                       | The last Sync was full, today, in this session or in the last 15 minutes |
+| Could not read …. The rest is up to date. | A Source failed. The button is "Try again"                               |
+| Offline. Values from …                    | The device is offline. The time is that of the last full Sync            |
+| Last Sync …                               | The last full Sync is older, or it ran before midnight                   |
+| No Sync yet, Nothing to read yet          | A new file, and a file with nothing to read                              |
 
 A click on the status lists each Source with its result, the count of new records, the reason of a failure, and the symbols that Yahoo does not list.
 
@@ -875,10 +876,9 @@ A click on the status lists each Source with its result, the count of new record
 
 ### 21.9 Measured, 2026-12-22
 
-- **Time.** A production build in Chromium against the live Worker (the version with no `price`), with 25 stocks and 25 coins: 3.4, 2.4 and 2.4 seconds for a week-old file, 3 runs. The first Sync of a file with no prices and no fund data took 11.7 seconds.
+- **Time.** A production build in Chromium with 25 stocks and 25 coins and a week-old file, 3 runs each: 3.4, 2.4 and 2.4 seconds against the live Worker (the version with no `price`), and 1.9 seconds in each run against the new Worker on the same PC. The first Sync of a file with no prices and no fund data took 11.7 seconds.
 - **Size.** A made-up file of 16.8 MB with 5,000 records and 60 symbols: the longest block of the page during a Sync was 146 ms. `e2e/sync.e2e.ts` checks a file of about 14 MB.
 
 ### 21.10 Known limits
 
-- A hole that Yahoo cannot fill is read again in each Sync.
 - A held symbol that Yahoo stopped listing stays a failure, so no Sync of that file is full, and one starts at each open.

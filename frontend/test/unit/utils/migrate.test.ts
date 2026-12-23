@@ -331,6 +331,14 @@ describe('normalizePayload: price history and Sync fields', () => {
     expect(older).not.toHaveProperty('syncOnOpen')
     expect(older).not.toHaveProperty('lastFullSyncAt')
   })
+
+  it('keeps only the price gaps that have two days', () => {
+    const gap = { from: '2016-03-01', askedOn: '2026-11-20' }
+    const gaps = (priceGaps: unknown) => normalizePayload({ schemaVersion: SCHEMA_VERSION, priceGaps }).payload.priceGaps
+    expect(gaps({ 'ETH-USD': gap, BAD: { from: 5 }, WORSE: null })).toEqual({ 'ETH-USD': gap })
+    expect(gaps(undefined)).toBeUndefined()
+    expect(gaps('none')).toBeUndefined()
+  })
 })
 
 describe('normalizePayload: v2 to v3', () => {

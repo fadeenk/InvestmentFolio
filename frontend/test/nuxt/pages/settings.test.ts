@@ -218,6 +218,7 @@ describe('settings page', () => {
     ]
     vault.payload!.worthlessCoins = ['ABC']
     vault.payload!.lastFullSyncAt = '2026-01-01T10:00:00.000Z'
+    vault.payload!.priceGaps = { ABCD: { from: '2026-01-01', askedOn: '2026-02-01' } }
     const reset = vi.spyOn(useSyncStore(), 'reset')
 
     const wrapper = mountPage()
@@ -230,6 +231,7 @@ describe('settings page', () => {
     expect(vault.payload!.worthlessCoins).toEqual([])
     expect(vault.payload!.closedLots).toEqual([])
     expect(vault.payload!.lastFullSyncAt).toBeUndefined()
+    expect(vault.payload!.priceGaps).toBeUndefined()
     // A running Sync would put the deleted records back.
     expect(reset).toHaveBeenCalledTimes(1)
   })

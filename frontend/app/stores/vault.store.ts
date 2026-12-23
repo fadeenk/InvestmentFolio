@@ -87,7 +87,7 @@ export const useVaultStore = defineStore('vault', () => {
       const { iv, ciphertext } = await encryptPayload(newPayload, key)
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
 
-      await _writeBuffer(buffer, fileHandle.value)
+      await _writeBuffer(buffer, fileHandle.value, knownStamp)
 
       _cryptoKey.value = key
       _sessionSalt.value = salt
@@ -238,6 +238,7 @@ export const useVaultStore = defineStore('vault', () => {
 
     const saved = payload.value
     const handle = fileHandle.value
+    const stamp = knownStamp
     const isOpen = (): boolean => payload.value === saved
     const previousSavedAt = saved.metadata.lastSavedAt
     try {
@@ -252,7 +253,7 @@ export const useVaultStore = defineStore('vault', () => {
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
       if (background && !isOpen()) return
 
-      await _writeBuffer(buffer, handle, background)
+      await _writeBuffer(buffer, handle, stamp, background)
 
       if (!isOpen()) return
       isDirty.value = revision !== savedRevision
@@ -282,6 +283,7 @@ export const useVaultStore = defineStore('vault', () => {
 
     const saved = payload.value
     const handle = fileHandle.value
+    const stamp = knownStamp
     const isOpen = (): boolean => payload.value === saved
     try {
       const currentKey = await deriveKey(currentPassphrase, _sessionSalt.value)
@@ -301,7 +303,7 @@ export const useVaultStore = defineStore('vault', () => {
       const { iv, ciphertext } = await encryptPayload(toRaw(saved), nextKey)
       const buffer = buildVaultBuffer(nextSalt, iv, ciphertext)
 
-      await _writeBuffer(buffer, handle)
+      await _writeBuffer(buffer, handle, stamp)
 
       if (!isOpen()) return
       _cryptoKey.value = nextKey
@@ -356,15 +358,16 @@ export const useVaultStore = defineStore('vault', () => {
     return read === 'granted' ? 'granted' : write
   }
 
-  async function _assertFileIsKnown(handle: FileSystemFileHandle): Promise<void> {
-    if (knownStamp === null) return
+  /** `stamp` is the version that was known when the save started: a lock or a reload during the save changes `knownStamp`. */
+  async function _assertFileIsKnown(handle: FileSystemFileHandle, stamp: string | null): Promise<void> {
+    if (stamp === null) return
     const file = await handle.getFile()
-    const isKnown = fileStamp(await file.slice(0, HEADER_BYTES).arrayBuffer()) === knownStamp
-    if (fileHandle.value === handle) fileChanged.value = !isKnown
+    const isKnown = fileStamp(await file.slice(0, HEADER_BYTES).arrayBuffer()) === stamp
+    if (fileHandle.value === handle && knownStamp === stamp) fileChanged.value = !isKnown
     if (!isKnown) throw new VaultFileChangedError()
   }
 
-  async function _writeBuffer(buffer: ArrayBuffer, handle: FileSystemFileHandle | null, background = false): Promise<void> {
+  async function _writeBuffer(buffer: ArrayBuffer, handle: FileSystemFileHandle | null, stamp: string | null, background = false): Promise<void> {
     lastSaveDownloaded.value = false
     if (handle) {
       // A refusal ends the handle's use. A missing click (`prompt`) does not: the next click on Save can still ask.
@@ -383,7 +386,7 @@ export const useVaultStore = defineStore('vault', () => {
             'NotAllowedError',
           )
         }
-        await _assertFileIsKnown(handle)
+        await _assertFileIsKnown(handle, stamp)
         const writable = await handle.createWritable()
         await writable.write(buffer)
         await writable.close()

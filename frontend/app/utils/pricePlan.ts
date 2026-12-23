@@ -8,16 +8,17 @@
 //   • What is no longer held is read only when the days it was held have a hole.
 //   • A symbol that only paid dividends or interest was never held, so it is never read.
 //   • A fund with no public ticker has its price from a bank file.
+//   • A hole that Yahoo could not fill is read again after 30 days, not in each Sync.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AssetType, ImportSource } from '@/types/enums'
-import type { PricePoint, Transaction, VaultPayload } from '@/types/vault'
+import type { PriceGap, PricePoint, Transaction, VaultPayload } from '@/types/vault'
 import { cryptoAccountIds } from '@/utils/accounts'
 import { coinsDelta } from '@/utils/cryptoLedger'
 import { YAHOO_DAY_WINDOW, yahooSymbolFor } from '@/utils/cryptoPrices'
 import { METAL_LABELS, METAL_SYMBOLS, heldMetals } from '@/utils/metals'
 import { addDays, daysBetween, localDate, todayISO } from '@/utils/netWorth'
-import { BALANCE_HISTORY_START, cashEquivalentSymbols } from '@/utils/stockBalances'
+import { BALANCE_HISTORY_START, cashEquivalentSymbols, currentPositions } from '@/utils/stockBalances'
 import { sharesDelta } from '@/utils/stockLedger'
 import { hasNoPublicTicker } from '@/utils/vestwell'
 
@@ -25,6 +26,8 @@ import { hasNoPublicTicker } from '@/utils/vestwell'
 const MAX_HOLE_DAYS = 7
 /** Saved days that each read includes, to notice a split. */
 const OVERLAP_DAYS = 7
+/** Yahoo is asked again for a hole that it could not fill after this many days. */
+const ASK_AGAIN_DAYS = 30
 /** History of a metal that has no saved price. */
 const FIRST_METAL_DAYS = 365
 /** Holdings below these are zero (floating-point dust). */
@@ -39,6 +42,10 @@ export interface PriceNeed {
   name: string
   /** The first day that the read must hold (YYYY-MM-DD). */
   from: string
+  /** The first day of a hole in the saved closes. Null when the read only adds the newest days. */
+  hole: string | null
+  /** False for a holding that was sold: Yahoo may not list it any more. */
+  held: boolean
   /** The holding needs the price of now, not only daily closes. */
   live: boolean
 }
@@ -120,8 +127,17 @@ function periodsBySymbol(transactions: readonly Transaction[], delta: (tx: Trans
   return bySymbol
 }
 
+/** Tells whether Yahoo was asked for all these days not long ago. What is still missing in them does not exist. */
+type IsAsked = (from: string, to: string) => boolean
+
+function askedDays(gap: PriceGap | undefined, today: string): IsAsked {
+  // A day in the future comes from a wrong clock.
+  if (!gap || gap.askedOn > today || daysBetween(gap.askedOn, today) > ASK_AGAIN_DAYS) return () => false
+  return (from, to) => from >= gap.from && to <= gap.askedOn
+}
+
 /** The day after which closes are missing in a period, or null when it has no hole. The days since the last close are no hole while it is held. */
-function holeStart(period: Period, closes: readonly PricePoint[], today: string): string | null {
+function holeStart(period: Period, closes: readonly PricePoint[], today: string, isAsked: IsAsked): string | null {
   const end = period.to ?? today
   let before: string | null = null
   let last = period.from
@@ -131,23 +147,20 @@ function holeStart(period: Period, closes: readonly PricePoint[], today: string)
       before = date
       continue
     }
-    if (daysBetween(last, date) > MAX_HOLE_DAYS) return last
+    if (daysBetween(last, date) > MAX_HOLE_DAYS && !isAsked(last, date)) return last
     last = date
   }
   const isCovered = last !== period.from || (before !== null && daysBetween(before, period.from) <= MAX_HOLE_DAYS)
-  if (!isCovered) return period.from
-  return period.to !== null && daysBetween(last, end) > MAX_HOLE_DAYS ? last : null
+  const isOpen = !isCovered || (period.to !== null && daysBetween(last, end) > MAX_HOLE_DAYS)
+  return isOpen && !isAsked(last, end) ? last : null
 }
 
 function earliest(...days: Array<string | null | undefined>): string | null {
   return days.reduce<string | null>((min, day) => (day && (min === null || day < min) ? day : min), null)
 }
 
-/** The first day to read, or null when nothing is missing. */
-function readFrom(periods: readonly Period[], closes: readonly PricePoint[], today: string): string | null {
-  const holes = periods.map((period) => holeStart(period, closes, today))
-  const isHeld = periods.some((period) => period.to === null)
-  return earliest(...holes, isHeld ? overlapStart(closes, today) : null)
+function firstHole(periods: readonly Period[], closes: readonly PricePoint[], today: string, isAsked: IsAsked): string | null {
+  return earliest(...periods.map((period) => holeStart(period, closes, today, isAsked)))
 }
 
 function overlapStart(closes: readonly PricePoint[], today: string): string | null {
@@ -161,8 +174,8 @@ function planStocks(p: VaultPayload, cryptoIds: ReadonlySet<string>, today: stri
   const periods = periodsBySymbol(records, sharesDelta, SHARE_DUST)
   const cashEquivalents = cashEquivalentSymbols(records)
 
-  for (const position of p.positions) {
-    if (cryptoIds.has(position.accountId) || position.quantity <= SHARE_DUST) continue
+  for (const position of currentPositions(p)) {
+    if (position.quantity <= SHARE_DUST) continue
     const symbol = position.symbol.toUpperCase()
     if (position.assetType === AssetType.CashEquivalent) cashEquivalents.add(symbol)
     // An older file can hold Positions that its records do not explain.
@@ -182,8 +195,9 @@ function planStocks(p: VaultPayload, cryptoIds: ReadonlySet<string>, today: stri
     const charted = held
       .filter((period) => period.to === null || period.to > BALANCE_HISTORY_START)
       .map((period) => ({ ...period, from: period.from < BALANCE_HISTORY_START ? BALANCE_HISTORY_START : period.from }))
-    const from = readFrom(charted, closes, today)
-    if (from !== null) plan.needs.push({ kind: 'stock', symbol, name: symbol, from, live: isHeld })
+    const hole = firstHole(charted, closes, today, askedDays(p.priceGaps?.[symbol], today))
+    const from = earliest(hole, isHeld ? overlapStart(closes, today) : null)
+    if (from !== null) plan.needs.push({ kind: 'stock', symbol, name: symbol, from, hole, held: isHeld, live: isHeld })
   }
   return plan
 }
@@ -201,24 +215,28 @@ function planCoins(p: VaultPayload, cryptoIds: ReadonlySet<string>, today: strin
 
   // Days that need a price of their own, by coin.
   const wanted = new Map<string, string>()
+  const isAskedFor = (coin: string): IsAsked => askedDays(p.priceGaps?.[yahooSymbolFor(coin)], today)
   const want = (coin: string, date: string): void => {
-    wanted.set(coin, earliest(wanted.get(coin), date.slice(0, 10))!)
+    const day = date.slice(0, 10)
+    if (!isAskedFor(coin)(day, day)) wanted.set(coin, earliest(wanted.get(coin), day)!)
   }
   for (const tx of unpricedSynced(p, cryptoIds)) want(tx.symbol.toUpperCase(), tx.date)
   for (const [coin, date] of incoming) want(coin.toUpperCase(), date)
 
   const worthless = new Set(p.worthlessCoins.map((coin) => coin.toUpperCase()))
   const needs: PriceNeed[] = []
-  for (const coin of new Set([...periods.keys(), ...wanted.keys()])) {
+  for (const coin of new Set([...periods.keys(), ...wanted.keys(), ...[...incoming.keys()].map((coin) => coin.toUpperCase())])) {
     if (worthless.has(coin)) continue
     const symbol = yahooSymbolFor(coin)
     const closes = p.priceHistory[symbol] ?? []
     const day = wanted.get(coin)
     const hasPriceOfDay = day !== undefined && closes.some((c) => c.date <= day && daysBetween(c.date, day) <= YAHOO_DAY_WINDOW)
+    const held = periods.get(coin) ?? []
     // A coin of a new record may be held from now on.
-    const isNew = incoming.has(coin)
-    const from = earliest(readFrom(periods.get(coin) ?? [], closes, today), hasPriceOfDay ? null : day, isNew ? overlapStart(closes, today) : null)
-    if (from !== null) needs.push({ kind: 'coin', symbol, name: coin, from, live: false })
+    const isHeld = incoming.has(coin) || held.some((period) => period.to === null)
+    const hole = earliest(firstHole(held, closes, today, isAskedFor(coin)), hasPriceOfDay ? null : day)
+    const from = earliest(hole, isHeld ? overlapStart(closes, today) : null)
+    if (from !== null) needs.push({ kind: 'coin', symbol, name: coin, from, hole, held: isHeld, live: false })
   }
   return needs
 }
@@ -227,7 +245,7 @@ function planMetals(p: VaultPayload, today: string): PriceNeed[] {
   return heldMetals(p.assets).map((metal) => {
     const symbol = METAL_SYMBOLS[metal]
     const from = overlapStart(p.priceHistory[symbol] ?? [], today) ?? addDays(today, -FIRST_METAL_DAYS)
-    return { kind: 'metal', symbol, name: METAL_LABELS[metal], from, live: false }
+    return { kind: 'metal', symbol, name: METAL_LABELS[metal], from, hole: null, held: true, live: false }
   })
 }
 

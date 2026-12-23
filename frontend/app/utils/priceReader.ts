@@ -32,7 +32,7 @@ export type PriceAnswer =
       whole: boolean
       live?: LivePrice
     }
-  /** Yahoo does not list the symbol, and never did. */
+  /** Yahoo does not list the symbol. For a held symbol with saved closes that is a failure: its price would grow old unseen. */
   | { state: 'unlisted' }
   | { state: 'failed' }
 
@@ -160,7 +160,7 @@ export function createPriceReader({ base, fetchImpl, today, retryDelayMs = RETRY
   async function readOne(need: PriceNeed, saved: readonly PricePoint[]): Promise<PriceAnswer> {
     let history = await readHistory(need.symbol, need.from)
     if (history === 'failed') return { state: 'failed' }
-    if (history === 'missing' || history.points.length === 0) return { state: saved.length > 0 ? 'failed' : 'unlisted' }
+    if (history === 'missing' || history.points.length === 0) return { state: need.held && saved.length > 0 ? 'failed' : 'unlisted' }
 
     const whole = isRescaled(saved, history.points)
     const first = saved[0]?.date ?? need.from

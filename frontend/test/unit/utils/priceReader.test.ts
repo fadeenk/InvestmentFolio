@@ -28,7 +28,7 @@ function reader(fetchImpl: typeof fetch) {
 }
 
 function need(over: Partial<PriceNeed> = {}): PriceNeed {
-  return { kind: 'stock', symbol: 'AAA', name: 'AAA', from: '2026-12-11', live: false, ...over }
+  return { kind: 'stock', symbol: 'AAA', name: 'AAA', from: '2026-12-11', hole: null, held: true, live: false, ...over }
 }
 
 const candles = (...closes: Array<[string, number]>) => closes.map(([date, close]) => ({ date, close, open: 1, high: 1, low: 1, volume: 1 }))
@@ -81,9 +81,14 @@ describe('createPriceReader', () => {
       expect(await reader(fetchImpl).read(need(), [])).toEqual({ state: 'unlisted' })
     })
 
-    it('takes 404 as a failure when the symbol had closes before', async () => {
+    it('takes 404 as a failure when a held symbol had closes before', async () => {
       const { fetchImpl } = fakeFetch({ [HISTORY]: [{ status: 404 }] })
       expect(await reader(fetchImpl).read(need(), [{ date: '2026-12-18', close: 10 }])).toEqual({ state: 'failed' })
+    })
+
+    it.each([{ status: 404 }, { body: { candles: [] } }])('takes %j as "not listed" for a symbol that is no longer held', async (reply) => {
+      const { fetchImpl } = fakeFetch({ [HISTORY]: [reply] })
+      expect(await reader(fetchImpl).read(need({ held: false }), [{ date: '2026-12-18', close: 10 }])).toEqual({ state: 'unlisted' })
     })
 
     it('gives up on the rest after 4 symbols in a row had no answer', async () => {

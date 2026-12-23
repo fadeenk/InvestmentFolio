@@ -10,13 +10,15 @@ import type { FundProfile, PricePoint, VaultPayload } from '@/types/vault'
 import { accountsOf } from '@/utils/accounts'
 import { applyConnection, finishCryptoRecords } from '@/utils/exchangeRecords'
 import type { ConnectionRead, ConnectionResult } from '@/utils/exchangeRecords'
-import { unpricedSynced } from '@/utils/pricePlan'
+import { planPrices, unpricedSynced } from '@/utils/pricePlan'
 import type { LivePrice, PriceAnswer } from '@/utils/priceReader'
 import { applyLivePrices, generateBalanceHistories } from '@/utils/stockBalances'
 
 export interface SyncAnswers {
   /** By Yahoo symbol. */
   prices: ReadonlyMap<string, PriceAnswer>
+  /** The first day of each price read that Yahoo answered, by its symbol. Each read goes to today. */
+  answeredFrom: ReadonlyMap<string, string>
   connections: readonly ConnectionRead[]
   profiles: Readonly<Record<string, FundProfile>>
 }
@@ -25,7 +27,17 @@ export interface SyncOutcome {
   /** The parts of the payload that a Sync can change. */
   next: Pick<
     VaultPayload,
-    'assets' | 'transactions' | 'positions' | 'taxLots' | 'closedLots' | 'dividends' | 'priceHistory' | 'fundData' | 'exchangeConnections' | 'lastSyncedAt'
+    | 'assets'
+    | 'transactions'
+    | 'positions'
+    | 'taxLots'
+    | 'closedLots'
+    | 'dividends'
+    | 'priceHistory'
+    | 'priceGaps'
+    | 'fundData'
+    | 'exchangeConnections'
+    | 'lastSyncedAt'
   >
   /** False when only times differ, so nothing has to be saved. */
   isChanged: boolean
@@ -71,6 +83,22 @@ function visibleValues(p: VaultPayload): string {
   ])
 }
 
+/** Keep the holes that are still there after Yahoo answered for their days, so the next Sync does not ask again. True when there is a new one. */
+function noteGaps(p: VaultPayload, answeredFrom: ReadonlyMap<string, string>, today: string): boolean {
+  const gaps = { ...p.priceGaps }
+  let isNew = false
+  for (const { symbol, hole, held } of planPrices(p, { today }).needs) {
+    const from = answeredFrom.get(symbol)
+    if (hole === null || from === undefined || from > hole) continue
+    // A held symbol with no close at all stays in the plan, so each Sync names it.
+    if (held && !p.priceHistory[symbol]?.length) continue
+    gaps[symbol] = { from: hole, askedOn: today }
+    isNew = true
+  }
+  if (isNew) p.priceGaps = gaps
+  return isNew
+}
+
 export function applySync(current: VaultPayload, answers: SyncAnswers, now: string, today: string): SyncOutcome {
   const p = workingCopy(current)
   const live = new Map<string, LivePrice>()
@@ -101,10 +129,23 @@ export function applySync(current: VaultPayload, answers: SyncAnswers, now: stri
   applyLivePrices(p, live, today)
   generateBalanceHistories(p, today)
   if (transfersLinked > 0 || unpricedSynced(p).length < unpriced || visibleValues(p) !== visibleValues(current)) isChanged = true
+  if (noteGaps(p, answers.answeredFrom, today)) isChanged = true
 
-  const { assets, transactions, positions, taxLots, closedLots, dividends, priceHistory, fundData, exchangeConnections, lastSyncedAt } = p
+  const { assets, transactions, positions, taxLots, closedLots, dividends, priceHistory, priceGaps, fundData, exchangeConnections, lastSyncedAt } = p
   return {
-    next: { assets, transactions, positions, taxLots, closedLots, dividends, priceHistory, fundData, exchangeConnections, lastSyncedAt },
+    next: {
+      assets,
+      transactions,
+      positions,
+      taxLots,
+      closedLots,
+      dividends,
+      priceHistory,
+      ...(priceGaps ? { priceGaps } : {}),
+      fundData,
+      exchangeConnections,
+      lastSyncedAt,
+    },
     isChanged,
     results,
     transfersLinked,

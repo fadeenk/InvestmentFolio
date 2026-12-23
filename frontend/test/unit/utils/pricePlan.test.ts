@@ -28,7 +28,7 @@ describe('planPrices: stocks', () => {
   it('reads a held stock from a week before its last saved close, and wants its price of now', () => {
     const payload = stockPayload([buy(10, 100, '2026-07-01')], { priceHistory: { ABCD: daily('2026-07-01', '2026-11-24') } })
 
-    expect(plan(payload).needs).toEqual([{ kind: 'stock', symbol: 'ABCD', name: 'ABCD', from: '2026-11-17', live: true }])
+    expect(plan(payload).needs).toEqual([{ kind: 'stock', symbol: 'ABCD', name: 'ABCD', from: '2026-11-17', hole: null, held: true, live: true }])
   })
 
   it('reads a new stock from the day it was bought, and not from before the balance chart starts', () => {
@@ -52,7 +52,7 @@ describe('planPrices: stocks', () => {
 
     const withHole = [...daily('2026-07-01', '2026-07-20'), ...daily('2026-08-10', '2026-09-01')]
     expect(plan(stockPayload(records, { priceHistory: { ABCD: withHole } })).needs).toEqual([
-      { kind: 'stock', symbol: 'ABCD', name: 'ABCD', from: '2026-07-20', live: false },
+      { kind: 'stock', symbol: 'ABCD', name: 'ABCD', from: '2026-07-20', hole: '2026-07-20', held: false, live: false },
     ])
     expect(plan(stockPayload(records, { priceHistory: { ABCD: daily('2026-07-01', '2026-08-10') } })).needs[0]!.from).toBe('2026-08-10')
     expect(plan(stockPayload(records)).needs[0]!.from).toBe('2026-07-01')
@@ -89,6 +89,19 @@ describe('planPrices: stocks', () => {
     expect(planPrices(payload, { today: TODAY }).needs.map((need) => [need.symbol, need.from])).toEqual([['ABCD', TODAY]])
   })
 
+  it('takes the newest Position of a symbol, so an older one does not make a sold stock held', () => {
+    const payload = stockPayload([buy(10, 100, '2026-07-01')])
+    recalculateDerivedDataFromTransactions(payload)
+    payload.transactions = []
+    const [position] = payload.positions
+    payload.positions = [
+      { ...position!, snapshotAt: '2026-07-02T10:00:00.000Z' },
+      { ...position!, id: 'newer', quantity: 0, snapshotAt: '2026-08-02T10:00:00.000Z' },
+    ]
+
+    expect(planPrices(payload, { today: TODAY }).needs).toEqual([])
+  })
+
   it('lists a held fund that has no public ticker with the date of its price from the file', () => {
     const fund = (symbol: string) => buy(5, 20, '2026-07-01', { symbol, assetType: AssetType.MutualFund })
     const payload = stockPayload([fund('00000X111'), fund('00000X222')], { priceHistory: { '00000X111': [{ date: '2026-11-14', close: 21 }] } })
@@ -109,7 +122,7 @@ describe('planPrices: coins', () => {
   it('reads a held coin from a week before its last saved close', () => {
     const payload = cryptoPayload({ transactions: [held()], priceHistory: { 'BTC-USD': daily('2026-07-01', '2026-11-30') } })
 
-    expect(plan(payload).needs).toEqual([{ kind: 'coin', symbol: 'BTC-USD', name: 'BTC', from: '2026-11-23', live: false }])
+    expect(plan(payload).needs).toEqual([{ kind: 'coin', symbol: 'BTC-USD', name: 'BTC', from: '2026-11-23', hole: null, held: true, live: false }])
   })
 
   it('reads a coin that was sold only when the days it was held have a hole', () => {
@@ -155,6 +168,50 @@ describe('planPrices: coins', () => {
   })
 })
 
+describe('planPrices: a hole that Yahoo could not fill', () => {
+  // Bought in 2016. The first close of Yahoo is from the end of 2017.
+  const coin = cryptoTx({ accountId: 'w1', type: BUY, symbol: 'ETH', quantity: 1, price: 10, date: '2016-03-01T10:00:00' })
+  const closes = { 'ETH-USD': daily('2017-11-09', '2026-11-30') }
+  const from = (askedOn: string | null, partial: Partial<VaultPayload> = {}) =>
+    plan(
+      cryptoPayload({
+        transactions: [coin],
+        priceHistory: closes,
+        ...(askedOn === null ? {} : { priceGaps: { 'ETH-USD': { from: '2016-03-01', askedOn } } }),
+        ...partial,
+      }),
+    ).needs.map((need) => need.from)
+
+  it('is not read again for 30 days, and the coin is read from its last close', () => {
+    expect(from(null)).toEqual(['2016-03-01'])
+    expect(from('2026-12-01')).toEqual(['2026-11-23'])
+    expect(from('2026-11-01')).toEqual(['2026-11-23'])
+    expect(from('2026-10-31')).toEqual(['2016-03-01'])
+    // The clock was wrong.
+    expect(from('2027-01-01')).toEqual(['2016-03-01'])
+  })
+
+  it('does not hide an older day, or a hole that came later', () => {
+    const older = { ...coin, id: 'older', date: '2015-08-01T10:00:00' }
+    expect(from('2026-11-20', { transactions: [older, coin] })).toEqual(['2015-08-01'])
+    const later = { 'ETH-USD': [...daily('2017-11-09', '2026-11-15'), ...daily('2026-11-28', '2026-11-30')] }
+    expect(from('2026-11-20', { priceHistory: later })).toEqual(['2026-11-15'])
+  })
+
+  it('also stops the read for a synced record that got no price', () => {
+    const reward = { ...coin, id: 'r1', type: TransactionType.Staking, price: 0, importSource: ImportSource.COINBASE_SYNC }
+    expect(from(null, { transactions: [reward] })).toEqual(['2016-03-01'])
+    expect(from('2026-11-20', { transactions: [reward] })).toEqual(['2026-11-23'])
+  })
+
+  it('stops the read of a stock that was sold and is no longer listed', () => {
+    const sold = (priceGaps?: VaultPayload['priceGaps']) =>
+      symbols(stockPayload([buy(10, 100, '2026-07-01'), sell(10, 120, '2026-09-01')], { priceHistory: { ABCD: daily('2026-07-01', '2026-08-10') }, priceGaps }))
+    expect(sold()).toEqual(['ABCD'])
+    expect(sold({ ABCD: { from: '2026-08-10', askedOn: '2026-11-20' } })).toEqual([])
+  })
+})
+
 describe('planPrices: metals', () => {
   const gold = (closedOn: string | null = null) =>
     otherAsset({
@@ -167,7 +224,9 @@ describe('planPrices: metals', () => {
     })
 
   it('reads one year the first time, and later from a week before the last saved close', () => {
-    expect(plan(cryptoPayload({ assets: [gold()] })).needs).toEqual([{ kind: 'metal', symbol: 'GC=F', name: 'Gold', from: '2025-12-01', live: false }])
+    expect(plan(cryptoPayload({ assets: [gold()] })).needs).toEqual([
+      { kind: 'metal', symbol: 'GC=F', name: 'Gold', from: '2025-12-01', hole: null, held: true, live: false },
+    ])
 
     const saved = cryptoPayload({ assets: [gold()], priceHistory: { 'GC=F': [{ date: '2026-12-02', close: 2000 }] } })
     // Yahoo dates a futures session in UTC, so the last close can be dated tomorrow.

@@ -409,6 +409,14 @@ describe('holdingSymbols and wantedSymbols', () => {
     expect(holdingSymbols(input).sort()).toEqual(['SPXX', 'VTEST'])
   })
 
+  it('leaves out a fund with no public ticker, but not its stand-in', () => {
+    const input = sample()
+    input.positions.push(position('brk', '12345A678', 100, AssetType.MutualFund), position('brk', '12345A679', 100, AssetType.MutualFund))
+    input.fundOverrides['12345A679'] = { proxy: 'VTEST' }
+
+    expect(holdingSymbols(input).sort()).toEqual(['BNDX', 'SPXX', 'VTEST'])
+  })
+
   it('adds the funds that a saved fund of funds holds', () => {
     const parent = profile({
       symbol: 'PRNT',

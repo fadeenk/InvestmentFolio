@@ -170,6 +170,30 @@ describe('what a Sync reads', () => {
     expect(sync.sources.find((source) => source.id === 'coins')).toMatchObject({ read: 1, failed: [] })
   })
 
+  it('asks only once for the days of a coin before the first close of Yahoo, and saves that', async () => {
+    const bought = addDays(TODAY, -400)
+    const { vault, log, run } = open([cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 100, date: `${bought}T12:00:00` })])
+    const services = { history: { 'BTC-USD': closes(120) } }
+    await run(services)
+    expect(log).toEqual(['history BTC-USD 2y'])
+    expect(vault.payload!.priceHistory['BTC-USD']![0]!.date).toBe(addDays(TODAY, -40))
+    expect(vault.payload!.priceGaps).toEqual({ 'BTC-USD': { from: bought, askedOn: TODAY } })
+    expect(vault.isDirty).toBe(true)
+
+    log.length = 0
+    await run(services)
+    expect(log).toEqual(['history BTC-USD 1mo'])
+  })
+
+  it('names a held coin that Yahoo does not list in each Sync', async () => {
+    const { vault, sync, run } = open([cryptoTx({ accountId: 'w1', type: BUY, symbol: 'NOPE', quantity: 1, price: 100, date: YESTERDAY })])
+    for (let i = 0; i < 2; i++) {
+      await run({ history: {} })
+      expect(sync.sources.find((source) => source.id === 'coins')).toMatchObject({ state: 'done', unlisted: ['NOPE'] })
+    }
+    expect(vault.payload!.priceGaps).toBeUndefined()
+  })
+
   it('reads the price of a holding that the user adds during the reads', async () => {
     const { vault, sync } = open()
     const answer = fakeWorker({ history: { ABCD: closes(110), WXYZ: closes(50) }, fund: FUND })
@@ -298,6 +322,50 @@ describe('a source that fails', () => {
     expect(sync.sources.map((source) => source.label)).toEqual(['Stocks and funds', 'Fund data'])
   })
 
+  it('is gone at the end when the user removes its connection during the reads', async () => {
+    const { vault, sync, log } = open()
+    const id = addCoinbase()
+    const answer = fakeWorker({ ...ALL, coinbase: undefined }, log)
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('coinbase') && vault.payload!.exchangeConnections.length > 0) useCryptoStore().removeConnection(id)
+      return answer(input, init)
+    }) as typeof fetch
+    await sync.start({ ...FAST, fetchImpl })
+
+    expect(vault.payload!.exchangeConnections).toEqual([])
+    expect(sync.view).toBe('fresh')
+    expect(sync.sources.map((source) => source.label)).toEqual(['Stocks and funds', 'Fund data'])
+    expect(isRecent(vault.payload!.lastFullSyncAt)).toBe(true)
+  })
+
+  it('has only its failed funds read again, not the ones that Yahoo does not list', async () => {
+    const { sync, log, run } = open([buy(10, 100, YESTERDAY), buy(1, 5, YESTERDAY, { symbol: 'WXYZ' })])
+    const services = { ...STOCK, history: { ABCD: closes(110), WXYZ: closes(6) } }
+    await run({ ...services, fund: { failed: ['WXYZ'] } })
+    expect(sync.failedSources).toMatchObject([{ id: 'funds', failed: ['WXYZ'], unlisted: ['ABCD'] }])
+    log.length = 0
+    await run({ ...services, fund: { profiles: [profile({ symbol: 'WXYZ' })] } }, 'retryFailed')
+    expect(log).toEqual(['fund WXYZ'])
+    expect(sync.view).toBe('fresh')
+    expect(sync.sources.find((source) => source.id === 'funds')).toMatchObject({ state: 'done', unlisted: ['ABCD'] })
+  })
+
+  it('is not a stock that was sold before Yahoo stopped listing it, and it is not asked for again', async () => {
+    const day = (days: number) => addDays(TODAY, -days)
+    const { vault, sync, log, run } = open([buy(10, 100, day(90)), sell(10, 120, day(30))], {
+      priceHistory: { ABCD: Array.from({ length: 40 }, (_, i) => ({ date: day(90 - i), close: 100 })) },
+    })
+    await run({ fund: {} })
+    expect(log).toEqual(['history ABCD 3mo'])
+    expect(sync.view).toBe('fresh')
+    expect(sync.sources.find((source) => source.id === 'stocks')).toMatchObject({ state: 'done', failed: [], unlisted: ['ABCD'] })
+    expect(isRecent(vault.payload!.lastFullSyncAt)).toBe(true)
+
+    log.length = 0
+    await run({ fund: {} })
+    expect(log).toEqual([])
+  })
+
   it('changes nothing when no source answers at all', async () => {
     const { vault, sync, run } = open([deposit(2000, YESTERDAY), buy(10, 100, YESTERDAY)])
     const before = JSON.stringify(vault.payload)
@@ -321,10 +389,10 @@ describe('a source that fails', () => {
     expect(sync.failedSources).toMatchObject([{ id: 'metals', failed: ['Gold'] }])
   })
 
-  it('is not a fund that has its price from a bank file', async () => {
+  it('is not a fund that has its price from a bank file, also not for fund data', async () => {
     const { sync, log, run } = open([buy(10, 100, YESTERDAY, { symbol: '12345A678' })], { priceHistory: { '12345A678': [{ date: '2026-06-04', close: 101 }] } })
-    await run({ fund: {} })
-    expect(log.filter((line) => line.startsWith('history'))).toEqual([])
+    await run({ fund: { status: 500 } })
+    expect(log).toEqual([])
     expect(sync.failedSources).toEqual([])
     expect(sync.fromFile).toEqual([{ symbol: '12345A678', date: '2026-06-04' }])
   })

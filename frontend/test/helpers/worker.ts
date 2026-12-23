@@ -28,7 +28,8 @@ export interface FakeServices {
   price?: Record<string, number>
   /** Answer history requests with this status: all of them, or by symbol. */
   historyStatus?: number | Record<string, number>
-  fund?: { profiles?: FundProfile[]; missing?: string[]; status?: number }
+  /** `failed` symbols come back with an error. A symbol with no profile is not listed. */
+  fund?: { profiles?: FundProfile[]; missing?: string[]; failed?: string[]; status?: number }
 }
 
 const RANGE_DAYS: Record<string, number> = { '1mo': 31, '3mo': 93, '6mo': 183, '1y': 365, '2y': 730, '5y': 1825, '10y': 3650 }
@@ -88,7 +89,12 @@ export function fakeWorker(services: FakeServices, log: string[] = []): typeof f
       log.push(`fund ${symbols.join(',')}`)
       if (services.fund?.status) return json({ error: 'busy' }, services.fund.status)
       const found = Object.fromEntries((services.fund?.profiles ?? []).filter((p) => symbols.includes(p.symbol)).map((p) => [p.symbol, p]))
-      return json({ profiles: found, notFound: symbols.filter((s) => !found[s]), failed: {} })
+      const failed = symbols.filter((s) => services.fund?.failed?.includes(s))
+      return json({
+        profiles: found,
+        notFound: symbols.filter((s) => !found[s] && !failed.includes(s)),
+        failed: Object.fromEntries(failed.map((s) => [s, 'busy'])),
+      })
     }
     return json({ error: 'unexpected' }, 404)
   }) as typeof fetch

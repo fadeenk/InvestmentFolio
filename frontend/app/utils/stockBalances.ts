@@ -34,7 +34,7 @@ export function cashEquivalentSymbols(records: readonly Transaction[]): Set<stri
 }
 
 /** The Positions of the stock accounts. An older file can hold several snapshots of one: the newest counts. */
-function currentPositions(payload: VaultPayload): Position[] {
+export function currentPositions(payload: VaultPayload): Position[] {
   const cryptoIds = cryptoAccountIds(payload)
   const newest = new Map<string, Position>()
   for (const position of payload.positions) {

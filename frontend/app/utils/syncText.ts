@@ -46,7 +46,7 @@ function isPartlyRead(source: SyncSource): boolean {
 
 /** The failed source, or the symbols when it is only a few of them. */
 function failedNames(source: SyncSource): string[] {
-  if (source.error !== null || source.id === 'funds' || !isPartlyRead(source)) return [source.label]
+  if (source.error !== null || source.id === 'funds' || !isPartlyRead(source)) return [source.shortLabel]
   return source.failed.length <= NAMED_SYMBOLS ? source.failed : [`${source.failed.length} ${source.label.toLowerCase()}`]
 }
 
@@ -97,7 +97,7 @@ export function sourceLines(source: SyncSource): string[] {
     lines.push(source.newRecords === null ? 'Read' : source.newRecords === 0 ? 'No new records' : count(source.newRecords, 'new record'))
   } else if (source.id === 'funds') {
     if (source.read > 0) lines.push(`${count(source.read, 'fund')} read`)
-    else if (source.state === 'done') lines.push('Less than 30 days old')
+    else if (source.state === 'done' && source.unlisted.length === 0) lines.push('Less than 30 days old')
   } else if (source.read > 0) lines.push(`${count(source.read, 'price')} read`)
 
   if (source.failed.length > 0) lines.push(`No answer for ${listOf(source.failed)}. The saved values stay.`)

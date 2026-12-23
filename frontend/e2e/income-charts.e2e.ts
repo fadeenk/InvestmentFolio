@@ -154,16 +154,16 @@ test.describe('on a phone', () => {
     })
   })
 
-  /** Tap the chart above the bar of the year. */
+  /** Tap the chart at the bar of the year. `plot.tap()` can scroll the page first, and the place of the box depends on the scroll. */
   async function tapYear(page: Page, plot: Locator, year: string): Promise<void> {
-    const x = await plot
+    const at = await plot
       .locator(`[data-year="${year}"] path`)
       .first()
       .evaluate((el) => {
         const { left, width } = el.getBoundingClientRect()
-        return left + width / 2 - el.closest('[role="group"]')!.getBoundingClientRect().left
+        return { x: left + width / 2, y: el.closest('[role="group"]')!.getBoundingClientRect().top + 120 }
       })
-    await plot.tap({ position: { x, y: 120 } })
+    await page.touchscreen.tap(at.x, at.y)
     await expect(box(page)).toContainText(year)
   }
 
@@ -172,10 +172,11 @@ test.describe('on a phone', () => {
     for (const title of TITLES) {
       const plot = chart(page, title)
       await plot.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-      const { y, height } = (await plot.boundingBox())!
       for (const year of ['2017', '2021', '2026']) {
         await tapYear(page, plot, year)
-        await expect.poll(async () => (await box(page).boundingBox())!.y, `${title} ${year}`).toBeGreaterThanOrEqual(y + height)
+        // Both edges at one moment, because the page can still move after it opens.
+        const gap = () => box(page).evaluate((el) => el.getBoundingClientRect().top - el.closest('[role="group"]')!.getBoundingClientRect().bottom)
+        await expect.poll(gap, `${title} ${year}`).toBeGreaterThan(-0.5)
       }
     }
   })

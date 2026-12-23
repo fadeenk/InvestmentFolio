@@ -305,6 +305,34 @@ describe('normalizePayload: a minimal file from a load script', () => {
   })
 })
 
+describe('normalizePayload: price history and Sync fields', () => {
+  it('keeps the date and the close of each day, and drops a day with no close', () => {
+    const candle = (date: string, close: number) => ({ date, open: 9, high: 11, low: 8, close, volume: 1000 })
+    const { payload, migrated } = normalizePayload({
+      schemaVersion: SCHEMA_VERSION,
+      priceHistory: { ABCD: [candle('2026-06-02', 11), candle('2026-06-01', 10), candle('2026-06-03', 0)], WXYZ: {}, EFGH: [null, { date: '2026-06-01' }] },
+    })
+
+    expect(payload.priceHistory).toEqual({
+      ABCD: [
+        { date: '2026-06-01', close: 10 },
+        { date: '2026-06-02', close: 11 },
+      ],
+      EFGH: [],
+    })
+    expect(migrated).toBe(false)
+  })
+
+  it('keeps the Sync switch and the time of the last full Sync, and leaves both out when the file has none', () => {
+    const file = { schemaVersion: SCHEMA_VERSION, syncOnOpen: false, lastFullSyncAt: '2026-06-01T10:00:00.000Z' }
+    expect(normalizePayload({ ...file }).payload).toMatchObject({ syncOnOpen: false, lastFullSyncAt: '2026-06-01T10:00:00.000Z' })
+
+    const older = normalizePayload({ schemaVersion: SCHEMA_VERSION, syncOnOpen: 'yes', lastFullSyncAt: 5 }).payload
+    expect(older).not.toHaveProperty('syncOnOpen')
+    expect(older).not.toHaveProperty('lastFullSyncAt')
+  })
+})
+
 describe('normalizePayload: v2 to v3', () => {
   it('reports a migration and adds the crypto fields', () => {
     const { payload, migrated } = normalizePayload({

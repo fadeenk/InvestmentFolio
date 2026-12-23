@@ -249,7 +249,7 @@ describe('opening a version 8 file', () => {
 
   it('opens a file that the ledger cannot read, with the records it had', async () => {
     const file = v8Payload()
-    file.priceHistory = { ABCD: {} } as unknown as VaultPayload['priceHistory']
+    file.transactions.push({ ...buy(1, 1, '2026-05-01'), symbol: 5 as unknown as string })
     const after = await open(file)
 
     expect(after.schemaVersion).toBe(9)

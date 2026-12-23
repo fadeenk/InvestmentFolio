@@ -98,6 +98,8 @@ export async function fetchPriceHistory(
 ): Promise<{
 	symbol: string
 	candles: { datetime: number; open: number; high: number; low: number; close: number; volume: number }[]
+	/** The price of now. The candle of today has no close for a while after the market closes. */
+	price?: number
 }> {
 	const url = `${YAHOO_BASE}/${encodeURIComponent(params.symbol)}?range=${params.range}&interval=1d`
 	const res = await fetchWithRetry(url, {
@@ -121,5 +123,6 @@ export async function fetchPriceHistory(
 			volume: quote?.volume?.[i] ?? 0,
 		})) ?? []
 
-	return { symbol: params.symbol, candles }
+	const price = firstResult?.meta?.regularMarketPrice
+	return { symbol: params.symbol, candles, ...(typeof price === 'number' && price > 0 ? { price } : {}) }
 }

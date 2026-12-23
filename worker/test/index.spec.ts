@@ -164,6 +164,24 @@ describe('market data worker', () => {
 		}
 	})
 
+	it('adds the price of now to the history, because the candle of today can have no close', async () => {
+		const chart = (meta: Record<string, unknown>) => ({
+			chart: { result: [{ meta, timestamp: [1700000000, 1700086400], indicators: { quote: [{ close: [151, null] }] } }] },
+		})
+		const fetchMock = vi.spyOn(globalThis, 'fetch')
+		const history = async () => await (await fetchWithEnv(new IncomingRequest('http://example.com/api/market/history?symbol=AAPL&range=1mo'))).json()
+
+		try {
+			fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(chart({ regularMarketPrice: 153.5 }))))
+			expect(await history()).toMatchObject({ price: 153.5, candles: [{ close: 151 }, { close: 0 }] })
+
+			fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(chart({}))))
+			expect(await history()).not.toHaveProperty('price')
+		} finally {
+			vi.restoreAllMocks()
+		}
+	})
+
 	it('returns 404 for unknown routes', async () => {
 		const request = new IncomingRequest('http://example.com/unknown')
 		const response = await fetchWithEnv(request)

@@ -38,7 +38,11 @@ export interface SyncSummary {
 export interface VaultPayload {
   schemaVersion: number
   createdAt: string // ISO 8601
-  lastSyncedAt: string | null // ISO 8601, null until first sync
+  lastSyncedAt: string | null // ISO 8601, the last Sync that read exchange records
+  /** When the last Sync ended in which every source answered. */
+  lastFullSyncAt?: string // ISO 8601
+  /** False when the user turned off "Sync when I open the file". */
+  syncOnOpen?: boolean
   /** People or entities that own Assets and Debts. */
   owners: Owner[]
   /** Everything the user owns. Account kinds (investment, cash, crypto) hold transactions and Positions. */
@@ -475,7 +479,7 @@ export interface IncomeRecord {
 
 export interface PricePoint {
   date: string // ISO 8601 format (YYYY-MM-DD)
-  [key: string]: number | string
+  close: number
 }
 
 /** Current state of the vault / session lifecycle. */

@@ -72,7 +72,7 @@ const KIND_BY_TYPE: Record<string, Kind> = {
 const reject = (errors: string[]): VestwellResult => ({ ok: false, errors })
 
 /** A fund id that is not a public ticker: nine letters and digits (a CUSIP). */
-function hasNoPublicTicker(symbol: string): boolean {
+export function hasNoPublicTicker(symbol: string): boolean {
   return /^[0-9A-Z]{9}$/.test(symbol)
 }
 

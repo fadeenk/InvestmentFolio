@@ -55,6 +55,8 @@ import type {
   FundProfile,
   MetalHolding,
   Owner,
+  PriceGap,
+  PricePoint,
   ReminderDays,
   SecurityTransfer,
   SyncSummary,
@@ -508,6 +510,34 @@ function normalizeValuations(list: unknown[], itemIds: Set<string>): Valuation[]
   return [...byKey.values()]
 }
 
+/**
+ * Keep the date and the close of each day, oldest first. Older builds saved the whole Yahoo candle, and a 0 for a day
+ * whose close Yahoo did not have yet.
+ */
+function normalizePriceHistory(raw: unknown): Record<string, PricePoint[]> {
+  const history: Record<string, PricePoint[]> = {}
+  for (const [symbol, points] of Object.entries(isRecord(raw) ? raw : {})) {
+    if (!Array.isArray(points)) continue
+    const closes: PricePoint[] = []
+    let isSorted = true
+    for (const point of points) {
+      if (!isRecord(point) || typeof point.date !== 'string' || typeof point.close !== 'number' || !(point.close > 0)) continue
+      if (closes.length > 0 && point.date < closes[closes.length - 1]!.date) isSorted = false
+      closes.push({ date: point.date, close: point.close })
+    }
+    history[symbol] = isSorted ? closes : closes.sort((a, b) => a.date.localeCompare(b.date))
+  }
+  return history
+}
+
+function normalizePriceGaps(raw: Loose): Record<string, PriceGap> {
+  const gaps: Record<string, PriceGap> = {}
+  for (const [symbol, gap] of Object.entries(raw)) {
+    if (isRecord(gap) && typeof gap.from === 'string' && typeof gap.askedOn === 'string') gaps[symbol] = { from: gap.from, askedOn: gap.askedOn }
+  }
+  return gaps
+}
+
 /** Fill every top-level field a load script may leave out. */
 function fillTopLevelDefaults(p: Loose): void {
   const defaults = createEmptyPayload()
@@ -521,7 +551,11 @@ function fillTopLevelDefaults(p: Loose): void {
   for (const key of ['transactions', 'positions', 'taxLots', 'closedLots', 'dividends'] as const) {
     if (!Array.isArray(p[key])) p[key] = []
   }
-  if (!isRecord(p.priceHistory)) p.priceHistory = {}
+  p.priceHistory = normalizePriceHistory(p.priceHistory)
+  if (isRecord(p.priceGaps)) p.priceGaps = normalizePriceGaps(p.priceGaps)
+  else delete p.priceGaps
+  if (typeof p.lastFullSyncAt !== 'string') delete p.lastFullSyncAt
+  if (typeof p.syncOnOpen !== 'boolean') delete p.syncOnOpen
   p.worthlessCoins = Array.isArray(p.worthlessCoins)
     ? [...new Set(p.worthlessCoins.filter((c): c is string => typeof c === 'string').map((c) => c.toUpperCase()))]
     : []

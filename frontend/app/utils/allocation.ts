@@ -27,6 +27,7 @@ import {
   TAX_ORDER,
 } from '@/utils/fundTables'
 import { buildNetWorth, daysBetween, todayISO } from '@/utils/netWorth'
+import { hasNoPublicTicker } from '@/utils/vestwell'
 
 /** The part of the payload that the breakdowns need. */
 export type AllocationInput = Pick<VaultPayload, 'owners' | 'assets' | 'debts' | 'valuations' | 'positions' | 'fundData' | 'fundOverrides'> &
@@ -428,9 +429,10 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
 
 // ── What to fetch ─────────────────────────────────────────────────────────────
 
-/** Symbols that can have Yahoo data: not a name with spaces, not too long. */
+/** Symbols that can have Yahoo data: not a name with spaces, not too long, and not the id of a fund with no public ticker. */
 export function looksLikeTicker(symbol: string): boolean {
-  return /^[A-Z0-9.^=-]{1,15}$/.test(normalizeSymbol(symbol))
+  const ticker = normalizeSymbol(symbol)
+  return /^[A-Z0-9.^=-]{1,15}$/.test(ticker) && !hasNoPublicTicker(ticker)
 }
 
 /**

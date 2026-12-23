@@ -13,11 +13,6 @@ const lastImportLabel = computed(() => {
   if (!vault.payload?.lastSyncSummary?.completedAt) return 'Never'
   return new Date(vault.payload.lastSyncSummary.completedAt).toLocaleString()
 })
-
-const lastSyncLabel = computed(() => {
-  if (!vault.payload?.lastSyncedAt) return 'Never'
-  return new Date(vault.payload.lastSyncedAt).toLocaleString()
-})
 </script>
 
 <template>
@@ -51,7 +46,6 @@ const lastSyncLabel = computed(() => {
     </div>
     <div class="flex items-center gap-2 text-(--ui-text-muted)">
       <span>Import: {{ lastImportLabel }}</span>
-      <span>Sync: {{ lastSyncLabel }}</span>
       <span>Encrypted at rest &bull; 2026</span>
     </div>
   </footer>

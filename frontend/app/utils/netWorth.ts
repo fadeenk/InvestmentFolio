@@ -33,6 +33,8 @@ export function localDate(timestamp: string, fallback: string): string {
 }
 
 function toUtcMs(date: string): number {
+  // Without `split`, because a Sync of a large file reads more than 100,000 dates.
+  if (date[4] === '-' && date[7] === '-') return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)))
   const [y, m, d] = date.slice(0, 10).split('-').map(Number)
   return Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)
 }

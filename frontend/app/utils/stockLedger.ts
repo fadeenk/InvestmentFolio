@@ -389,11 +389,32 @@ function checkTransfer(tx: Transaction, holding: Holding): TransferCheck | null 
   return { transactionId: tx.id, kind, accountId: tx.accountId, symbol: holding.symbol, date: dayOf(tx), quantity, heldQuantity }
 }
 
+/**
+ * The symbols that are worth $1 a share. The records of one bill can have different kinds, so its newest purchase or its newest
+ * record decides, and a T-bill saved as a bond counts too. Rules: spec section 20.5.
+ */
+export function cashEquivalentSymbols(records: readonly Transaction[]): Set<string> {
+  const symbols = new Set<string>()
+  const newest = new Map<string, Transaction>()
+  const newestIn = new Map<string, Transaction>()
+  for (const tx of records) {
+    const shares = tx.symbol ? sharesDelta(tx) : 0
+    if (shares === 0) continue
+    const symbol = tx.symbol.toUpperCase()
+    if (tx.assetType === AssetType.Bond && isTreasuryBill(tx.description)) symbols.add(symbol)
+    if (tx.date >= (newest.get(symbol)?.date ?? '')) newest.set(symbol, tx)
+    if (shares > 0 && tx.date >= (newestIn.get(symbol)?.date ?? '')) newestIn.set(symbol, tx)
+  }
+  for (const [symbol, tx] of [...newest, ...newestIn]) if (tx.assetType === AssetType.CashEquivalent) symbols.add(symbol)
+  return symbols
+}
+
 export function computeStockLedger(payload: VaultPayload, today: string = todayISO()): StockLedgerResult {
   // Crypto accounts follow the crypto rules (utils/cryptoLedger.ts), so the stock rules skip their records.
   const cryptoIds = cryptoAccountIds(payload)
   const transactions = payload.transactions.filter((tx) => !cryptoIds.has(tx.accountId)).sort(transactionOrder)
   const bills = indexBills(transactions)
+  const cashEquivalents = cashEquivalentSymbols(transactions)
 
   const cashByAccount = new Map<string, number>()
   const holdings = new Map<string, Holding>()
@@ -414,7 +435,7 @@ export function computeStockLedger(payload: VaultPayload, today: string = todayI
     if (!symbol) continue
     const key = `${tx.accountId}::${symbol}`
     const holding = holdings.get(key) ?? { accountId: tx.accountId, symbol, assetType: tx.assetType, lots: [] }
-    holding.assetType = tx.assetType
+    holding.assetType = cashEquivalents.has(symbol) ? AssetType.CashEquivalent : tx.assetType
     holdings.set(key, holding)
 
     if (isSecurityTransfer(tx)) {

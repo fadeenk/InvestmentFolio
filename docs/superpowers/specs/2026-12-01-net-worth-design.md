@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Section 19 (screens and insurance limits; schemaVersion 8) is built on branch `ifolio-net-worth/screens-and-insurance-limits`. Phase 6 is design only.
+Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Section 19 (screens and insurance limits; schemaVersion 8) is built on branch `ifolio-net-worth/screens-and-insurance-limits`. Section 21 (one Sync) is built on branch `ifolio-net-worth/stage-2-one-sync`. Phase 6 is design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Three decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md), [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md) and [0003](../../adr/0003-jewelry-is-precious-metals-not-investable.md).
 
@@ -190,7 +190,7 @@ Each phase is one PR, and iFolio keeps working after each one.
 
 - **Stocks:** the Schwab and Optum CSV imports exist. Vestwell accounts get an importer in phase 3. A fund with no public ticker takes its price from the Vestwell file and uses a similar public fund for look-inside data. Tests and the repo use made-up data only.
 - **Crypto history:** a one-time load of the crypto tax tracker's `tracker.csv` (a few thousand transactions over several years).
-- **New crypto records:** Coinbase and Etherscan sync when the user presses Sync. Read-only keys (Coinbase "view" only) live only in the encrypted file. The browser signs each Coinbase request (each signed token lasts about 2 minutes). The Worker only passes requests on and saves nothing (ADR 0002). Records whose exchange ID is already in the file are skipped.
+- **New crypto records:** a Sync reads them from Coinbase and Etherscan (section 21). Read-only keys (Coinbase "view" only) live only in the encrypted file. The browser signs each Coinbase request (each signed token lasts about 2 minutes). The Worker only passes requests on and saves nothing (ADR 0002). Records whose exchange ID is already in the file are skipped.
 - **Crypto rules:**
   - Each exchange or wallet is one crypto Asset. Closed ones keep their history and show as closed.
   - A coin-for-coin trade becomes a linked sale and purchase at the USD value.
@@ -295,24 +295,24 @@ Other types on a crypto account are ignored.
 - **Price source.** Yahoo daily closes (`BTC-USD`) are saved in `priceHistory` as `{ date, close }`. A coin that Yahoo does not list uses the `price` of the user's own Buy, Sell and income records. When both exist, the newer one wins. A coin with no price at all uses its average cost.
 - **Price of a record.** The price saved on a synced record is its own USD value, except that an income record takes the Yahoo close of its day when there is one (at most 3 days older), because Coinbase rounds USD values to cents. A record whose own price is 0 takes the Yahoo close, then the newest known price.
 - **Fetching.** A first fetch of a coin asks Yahoo for a range that reaches back to the oldest record that needs a price. A coin whose saved prices start later than that is fetched again. A 404 or an empty answer means "Yahoo does not list it". Any other failure (a rate limit, a network error) is reported as "could not read the price" and the next Sync tries again.
-- Prices refresh only on the Crypto page (Sync and Refresh prices), not with the stock refresh.
+- Coin prices are one Source of the Sync (section 21).
 - **Price is old.** When the newest price is more than 7 days old, the coin keeps that price and the Crypto page shows "price is old" with its date and source.
 - **Worthless.** The user can mark a coin worthless on the Crypto page. Its price is 0 from then on, its cost stays, and the mark can be removed. Past dates keep their old prices.
 - **Value and history.** A crypto Asset's `currentBalance` is the sum of its Positions. `balanceHistory` is holdings × price on the date: one point a week, one a day for the last 30 days, and today's balance as the last point. The Net worth page reads it as it reads any calculated Asset.
-- The stock price refresh (`refreshMarketData`) skips crypto accounts, so a ticker such as `BTC` never goes to Yahoo as a stock.
+- The stock prices of a Sync skip crypto accounts, so a ticker such as `BTC` never goes to Yahoo as a stock.
 
 ### 11.6 Sync
 
-Sync runs when the user presses Sync on the Crypto page. It needs the file unlocked and the Worker URL.
+This is what a Sync does with the exchange connections. Section 21 has its start, its prices, its status and its save. It needs the file unlocked and the Worker URL.
 
 1. For each connection, read the records (11.7 and 11.8) and build transactions.
 2. Skip every record whose `externalId` is already in the file, and put a source fee on a saved record with the same `externalId` when its fee differs. Ids are `coinbase:<id>` and `etherscan:<kind>:<hash>…`.
-3. Add the new transactions, pair transfers, rebuild lots and Positions, and save when the file has a writable handle.
-4. Fetch Yahoo prices for every coin in a crypto account (a connection fetches the prices its new records need first, to value them).
-5. A synced record that has no price (a price fetch failed, or Yahoo had none yet) is priced on a later Sync or price refresh, from the Yahoo close of its day. A failing connection does not stop the others. The page shows what each one added, skipped and failed.
+3. Read the prices that the new records need.
+4. Add the new transactions, pair transfers, and rebuild lots and Positions.
+5. A synced record that has no price (a price fetch failed, or Yahoo had none yet) is priced on a later Sync, from the Yahoo close of its day. A failing connection does not stop the others. The page shows what each one added, skipped and failed.
 6. A connection with a `startDate` ignores older records and counts them as `before start date`.
 
-Keys live only in the encrypted file (ADR 0002). The Sync summary is saved in `lastSyncSummary`.
+Keys live only in the encrypted file (ADR 0002).
 
 ### 11.7 Coinbase
 
@@ -465,9 +465,9 @@ Each row shows the amount and its percent of the total.
 - **Worker route:** `GET /api/market/fund?symbols=A,B` (at most 10, upper-case letters, digits, `.`, `-`, `^`, `=`). The Worker opens a Yahoo session (cookie from `fc.yahoo.com`, then a crumb from `getcrumb`), keeps both in memory for 30 minutes, and reads `quoteSummary` with the modules `quoteType,price,assetProfile,fundProfile,topHoldings`. A rejected crumb or a rate limit opens a new session and tries again (3 tries). The Worker keeps no user data. It answers `{ profiles, notFound, failed }`.
 - **FundProfile:** `symbol`, `name`, `quoteType` (`ETF`, `MUTUALFUND`, `EQUITY`, `OTHER`), `category` (Yahoo's category name), `mix` (stock, bond, cash, other; fractions of the fund; preferred shares and convertibles count as bonds), `sectors` (the 11 sectors; fractions of the stock part), `holdings` (the top 10: symbol, name, weight) and, for a single stock, `sector`, `country` and `marketCap`.
 - **Odd answers.** A negative part in Yahoo's mix counts as 0. A result with no category, mix, sectors, holdings or stock facts counts as not listed.
-- **Saved for 30 days.** The app saves each profile in `fundData` with `fetchedAt`. A profile older than 30 days is stale. The user presses "Refresh fund data" on the page; the app does not fetch by itself.
+- **Saved for 30 days.** The app saves each profile in `fundData` with `fetchedAt`. A profile older than 30 days is stale. A Sync reads what is missing or stale (section 21).
 - **What is fetched.** The symbols of the open Positions of the counted investment accounts (not crypto, not cash equivalents, not a name with spaces) whose profile is missing or stale. Then, for each fund of funds (13.5) with at most 8 holdings, the holdings that have no fresh profile. This repeats up to 3 levels.
-- **When Yahoo fails.** A symbol that Yahoo does not list is remembered in the session and reported. A failure (rate limit, network) keeps the saved profile. The page shows the date of the oldest profile it uses, and a notice when a refresh failed.
+- **When Yahoo fails.** A symbol that Yahoo does not list is remembered in the session and reported. A failure (rate limit, network) keeps the saved profile. The page shows the date of the oldest profile it uses.
 - **Live check, 2026-12-01** (the Worker run locally, Yahoo live): an S&P 500 ETF gave the category "Large Blend", the mix, 11 sector weights and 10 holdings. A Vanguard target-date fund gave the category "Target-Date 2050", the mix, 11 sectors and 4 holdings that are funds. A Vanguard LifeStrategy fund gave the mix, 11 sectors and 4 fund holdings, but no category. A total international ETF gave "Foreign Large Blend". A single stock gave sector, country and market value. A real estate ETF gave "Real Estate". A gold ETF gave "Commodities Focused" with a mix of 100% "other". A made-up ticker and a Treasury CUSIP came back as not found. Sector weights add up to 1 of the stock part, not of the fund.
 
 ### 13.5 Look-through rules
@@ -499,7 +499,7 @@ Each row shows the amount and its percent of the total.
 
 ### 13.7 The page
 
-`/allocation` (sidebar entry "Allocation"). It shows a data-date line and the "Refresh fund data" button, a filter (All counted assets or Investable only), one card for each breakdown (a donut chart and a table), the "Where held" table, the Funds table with its editor, and a "Needs a class" notice that lists the holdings with a "not classified" part. Charts read ready-made rows, so they never import stores (data flow in `AGENTS.md`).
+`/allocation` (sidebar entry "Allocation"). It shows a data-date line, a filter (All counted assets or Investable only), one card for each breakdown (a donut chart and a table), the "Where held" table, the Funds table with its editor, and a "Needs a class" notice that lists the holdings with a "not classified" part. Charts read ready-made rows, so they never import stores (data flow in `AGENTS.md`).
 
 ## 14. Phase 4 decisions
 
@@ -559,7 +559,7 @@ Each row shows the counted value (value × Share), the tax or cost, the after-ta
 
 - The user enters weight, unit and purity (a percent: 24 karat is 100, 14 karat is 58.5, a 999 silver bar is 99.9) on the form of a precious-metals Asset. The value is `weight in troy ounces × purity ÷ 100 × price per ounce`. A gram is 1/31.1034768 troy ounce.
 - Prices come from Yahoo through the Worker path that the stock prices use (`/api/market/history`): `GC=F` for gold and `SI=F` for silver. Both are futures prices in USD per troy ounce. The app saves them in `priceHistory` as `{ date, close }`.
-- **Refresh.** The Net worth page asks for new prices when it opens, at most once a day and only when the file has a metal holding. The button "Refresh metal prices" does it on demand. A first fetch reads one year of history, a later fetch one month. A failed fetch keeps the saved prices and shows a notice.
+- **Reading.** Gold and silver are one Source of the Sync (section 21), only when the file has a metal holding. The first read asks for one year of history. The Net worth page says so when a held metal has no price yet.
 - **History.** The value on a past date uses the newest saved close on or before that date. A date before the first saved close uses the typed Valuations, as a calculated account does.
 - **Today.** The value of today uses the newest saved close, even one dated tomorrow, because Yahoo dates a futures session in UTC. The page shows that close as dated today.
 - **Live check, 2026-12-01** (the Worker run locally, Yahoo live): `GET /api/market/history?symbol=GC%3DF&range=1mo` and the same for `SI%3DF` each gave 22 daily candles. The newest candle, dated 2026-12-02 in UTC, closed at 3598.90 for gold and 42.615 for silver. `GET /api/market/quotes?symbols=GC%3DF,SI%3DF` gave the same prices (previous close 3627.70 and 43.273).
@@ -595,11 +595,10 @@ Chosen as minor and reversible, from the brief and this spec:
 - Losses offset gains inside one Asset only. Across Assets the app does not net them, so the estimate can be high for a user with losses in another account.
 - The view applies the rates to unrealized gains only. It does not model the tax bracket, state tax, the net investment income tax or the step-up at death.
 - The tax of a stock lot uses the Position price, because the stored `currentValue` of a stock lot is computed at the purchase price.
-- The metals refresh runs when the Net worth page opens, once a day, and only for a file that holds a metal. It sends only the two commodity symbols to the Worker.
+- The metal prices are read only for a file that holds a metal. The Worker sees only the two commodity symbols. Section 21 replaced the read at the opening of the Net worth page.
 - The CSV export covers items and Valuations, not transactions. The JSON export stays the full export.
 - Known limit: a metal holding with no purchase date has no start date. The app values such a weighed Asset at its current weight on every past date that has a saved close (up to one year, from the first fetch) and uses typed Valuations only before the first close. Adding a weight to an older typed Asset therefore changes that year of history. Section 17.4 adds the purchase date, which starts the priced value.
-- The metals refresh saves the file only through a writable file handle and never downloads a copy. A save that fails leaves the file marked as changed and shows a notice.
-- The automatic metals read keeps its once-a-day limit for each metal, and starts again when another file opens.
+- A save after a price read goes only through a writable file handle and never downloads a copy (section 21.5).
 
 ## 17. Accounts filter, Debt interest rate, Jewelry
 
@@ -719,7 +718,7 @@ Decisions from Fadee (2026-12-13). The code is `utils/insurance.ts`, `utils/tota
 
 ## 20. Correct numbers
 
-Decisions from Fadee (2026-12-22), stage 1 of 3. Later stages: one Sync that starts on open, and one Update page with the imports. The stock rules are in `utils/stockLedger.ts`; `utils/ledger.ts` writes their result to the payload.
+Decisions from Fadee (2026-12-22), stage 1 of 3. Stage 2 is one Sync that starts on open (section 21). Stage 3 is one Update page with the imports. The stock rules are in `utils/stockLedger.ts`; `utils/ledger.ts` writes their result to the payload.
 
 ### 20.1 File format (schemaVersion 9)
 
@@ -785,12 +784,20 @@ Source: IRS Publication 550 (2025), <https://www.irs.gov/publications/p550>, rea
 
 **Price.** Schwab lists a bill's price per $100 of face value, and some rows per $1. The import compares the listed price, and the listed price ÷ 100, with Amount ÷ Quantity (fees taken out) and saves the one that fits. When neither fits, it saves the price from the Amount. A bill row matches a saved one per $1 or per $100, and then by date, bill and quantity alone, so a repeat import adds nothing whatever price was saved.
 
+**Worth $1 a share.** Positions, the balance history and the Sync use one rule for the symbols that are worth $1 a share and need no price (`cashEquivalentSymbols` in `utils/stockLedger.ts`). The records of one bill can have different kinds: older imports saved a T-bill as Bond, newer imports save it as Cash Equivalent. A symbol of the stock accounts is worth $1 a share when one of these is true:
+
+- Its newest purchase, or other record that brings shares in, says Cash Equivalent.
+- Its newest record that moves shares says Cash Equivalent.
+- One of its records says Bond and describes a T-bill.
+
+An older purchase with the wrong kind does not decide, so a stock keeps its closes after a correction. A fund with a name like a T-bill follows the kind of its records. A Sync and an edit bring a saved Position of an older kind to this rule.
+
 ### 20.6 Gains, prices and lots
 
 - Each sale records the gain of the shares it sold, one closed lot for each lot it took from. As in the crypto ledger, the fee of the sale comes off the proceeds.
 - Stocks sell the oldest lot first, and Settings says so. Lots of one day sell in the order of the file. The cost basis menus are gone. A choice saved in an older file is not used.
-- A recalculation keeps the last price and the day change of each Position. A newer close in the saved price history replaces the price and sets the day change to 0. A refresh that gets no quote for a symbol follows the same rule. A crypto Sync or price refresh does not touch the stock accounts.
-- An open lot shows its value at the price of its Position, also after a price refresh.
+- A recalculation keeps the last price and the day change of each Position. A newer close in the saved price history replaces the price and sets the day change to 0. A Sync that gets no price for a symbol follows the same rule.
+- An open lot shows its value at the price of its Position, also after a Sync.
 
 ### 20.7 Cash below 0
 
@@ -800,3 +807,87 @@ Cash leaves on the order date, but a new T-bill is paid for on its issue date, u
 - "Cash is below 0. A record may be missing.": otherwise.
 
 Dates and amounts stay as they are.
+
+## 21. One Sync
+
+Decisions from Fadee (2026-12-22), stage 2 of 3. One Sync replaces the 8 buttons on 6 pages that each read one kind of data. Import stays in Settings until stage 3.
+
+A Sync has two steps. First it reads every Source at the same time and changes nothing in the open file. Then it puts all answers into a copy, calculates once, takes the copy over, and saves once. `stores/sync.store.ts` runs both and holds the status. The parts are `utils/pricePlan.ts` (what to read), `utils/priceReader.ts`, `utils/exchangeRecords.ts`, `utils/fundReader.ts` (read), `utils/syncApply.ts` (calculate) and `utils/syncText.ts` (the words of the status).
+
+### 21.1 File format (still schemaVersion 9)
+
+| Field            | Meaning                                                                                      |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `lastFullSyncAt` | The time of the last full Sync. Optional                                                     |
+| `syncOnOpen`     | `false` when the user turned "Sync when I open the file" off. Optional: without it, it is on |
+| `priceHistory`   | Each day holds `date` and `close` only                                                       |
+| `priceGaps`      | For each symbol: the days that Yahoo had no close for, and when it was asked. Optional       |
+
+The new fields are optional and an older build ignores them, so the version stays 9. An older file loses the unused price fields (open, high, low, volume) when it opens. Its share counts, balances and closes stay the same.
+
+### 21.2 Start
+
+- A Sync starts after the file opens when the switch is on, the device is online, and the last full Sync is more than 15 minutes old. A `lastFullSyncAt` in the future counts as old.
+- The Sync button starts one at any time. A file opened offline starts its Sync when the device comes online.
+- "Rebuild ledger" in Settings also ends with a Sync.
+- When the user locks the file or opens another one, the Sync stops and changes nothing.
+
+### 21.3 Which prices are read
+
+- **Held** (stocks, funds, coins not marked worthless, metals): from the last saved close to today. Each read overlaps the saved days by 7 days.
+- **No longer held:** only when the days it was held have a hole of more than 7 days between two closes. For a stock, only days from 2026-06-01 count, because the balance history starts there.
+- **A hole that Yahoo cannot fill** (a coin bought before the first close of Yahoo, or more than 10 years ago) is saved in `priceGaps` and read again after 30 days. Yahoo gives daily closes for 10 years at most.
+- **Never held** (a symbol only in dividend or interest records) and cash equivalents: never.
+- **New in this Sync:** a coin that first shows in a new record, and a holding that the user adds during the reads, get their price in the same Sync.
+- **Price from a bank file** (18.2): not read, also not for fund data, and not a failure. The status says "Price from your file" with its date.
+- **Split.** The read compares a saved close with the fresh close of the same day. A difference above 1% means another scale, so the whole history is read again. The last saved day can hold a price from the middle of that day, so the day before it decides when there is one.
+- **Price of now.** A stock needs the price of now and the close of the day before. The Worker sends the price with the history. A Worker without that field answers one more request for the symbol (`/api/market/quotes`).
+
+### 21.4 Limits and failures
+
+- Prices are read 4 at a time. A failed read is tried once more after half a second. A request with no answer ends after 15 seconds. After 4 symbols in a row with no answer, the service counts as down and the rest are not asked.
+- Fund data is read when it is missing or older than 30 days, 10 symbols in one request. A symbol with no answer is asked for once more. "Read all fund data again" in Settings reads all of it.
+- Two connections of one exchange are read one after another, because the limit on requests belongs to the exchange. Coinbase and Etherscan are read at the same time.
+- A Source that fails keeps its saved values and is named. The others finish and are saved. "Try again" reads only what failed. When all of it answers then, the Sync counts as full from the time of its first run.
+- A symbol that Yahoo does not list is a failure only when it is held and has saved closes: its price would grow old. In each other case the panel names it.
+- When no Source answers, the open data stays exactly as it is.
+
+### 21.5 The end of a Sync
+
+- The balance of each calculated account is its Positions plus its cash, at the same prices that Positions shows. The balance history has a point for each weekday, and the point of today is that balance. An account with no records and no Positions keeps the balance that the user typed.
+- The balance history counts a cash equivalent at $1 a share on each day it was held (20.5), also after the bill was redeemed. An edit of a record and a Sync calculate the history with the same rule. Before the Sync, an edit took the kinds from the open Positions only. A redeemed bill then counted as 0 until the next price update, so the history of an account with such bills goes up to its correct value.
+- The file is saved only when a value or a record changed. A Sync that only moves times keeps them for the next save.
+- An edit that the user makes during a Sync stays, because the answers go into the data as it is at the end.
+- The save asks for no permission and downloads nothing. With no file to write, the footer shows "Unsaved".
+
+### 21.6 A newer file on disk
+
+Before each save, the app compares the first 54 bytes of the file on disk with the version it opened or last saved. They hold the salt and the initialization vector, which is new in each save. When they differ, another device or program wrote the file. The app then does not overwrite it, and offers "Reload the file" and "Save a copy". A file with another passphrase locks the app and asks for it.
+
+### 21.7 Status
+
+The top strip of each page has one status and one button. On a phone they have their own line.
+
+| Status                                    | When                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| Updating: stocks, coins, …                | A Sync runs. The list holds what is still being read                     |
+| Up to date, 2:21 PM                       | The last Sync was full, today, in this session or in the last 15 minutes |
+| Could not read …. The rest is up to date. | A Source failed. The button is "Try again"                               |
+| Offline. Values from …                    | The device is offline. The time is that of the last full Sync            |
+| Last Sync …                               | The last full Sync is older, or it ran before midnight                   |
+| No Sync yet, Nothing to read yet          | A new file, and a file with nothing to read                              |
+
+A click on the status lists each Source with its result, the count of new records, the reason of a failure, and the symbols that Yahoo does not list.
+
+### 21.8 Worker
+
+`GET /api/market/history` also sends `price`, Yahoo's `regularMarketPrice`. The old frontend ignores it. The Worker stays a stateless pass-through. The service worker of the browser keeps no market answers any more: an old answer would hide a failure, and it kept the tickers outside the encrypted file.
+
+### 21.9 Measured, 2026-12-22
+
+- **Time.** A production build in Chromium with 25 stocks and 25 coins and a week-old file, 3 runs each: 3.4, 2.4 and 2.4 seconds against the live Worker (the version with no `price`), and 1.9 seconds in each run against the new Worker on the same PC. The first Sync of a file with no prices and no fund data took 11.7 seconds.
+- **Size.** A made-up file of 16.8 MB with 5,000 records and 60 symbols: the longest block of the page during a Sync was 146 ms. `e2e/sync.e2e.ts` checks a file of about 14 MB.
+
+### 21.10 Known limits
+
+- A held symbol that Yahoo stopped listing stays a failure, so no Sync of that file is full, and one starts at each open.

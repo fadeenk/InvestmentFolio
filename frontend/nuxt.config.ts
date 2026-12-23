@@ -5,7 +5,8 @@ export default defineNuxtConfig({
   components: [{ path: '~/components', pathPrefix: false }],
 
   devtools: {
-    enabled: true,
+    // Off in the browser tests: with a large file, the devtools copy the whole store at each change.
+    enabled: process.env.E2E !== '1',
   },
 
   css: ['~/assets/css/main.css'],
@@ -55,20 +56,8 @@ export default defineNuxtConfig({
     workbox: {
       navigateFallback: '/',
       navigateFallbackAllowlist: [/./],
+      // No rule for the Worker: a saved answer would hide that a source did not answer, and would keep tickers outside the encrypted file.
       globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,woff,ttf}'],
-      runtimeCaching: [
-        {
-          urlPattern: /^https:\/\/worker\.mrkannah\.workers\.dev\/.*/i,
-          handler: 'NetworkFirst',
-          options: {
-            cacheName: 'market-data',
-            expiration: {
-              maxEntries: 100,
-              maxAgeSeconds: 60 * 60 * 24,
-            },
-          },
-        },
-      ],
     },
   },
 
@@ -93,7 +82,8 @@ export default defineNuxtConfig({
   },
   vite: {
     optimizeDeps: {
-      include: ['@vue/devtools-core', '@vue/devtools-kit'],
+      // A dependency that the dev server finds late makes it reload the page, and a reload locks the open file.
+      include: ['@vue/devtools-core', '@vue/devtools-kit', '@tanstack/table-core', 'errx', 'vue3-apexcharts'],
     },
   },
 })

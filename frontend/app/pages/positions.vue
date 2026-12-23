@@ -2,12 +2,10 @@
 import { computed, ref } from 'vue'
 import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore } from '~/stores/data.store'
-import { useMarketStore } from '~/stores/market.store'
 import { useUiStore } from '~/stores/ui'
 import type { Position } from '~/types/vault'
 
 const dataStore = useDataStore()
-const marketStore = useMarketStore()
 const ui = useUiStore()
 
 const activeTab = ref<'OPEN' | 'CLOSED'>('OPEN')
@@ -116,21 +114,6 @@ function holdingPeriodLabel(accountId: string, symbol: string): string {
 
     <div data-testid="account-filter-bar" class="flex flex-wrap items-center gap-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2">
       <AccountFilter v-model:selected="selectedAccount" v-model:show-closed="showClosed" :items="accountItems" :closed-count="closedCount" />
-      <div class="ml-auto flex items-center gap-2">
-        <UButton
-          label="Refresh"
-          icon="i-lucide-refresh-cw"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          aria-label="Refresh market data"
-          :loading="marketStore.isSyncing"
-          :disabled="marketStore.isSyncing"
-          @click="marketStore.refreshMarketData()"
-        />
-        <span v-if="marketStore.lastError" class="text-2xs text-[var(--color-signal-red)]" role="alert">{{ marketStore.lastError }}</span>
-        <span v-if="marketStore.syncStatus === 'SUCCESS' && !marketStore.isSyncing" class="text-2xs text-[var(--color-accent-text)]">Updated</span>
-      </div>
     </div>
 
     <PositionsCheckRecords />

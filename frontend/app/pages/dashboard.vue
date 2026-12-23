@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { useAccountFilter } from '~/composables/useAccountFilter'
 import { useDataStore, cutoffDate } from '~/stores/data.store'
-import { useMarketStore } from '~/stores/market.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, TimeRange, TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
@@ -12,7 +11,6 @@ import type { PortfolioSummary } from '~/types/vault'
 
 const vault = useVaultStore()
 const dataStore = useDataStore()
-const marketStore = useMarketStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 /** This page covers investment accounts only. Cash and crypto accounts are on the Net worth and Crypto pages. */
@@ -172,11 +170,7 @@ function selectRange(range: TimeRange): void {
         :closed-account-count="closedCount"
         :selected-time-range="selectedTimeRange"
         :time-range-options="timeRangeOptions"
-        :is-syncing="marketStore.isSyncing"
-        :sync-status="marketStore.syncStatus"
-        :last-error="marketStore.lastError"
         @select-range="selectRange"
-        @refresh="marketStore.refreshMarketData()"
       />
 
       <DashboardAccountsTable :accounts="accountsSummary" />

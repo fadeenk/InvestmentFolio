@@ -461,7 +461,7 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
       costBasisMethod: CostBasisMethod.LIFO,
       snapshotAt: now,
     })
-    balanceByAccount.set(first.accountId, round2((balanceByAccount.get(first.accountId) ?? 0) + marketValue))
+    balanceByAccount.set(first.accountId, round2((balanceByAccount.get(first.accountId) ?? 0) + round2(marketValue)))
   }
 
   const closedLots: ClosedLot[] = closedDrafts.map((draft, index) => ({ ...draft, id: `closed-c${index}-${draft.closingTransactionId}` }))
@@ -477,10 +477,11 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
   }
 }
 
-function quantityDelta(tx: Transaction): number {
+/** The coins that a record of a crypto account adds (above 0) or takes away (below 0). */
+export function coinsDelta(tx: Transaction): number {
+  if (!isHandled(tx)) return 0
   const quantity = Math.abs(tx.quantity ?? 0)
-  if (tx.type === TransactionType.Sell || tx.type === TransactionType.TRANSFER_OUT) return -quantity
-  return quantity
+  return tx.type === TransactionType.Sell || tx.type === TransactionType.TRANSFER_OUT ? -quantity : quantity
 }
 
 /**
@@ -500,7 +501,7 @@ function buildBalanceHistories(
   for (const accountId of cryptoIds) {
     const events = transactions
       .filter((tx) => tx.accountId === accountId && tx.symbol)
-      .map((tx) => ({ date: tx.date.slice(0, 10), coin: tx.symbol.toUpperCase(), delta: quantityDelta(tx) }))
+      .map((tx) => ({ date: tx.date.slice(0, 10), coin: tx.symbol.toUpperCase(), delta: coinsDelta(tx) }))
       .sort((a, b) => a.date.localeCompare(b.date))
 
     const start = events[0]?.date

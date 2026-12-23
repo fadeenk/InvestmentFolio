@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useDataStore } from '~/stores/data.store'
-import { generateBalanceHistories } from '~/stores/market.store'
+import { generateBalanceHistories } from '~/utils/stockBalances'
 import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, AssetType, TransactionType, ValuationMode } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
@@ -103,7 +103,7 @@ describe('recalculating the ledger with stock and crypto accounts', () => {
     recalculateDerivedDataFromTransactions(payload)
     const before = (payload.assets.find((a) => a.id === 'w1') as Account).currentBalance
 
-    generateBalanceHistories(payload, new Map())
+    generateBalanceHistories(payload)
 
     expect((payload.assets.find((a) => a.id === 'w1') as Account).currentBalance).toBe(before)
   })

@@ -178,7 +178,7 @@ describe('vault file access', () => {
       mock.queryPermission.mockImplementation(async () => 'prompt')
       mock.requestPermission.mockRejectedValue(new DOMException('User activation is required', 'SecurityError'))
 
-      await expect(store.saveVault({ downloadFallback: false })).rejects.toThrow()
+      await expect(store.saveVault({ background: true })).rejects.toThrow()
 
       expect(store.fileHandle).not.toBeNull()
       expect(createObjectURL).not.toHaveBeenCalled()
@@ -199,7 +199,7 @@ describe('vault file access', () => {
       mock.queryPermission.mockImplementation(async () => 'prompt')
       mock.requestPermission.mockRejectedValue(new DOMException('User activation is required', 'SecurityError'))
 
-      await expect(store.saveVault({ downloadFallback: false })).rejects.toThrow()
+      await expect(store.saveVault({ background: true })).rejects.toThrow()
 
       expect(store.payload!.metadata.lastSavedAt).toBe('2026-12-01T00:00:00.000Z')
     })
@@ -210,7 +210,7 @@ describe('vault file access', () => {
       const createObjectURL = stubDownload()
       mock.queryPermission.mockImplementation(async () => 'denied')
 
-      await expect(store.saveVault({ downloadFallback: false })).rejects.toThrow()
+      await expect(store.saveVault({ background: true })).rejects.toThrow()
 
       expect(store.fileHandle).toBeNull()
       expect(createObjectURL).not.toHaveBeenCalled()

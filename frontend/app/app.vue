@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted } from 'vue'
+import { computed, onUnmounted, watch } from 'vue'
+import { useImportStore } from '~/stores/import.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
@@ -8,6 +9,7 @@ import { useRoute } from '#imports'
 
 const vault = useVaultStore()
 const sync = useSyncStore()
+const imports = useImportStore()
 const ui = useUiStore()
 const route = useRoute()
 
@@ -23,6 +25,15 @@ useSeoMeta({
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 
+// Each open file gets its own Sync. The page shows at once, and the values change when the Sync ends.
+watch(
+  () => vault.payload,
+  (payload) => {
+    if (payload) void sync.startIfDue()
+  },
+  { immediate: true },
+)
+
 const settingsOpen = computed({
   get: () => ui.activeModal === 'auth-settings',
   set: (value: boolean) => {
@@ -35,7 +46,7 @@ const settingsOpen = computed({
 })
 
 const authStatusLabel = computed(() => {
-  if (sync.isSyncing) return 'Importing'
+  if (imports.isSyncing) return 'Importing'
   if (vault.payload?.lastSyncSummary) return 'Ready'
   return 'Idle'
 })
@@ -127,6 +138,8 @@ function dismissBanner() {
             </div>
           </div>
 
+          <VaultFileNotice />
+
           <!-- Scrollable page content -->
           <!-- `relative`: absolute children (the `sr-only` table header labels) scroll and clip with this column.
                Without it they stick to the page and stretch it, and the browser adds a second scrollbar. -->
@@ -166,8 +179,8 @@ function dismissBanner() {
             </div>
           </div>
           <p class="text-sm text-(--ui-text-muted)">Use settings to import transaction files and manage accounts.</p>
-          <p v-if="sync.lastError" class="rounded-sm bg-[var(--color-signal-red)]/15 p-2 text-sm font-[var(--font-mono)] text-[var(--color-signal-red)]">
-            {{ sync.lastError }}
+          <p v-if="imports.lastError" class="rounded-sm bg-[var(--color-signal-red)]/15 p-2 text-sm font-[var(--font-mono)] text-[var(--color-signal-red)]">
+            {{ imports.lastError }}
           </p>
         </div>
       </template>

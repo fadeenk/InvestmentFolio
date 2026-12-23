@@ -20,6 +20,6 @@ export default defineConfig({
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,
     // No market data in these tests: the Worker URL points at a closed port.
-    env: { NUXT_PUBLIC_WORKER_URL: 'http://127.0.0.1:9' },
+    env: { NUXT_PUBLIC_WORKER_URL: 'http://127.0.0.1:9', E2E: '1' },
   },
 })

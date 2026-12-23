@@ -6,8 +6,10 @@ const props = withDefaults(
   defineProps<{
     series: { name: string; data: { x: number; y: number }[]; color: string }[]
     height?: number
+    /** False when a list beside the chart names the series: the legend scrolls inside the chart when it has many entries. */
+    legend?: boolean
   }>(),
-  { height: 260 },
+  { height: 260, legend: true },
 )
 
 // The x range (timestamps) the user drags or zooms to. Nothing listens unless a page asks.
@@ -42,7 +44,7 @@ const options = computed(() => ({
   yaxis: { labels: { formatter: (v: number) => `$${v.toLocaleString()}`, style: { colors: 'var(--color-text-muted, #6b7280)' } } },
   tooltip: { x: { format: 'MMM dd, yyyy' }, y: { formatter: (v: number) => `$${v.toLocaleString()}` }, theme: 'dark' as const },
   grid: { borderColor: 'var(--color-chart-grid, #e5e7eb)', strokeDashArray: 3 },
-  legend: { position: 'bottom' as const, labels: { colors: 'var(--color-text-muted, #6b7280)' } },
+  legend: { show: props.legend, position: 'bottom' as const, labels: { colors: 'var(--color-text-muted, #6b7280)' } },
 }))
 
 const chartKey = computed(() => props.series.length)

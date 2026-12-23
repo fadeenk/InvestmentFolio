@@ -6,9 +6,6 @@ defineProps<{
   closedAccountCount: number
   selectedTimeRange: TimeRange
   timeRangeOptions: TimeRange[]
-  isSyncing: boolean
-  syncStatus: string
-  lastError: string | null
 }>()
 
 const selectedAccount = defineModel<string>('selectedAccount', { required: true })
@@ -16,7 +13,6 @@ const showClosed = defineModel<boolean>('showClosed', { required: true })
 
 const emit = defineEmits<{
   selectRange: [range: TimeRange]
-  refresh: []
 }>()
 </script>
 
@@ -39,21 +35,6 @@ const emit = defineEmits<{
         :variant="selectedTimeRange === option ? 'solid' : 'ghost'"
         @click="emit('selectRange', option)"
       />
-    </div>
-
-    <div class="ml-auto flex items-center gap-2">
-      <UButton
-        icon="i-lucide-refresh-cw"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        aria-label="Refresh market data"
-        :loading="isSyncing"
-        :disabled="isSyncing"
-        @click="emit('refresh')"
-      />
-      <span v-if="lastError" class="text-2xs text-[var(--color-signal-red)]" role="alert">{{ lastError }}</span>
-      <span v-if="syncStatus === 'SUCCESS' && !isSyncing" class="text-2xs text-[var(--color-accent-text)]">Updated</span>
     </div>
   </div>
 </template>

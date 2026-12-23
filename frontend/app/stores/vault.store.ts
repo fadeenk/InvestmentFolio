@@ -1,11 +1,13 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, toRaw } from 'vue'
 import type { VaultPayload, Account, DisplayPreferences } from '@/types/vault'
 import { VaultStatus } from '@/types/vault'
-import { deriveKey, randomSalt, encryptPayload, decryptPayload, buildVaultBuffer, parseVaultBuffer } from '@/utils/vault'
+import { HEADER_BYTES, deriveKey, fileStamp, randomSalt, encryptPayload, decryptPayload, buildVaultBuffer, parseVaultBuffer } from '@/utils/vault'
 import { accountsOf } from '@/utils/accounts'
+import { downloadFile } from '@/utils/download'
 import { upgradeStockRecords } from '@/utils/ledger'
 import { createEmptyPayload, normalizePayload } from '@/utils/migrate'
+import { todayISO } from '@/utils/netWorth'
 import {
   saveHandle,
   loadHandle,
@@ -15,6 +17,23 @@ import {
   requestHandlePermission,
   type HandlePermission,
 } from '@/utils/vaultHandleStore'
+
+const DEFAULT_FILE_NAME = 'folio.iFolio'
+
+export class VaultFileChangedError extends Error {
+  constructor() {
+    super('The vault file changed on disk after it was opened here, so it was not overwritten.')
+    this.name = 'VaultFileChangedError'
+  }
+}
+
+export interface SaveOptions {
+  /**
+   * A save that no click started. It asks for no permission and downloads nothing, so a file that the browser will not
+   * write stays marked as changed. It stops when the file was locked.
+   */
+  background?: boolean
+}
 
 export const useVaultStore = defineStore('vault', () => {
   const status = ref<VaultStatus>(VaultStatus.LOCKED)
@@ -34,6 +53,16 @@ export const useVaultStore = defineStore('vault', () => {
 
   /** True when the last save went to a downloaded file instead of the vault file. */
   const lastSaveDownloaded = ref(false)
+
+  /** True when another program or computer saved the file after this page opened it. Saves stop until the user reloads the file. */
+  const fileChanged = ref(false)
+
+  /** The version of the file that this page opened or saved last. Null when the user just picked the file to write to. */
+  let knownStamp: string | null = null
+  /** Counts the changes to the payload, so a save can tell that one came in while it was writing. */
+  let revision = 0
+  let lastSave: Promise<void> = Promise.resolve()
+  let openSaves = 0
 
   const rememberedFileName = ref<string | null>(getLastFileName())
   const isRemembered = computed(() => rememberedFileName.value !== null)
@@ -58,7 +87,7 @@ export const useVaultStore = defineStore('vault', () => {
       const { iv, ciphertext } = await encryptPayload(newPayload, key)
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
 
-      await _writeBuffer(buffer)
+      await _writeBuffer(buffer, fileHandle.value, knownStamp)
 
       _cryptoKey.value = key
       _sessionSalt.value = salt
@@ -101,26 +130,7 @@ export const useVaultStore = defineStore('vault', () => {
 
       _cryptoKey.value = key
       _sessionSalt.value = salt
-      const { payload: upgradedPayload, migrated } = normalizePayload(decryptedPayload)
-      if (migrated) {
-        try {
-          upgradeStockRecords(upgradedPayload)
-        } catch {
-          // The file opens with the records it had: a record that the ledger cannot read must not lock the user out.
-        }
-      }
-      payload.value = upgradedPayload
-      isDirty.value = migrated
-      status.value = VaultStatus.UNLOCKED
-
-      // An upgraded file is saved at once. Without a file handle the user saves it (the file stays marked as changed).
-      if (migrated && fileHandle.value) {
-        try {
-          await saveVault({ downloadFallback: false })
-        } catch {
-          isDirty.value = true
-        }
-      }
+      await _showPayload(decryptedPayload, buffer)
     } catch (err: Error | unknown) {
       status.value = VaultStatus.LOCKED
       _cryptoKey.value = null
@@ -137,24 +147,99 @@ export const useVaultStore = defineStore('vault', () => {
     }
   }
 
+  /** Show the content of a file. An upgraded file is saved at once; without write access it stays marked as changed. */
+  async function _showPayload(decrypted: VaultPayload, bytes: ArrayBuffer): Promise<void> {
+    const { payload: upgradedPayload, migrated } = normalizePayload(decrypted)
+    if (migrated) {
+      try {
+        upgradeStockRecords(upgradedPayload)
+      } catch {
+        // The file opens with the records it had: a record that the ledger cannot read must not lock the user out.
+      }
+    }
+    knownStamp = fileStamp(bytes)
+    fileChanged.value = false
+    payload.value = upgradedPayload
+    isDirty.value = migrated
+    status.value = VaultStatus.UNLOCKED
+
+    if (migrated && fileHandle.value) {
+      try {
+        await saveVault({ background: true })
+      } catch {
+        isDirty.value = true
+      }
+    }
+  }
+
+  /**
+   * Replace the open data with the file on disk. Changes that were not saved are lost, so ask the user first.
+   * A file that has another passphrase now is `locked`: the user opens it with that passphrase.
+   */
+  async function reloadFile(): Promise<'reloaded' | 'locked'> {
+    const handle = fileHandle.value
+    const key = _cryptoKey.value
+    const salt = _sessionSalt.value
+    if (!handle || !key || !salt) throw new Error('No vault file is open.')
+
+    const bytes = await (await handle.getFile()).arrayBuffer()
+    const onDisk = parseVaultBuffer(bytes)
+    if (onDisk.salt.some((byte, i) => byte !== salt[i])) {
+      lockVault()
+      lastError.value = 'The passphrase of the file changed. Open the file with its new passphrase.'
+      return 'locked'
+    }
+    const decrypted = await decryptPayload(onDisk.ciphertext, onDisk.iv, key)
+    if (fileHandle.value !== handle) return 'locked'
+    await _showPayload(decrypted, bytes)
+    return 'reloaded'
+  }
+
+  /** Download the open data as a second file. The vault file and its unsaved mark stay as they are. Returns the name of the copy. */
+  async function saveCopy(): Promise<string> {
+    if (!payload.value || !_cryptoKey.value || !_sessionSalt.value) throw new Error('Vault is locked')
+    const { iv, ciphertext } = await encryptPayload(toRaw(payload.value), _cryptoKey.value)
+    const baseName = (fileHandle.value?.name ?? DEFAULT_FILE_NAME).replace(/\.iFolio$/i, '')
+    const name = `${baseName} copy ${todayISO()}.iFolio`
+    downloadFile(name, buildVaultBuffer(_sessionSalt.value, iv, ciphertext), 'application/octet-stream')
+    return name
+  }
+
   async function setFileHandle(handle: FileSystemFileHandle): Promise<void> {
     fileHandle.value = handle
+    knownStamp = null
+    fileChanged.value = false
     rememberedFileName.value = handle.name
     if (isHandleStoreAvailable()) {
       await saveHandle(handle).catch(() => {})
     }
   }
 
+  /** Run a save after the one before it: two writes at once can leave the older copy on disk. */
+  function _inTurn(save: () => Promise<void>): Promise<void> {
+    const next = openSaves === 0 ? save() : lastSave.then(save)
+    openSaves++
+    lastSave = next.catch(() => {}).finally(() => openSaves--)
+    return next
+  }
+
   /**
-   * Encrypt and write the payload. When the file handle cannot be written, the file is downloaded instead,
-   * unless `downloadFallback` is false: then the save fails and the file stays marked as changed.
+   * Encrypt and write the payload. When the file handle cannot be written, the file is downloaded instead (not in the background).
+   * It throws `VaultFileChangedError`, and writes nothing, when the file on disk is not the version that this page knows.
    */
-  async function saveVault(options: { downloadFallback?: boolean } = {}): Promise<void> {
+  function saveVault(options: SaveOptions = {}): Promise<void> {
+    return _inTurn(() => _save(options.background ?? false))
+  }
+
+  async function _save(background: boolean): Promise<void> {
     if (!payload.value || !_cryptoKey.value) return
     lastError.value = null
     status.value = VaultStatus.SAVING
 
     const saved = payload.value
+    const handle = fileHandle.value
+    const stamp = knownStamp
+    const isOpen = (): boolean => payload.value === saved
     const previousSavedAt = saved.metadata.lastSavedAt
     try {
       if (!_sessionSalt.value) {
@@ -163,23 +248,32 @@ export const useVaultStore = defineStore('vault', () => {
       const salt = _sessionSalt.value
       // The time goes into the file, so it is set before the encryption.
       saved.metadata.lastSavedAt = new Date().toISOString()
-      const { iv, ciphertext } = await encryptPayload(saved, _cryptoKey.value)
+      const savedRevision = revision
+      const { iv, ciphertext } = await encryptPayload(toRaw(saved), _cryptoKey.value)
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
+      if (background && !isOpen()) return
 
-      await _writeBuffer(buffer, options.downloadFallback ?? true)
+      await _writeBuffer(buffer, handle, stamp, background ? isOpen : undefined)
 
-      isDirty.value = false
+      if (!isOpen()) return
+      isDirty.value = revision !== savedRevision
       status.value = VaultStatus.UNLOCKED
     } catch (err) {
       // The file on disk is the older one: its time stays.
       saved.metadata.lastSavedAt = previousSavedAt
-      status.value = VaultStatus.UNLOCKED
-      lastError.value = err instanceof Error ? err.message : 'Save failed'
+      if (isOpen()) {
+        status.value = VaultStatus.UNLOCKED
+        lastError.value = err instanceof Error ? err.message : 'Save failed'
+      }
       throw err
     }
   }
 
-  async function changePassphrase(currentPassphrase: string, nextPassphrase: string): Promise<void> {
+  function changePassphrase(currentPassphrase: string, nextPassphrase: string): Promise<void> {
+    return _inTurn(() => _changePassphrase(currentPassphrase, nextPassphrase))
+  }
+
+  async function _changePassphrase(currentPassphrase: string, nextPassphrase: string): Promise<void> {
     if (!payload.value || !_cryptoKey.value || !_sessionSalt.value) {
       throw new Error('Vault is locked')
     }
@@ -187,11 +281,15 @@ export const useVaultStore = defineStore('vault', () => {
     lastError.value = null
     status.value = VaultStatus.SAVING
 
+    const saved = payload.value
+    const handle = fileHandle.value
+    const stamp = knownStamp
+    const isOpen = (): boolean => payload.value === saved
     try {
       const currentKey = await deriveKey(currentPassphrase, _sessionSalt.value)
 
       // Validate the provided current passphrase by decrypting a probe payload.
-      const probe = await encryptPayload(payload.value, _cryptoKey.value)
+      const probe = await encryptPayload(toRaw(saved), _cryptoKey.value)
       try {
         await decryptPayload(probe.ciphertext, probe.iv, currentKey)
       } catch {
@@ -200,19 +298,23 @@ export const useVaultStore = defineStore('vault', () => {
 
       const nextSalt = randomSalt()
       const nextKey = await deriveKey(nextPassphrase, nextSalt)
-      payload.value.metadata.lastSavedAt = new Date().toISOString()
-      const { iv, ciphertext } = await encryptPayload(payload.value, nextKey)
+      saved.metadata.lastSavedAt = new Date().toISOString()
+      const savedRevision = revision
+      const { iv, ciphertext } = await encryptPayload(toRaw(saved), nextKey)
       const buffer = buildVaultBuffer(nextSalt, iv, ciphertext)
 
-      await _writeBuffer(buffer)
+      await _writeBuffer(buffer, handle, stamp)
 
+      if (!isOpen()) return
       _cryptoKey.value = nextKey
       _sessionSalt.value = nextSalt
-      isDirty.value = false
+      isDirty.value = revision !== savedRevision
       status.value = VaultStatus.UNLOCKED
     } catch (err) {
-      status.value = VaultStatus.UNLOCKED
-      lastError.value = err instanceof Error ? err.message : 'Passphrase update failed'
+      if (isOpen()) {
+        status.value = VaultStatus.UNLOCKED
+        lastError.value = err instanceof Error ? err.message : 'Passphrase update failed'
+      }
       throw err
     }
   }
@@ -222,12 +324,15 @@ export const useVaultStore = defineStore('vault', () => {
     _cryptoKey.value = null
     _sessionSalt.value = null
     fileHandle.value = null
+    knownStamp = null
+    fileChanged.value = false
     isDirty.value = false
     lastError.value = null
     status.value = VaultStatus.LOCKED
   }
 
   function markDirty(): void {
+    revision++
     isDirty.value = true
   }
 
@@ -240,9 +345,8 @@ export const useVaultStore = defineStore('vault', () => {
   function mutatePayloadSilent(fn: (p: VaultPayload) => void): void {
     if (!payload.value) throw new Error('Vault is locked')
     fn(payload.value)
-    // Intentionally does NOT set isDirty — used for auto-synced system metadata
-    // (e.g. OAuth token status) that should not trigger the "unsaved changes"
-    // indicator.
+    // Intentionally does NOT set isDirty — used for system metadata (e.g. the time of a Sync that changed nothing)
+    // that should not trigger the "unsaved changes" indicator.
   }
 
   /** Access to open a file: write access when the user allows it, else read access. Saving asks for write access again. */
@@ -254,14 +358,31 @@ export const useVaultStore = defineStore('vault', () => {
     return read === 'granted' ? 'granted' : write
   }
 
-  async function _writeBuffer(buffer: ArrayBuffer, downloadFallback = true): Promise<void> {
+  /** `stamp` is the version that was known when the save started: a lock or a reload during the save changes `knownStamp`. */
+  async function _assertFileIsKnown(handle: FileSystemFileHandle, stamp: string | null): Promise<void> {
+    if (stamp === null) return
+    const file = await handle.getFile()
+    const isKnown = fileStamp(await file.slice(0, HEADER_BYTES).arrayBuffer()) === stamp
+    if (fileHandle.value === handle && knownStamp === stamp) fileChanged.value = !isKnown
+    if (!isKnown) throw new VaultFileChangedError()
+  }
+
+  /**
+   * `isStillOpen` marks a save in the background: it writes nothing once the file is locked, asks for no permission and
+   * downloads nothing. A save by hand ends also after a lock, because the user asked for it.
+   */
+  async function _writeBuffer(buffer: ArrayBuffer, handle: FileSystemFileHandle | null, stamp: string | null, isStillOpen?: () => boolean): Promise<void> {
+    const background = isStillOpen !== undefined
     lastSaveDownloaded.value = false
-    if (fileHandle.value) {
+    if (handle) {
       // A refusal ends the handle's use. A missing click (`prompt`) does not: the next click on Save can still ask.
       let keepHandle = false
       let refused = false
+      const dropHandle = (): void => {
+        if (fileHandle.value === handle) fileHandle.value = null
+      }
       try {
-        const permission = await requestHandlePermission(fileHandle.value, 'readwrite')
+        const permission = background ? await handle.queryPermission({ mode: 'readwrite' }) : await requestHandlePermission(handle, 'readwrite')
         if (permission !== 'granted') {
           keepHandle = permission === 'prompt'
           refused = permission === 'denied'
@@ -270,34 +391,32 @@ export const useVaultStore = defineStore('vault', () => {
             'NotAllowedError',
           )
         }
-        const writable = await fileHandle.value.createWritable()
+        await _assertFileIsKnown(handle, stamp)
+        if (isStillOpen && !isStillOpen()) return
+        const writable = await handle.createWritable()
         await writable.write(buffer)
         await writable.close()
+        if (fileHandle.value === handle) knownStamp = fileStamp(buffer)
         return
       } catch (err) {
+        if (err instanceof VaultFileChangedError) throw err
         // A refused handle never works again in this session, so a background save drops it too.
-        if (refused) fileHandle.value = null
-        if (!downloadFallback) throw err
+        if (refused) dropHandle()
+        if (background) throw err
         const msg = err instanceof Error ? err.message : 'Failed to write to vault file'
         if (keepHandle) {
           lastError.value = `Could not write to the vault file: ${msg}. Click Save to allow it.`
         } else {
-          fileHandle.value = null
+          dropHandle()
           lastError.value = `Vault file handle expired: ${msg}. Please re-select your vault file.`
         }
       }
     }
 
-    if (!downloadFallback) throw new Error('No writable vault file handle.')
+    if (background) throw new Error('No writable vault file handle.')
 
     lastSaveDownloaded.value = true
-    const blob = new Blob([buffer], { type: 'application/octet-stream' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'folio.iFolio'
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadFile(DEFAULT_FILE_NAME, buffer, 'application/octet-stream')
   }
 
   /**
@@ -317,6 +436,7 @@ export const useVaultStore = defineStore('vault', () => {
     lastError,
     isDirty,
     lastSaveDownloaded,
+    fileChanged,
     fileHandle,
     isUnlocked,
     isSaving,
@@ -326,6 +446,8 @@ export const useVaultStore = defineStore('vault', () => {
     payload,
     createVault,
     openVault,
+    reloadFile,
+    saveCopy,
     setFileHandle,
     saveVault,
     changePassphrase,

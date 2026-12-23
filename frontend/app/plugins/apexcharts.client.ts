@@ -1,6 +1,6 @@
 import { defineNuxtPlugin } from '#app'
-import VueApexCharts from 'vue3-apexcharts'
+import MountedChart from '~/components/charts/MountedChart.vue'
 
 export default defineNuxtPlugin((nuxtApp) => {
-  nuxtApp.vueApp.use(VueApexCharts)
+  nuxtApp.vueApp.component('apexchart', MountedChart)
 })

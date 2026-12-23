@@ -5,8 +5,9 @@ import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Theme, TimeRange, ValuationMode } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
-import { generateBalanceHistories } from '~/stores/market.store'
+import { generateBalanceHistories } from '~/utils/stockBalances'
 import { todayISO } from '~/utils/netWorth'
+import { deposit } from '../../helpers/stock'
 
 function createPayload(): VaultPayload {
   return {
@@ -317,7 +318,7 @@ describe('net worth store', () => {
       const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample savings', accountNumber: '1111' })
       store.saveBalances(todayISO(), [{ itemId: id, value: 250 }])
 
-      generateBalanceHistories(useVaultStore().payload!, new Map())
+      generateBalanceHistories(useVaultStore().payload!)
 
       expect(data.getAccountById(id)!.currentBalance).toBe(250)
       expect(data.getAccountById(id)!.cashBalance).toBe(250)
@@ -326,19 +327,20 @@ describe('net worth store', () => {
     it('still calculates the balance of a calculated account when prices are refreshed', () => {
       const data = useDataStore()
       const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.BROKERAGE, displayName: 'Sample brokerage', accountNumber: '0000', initialBalance: 5 })
-      data.getAccountById(id)!.currentBalance = 5
+      useVaultStore().payload!.transactions.push(deposit(20, '2026-01-02', { accountId: id }))
 
-      generateBalanceHistories(useVaultStore().payload!, new Map())
+      generateBalanceHistories(useVaultStore().payload!)
 
       expect(data.getAccountById(id)!.balanceHistory).toBeDefined()
-      expect(data.getAccountById(id)!.currentBalance).toBe(0)
+      expect(data.getAccountById(id)!.currentBalance).toBe(20)
     })
 
     it('gives a calculated account points on weekdays only, by the date in the point', () => {
       const data = useDataStore()
       const id = data.addAccount({ bank: Bank.OTHER, type: AccountType.BROKERAGE, displayName: 'Sample brokerage', accountNumber: '0000' })
+      useVaultStore().payload!.transactions.push(deposit(20, '2026-01-02', { accountId: id }))
 
-      generateBalanceHistories(useVaultStore().payload!, new Map())
+      generateBalanceHistories(useVaultStore().payload!)
 
       const history = data.getAccountById(id)!.balanceHistory!
       expect(history.length).toBeGreaterThan(5)

@@ -19,6 +19,7 @@ interface HistoryCandle {
 interface HistoryResponse {
 	symbol: string
 	candles: HistoryCandle[]
+	price?: number
 }
 
 function extractQuoteItem(raw: unknown): QuoteItem | null {
@@ -90,6 +91,7 @@ export async function handleMarketHistory(request: Request, env: Env): Promise<R
 		const data = await fetchPriceHistory(env, { symbol, range })
 		const result: HistoryResponse = {
 			symbol: data.symbol,
+			...(data.price === undefined ? {} : { price: data.price }),
 			candles: data.candles.map((c: { datetime: number; open: number; high: number; low: number; close: number; volume: number }) => ({
 				date: epochSecondsToDate(c.datetime),
 				open: c.open,

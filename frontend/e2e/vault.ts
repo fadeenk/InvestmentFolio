@@ -5,9 +5,8 @@ import type { VaultPayload } from '../app/types/vault'
 
 export const PASSPHRASE = 'e2e-passphrase'
 
-/** An encrypted `.iFolio` file. The app fills every field the payload leaves out when it opens the file. */
-export async function vaultFile(payload: Partial<VaultPayload>): Promise<Buffer> {
-  const salt = randomSalt()
+/** An encrypted `.iFolio` file. The app fills every field the payload leaves out when it opens the file. Two saves of one file have the same salt. */
+export async function vaultFile(payload: Partial<VaultPayload>, salt = randomSalt()): Promise<Buffer> {
   const key = await deriveKey(PASSPHRASE, salt)
   const { iv, ciphertext } = await encryptPayload(payload as VaultPayload, key)
   return Buffer.from(buildVaultBuffer(salt, iv, ciphertext))

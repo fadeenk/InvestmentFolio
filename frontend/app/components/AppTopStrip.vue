@@ -27,13 +27,15 @@ function lockVault() {
 </script>
 
 <template>
-  <div class="flex h-10 items-center justify-between border-b border-(--ui-border) bg-(--ui-bg-elevated) px-4">
-    <div class="flex items-center gap-2 text-xs text-(--ui-text-muted)">
+  <!-- On a phone the status has its own line, so the name of a failed source is readable. -->
+  <div class="flex flex-wrap items-center gap-x-3 border-b border-(--ui-border) bg-(--ui-bg-elevated) px-4 sm:flex-nowrap">
+    <div class="flex h-10 shrink-0 items-center gap-2 text-xs text-(--ui-text-muted)">
       <NuxtLink to="/" class="transition-colors hover:text-(--ui-text)">~</NuxtLink>
       <span>/</span>
       <span class="text-(--ui-text)">{{ pageName }}</span>
     </div>
-    <div class="flex items-center gap-3">
+    <SyncStatus class="order-last w-full pb-2 sm:order-none sm:ml-auto sm:w-auto sm:pb-0" />
+    <div class="ml-auto flex shrink-0 items-center gap-3 sm:ml-0">
       <UButton
         :icon="isDark ? 'i-lucide-moon' : 'i-lucide-sun'"
         size="xs"

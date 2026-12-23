@@ -1,94 +1,28 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { useCryptoStore, historyRangeFor } from '~/stores/crypto.store'
+import { useCryptoStore } from '~/stores/crypto.store'
+import { useSyncStore } from '~/stores/sync.store'
+import type { ExchangeResult } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, AssetType, ImportSource, TransactionType } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
 import { COINBASE_RULES_VERSION } from '~/utils/cryptoTransactions'
 import type { CoinbaseTransactionRecord, EtherscanNormalTx, EtherscanTokenTx } from '~/utils/cryptoTransactions'
-import { addDays, todayISO } from '~/utils/netWorth'
+import { todayISO } from '~/utils/netWorth'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { cryptoAccount, cryptoPayload } from '../../helpers/crypto'
 import { buy, stockAccount, stockPayload } from '../../helpers/stock'
+import { WORKER_URL, fakeWorker, setWorkerUrl } from '../../helpers/worker'
+import type { FakeServices } from '../../helpers/worker'
 
 // A throwaway key made for each run. Nothing here is a real key.
 const PRIVATE_KEY = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'sec1', format: 'pem' }) as string
 const ADDRESS = `0x${'a'.repeat(40)}`
 const OTHER = `0x${'b'.repeat(40)}`
 
-type WorkerGlobal = typeof globalThis & { __FOLIO_WORKER_URL__?: string }
-
 function coinbaseRecord(id: string, type: string, coin: string, amount: string, usd: string, createdAt: string): CoinbaseTransactionRecord {
   return { id, type, status: 'completed', amount: { amount, currency: coin }, native_amount: { amount: usd, currency: 'USD' }, created_at: createdAt }
-}
-
-interface FakeServices {
-  coinbase?: {
-    accounts: string[]
-    records: Record<string, CoinbaseTransactionRecord[]>
-    status?: number
-    /** Ids of fiat wallets (USD), which the fake lists as `fiat` accounts. */
-    fiatAccounts?: string[]
-    /** Records of an account in pages, newest first. Replaces `records` for that account. */
-    pages?: Record<string, CoinbaseTransactionRecord[][]>
-  }
-  etherscan?: { normal?: EtherscanNormalTx[]; tokens?: EtherscanTokenTx[] }
-  /** Yahoo candles by symbol; a symbol that is missing answers 404. Only the candles inside the requested `range` come back. */
-  history?: Record<string, Array<{ date: string; close: number }>>
-  /** Answer every history request with this status (for example 429). */
-  historyStatus?: number
-}
-
-const RANGE_DAYS: Record<string, number> = { '5d': 5, '1mo': 31, '3mo': 93, '6mo': 183, '1y': 365, '2y': 730, '5y': 1825, '10y': 3650 }
-
-function fakeFetch(services: FakeServices, log: string[] = []): typeof fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
-    const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status })
-
-    if (url.endsWith('/api/proxy/coinbase')) {
-      const { path, query } = JSON.parse(String(init?.body)) as { path: string; query: Record<string, string> }
-      log.push(`coinbase ${path}${query.starting_after ? ` after ${query.starting_after}` : ''}`)
-      const coinbase = services.coinbase
-      if (!coinbase) return json({ error: 'no service' }, 500)
-      if (coinbase.status && coinbase.status !== 200) return json({ errors: [{ message: 'Unauthorized' }] }, coinbase.status)
-      if (path === '/v2/accounts') {
-        const coinAccounts = coinbase.accounts.map((id) => ({ id, type: 'wallet', currency: { type: 'crypto' } }))
-        const fiat = (coinbase.fiatAccounts ?? []).map((id) => ({ id, type: 'fiat', currency: { code: 'USD', type: 'fiat' } }))
-        return json({ data: [...fiat, ...coinAccounts], pagination: {} })
-      }
-      const accountId = /accounts\/([^/]+)\/transactions/.exec(path)?.[1] ?? ''
-      const pages = coinbase.pages?.[accountId]
-      if (pages) {
-        const index = query.starting_after ? pages.findIndex((page) => page[page.length - 1]?.id === query.starting_after) + 1 : 0
-        const page = pages[index] ?? []
-        const next = index + 1 < pages.length ? page[page.length - 1]?.id : null
-        return json({ data: page, pagination: { next_starting_after: next } })
-      }
-      return json({ data: coinbase.records[accountId] ?? [], pagination: {} })
-    }
-
-    if (url.endsWith('/api/proxy/etherscan')) {
-      const { action } = JSON.parse(String(init?.body)) as { action: string }
-      log.push(`etherscan ${action}`)
-      const result = action === 'txlist' ? (services.etherscan?.normal ?? []) : action === 'tokentx' ? (services.etherscan?.tokens ?? []) : []
-      return json(result.length > 0 ? { status: '1', message: 'OK', result } : { status: '0', message: 'No transactions found', result: [] })
-    }
-
-    if (url.includes('/api/market/history')) {
-      const params = new URL(url).searchParams
-      const symbol = params.get('symbol') ?? ''
-      const range = params.get('range') ?? ''
-      log.push(`history ${symbol} ${range}`)
-      if (services.historyStatus) return json({ error: 'busy' }, services.historyStatus)
-      const candles = services.history?.[symbol]
-      if (!candles) return json({ error: 'not found' }, 404)
-      const from = addDays(todayISO(), -(RANGE_DAYS[range] ?? 5))
-      return json({ symbol, candles: candles.filter((c) => c.date >= from) })
-    }
-    return json({ error: 'unexpected' }, 404)
-  }) as typeof fetch
 }
 
 function setup() {
@@ -96,15 +30,24 @@ function setup() {
   const vault = useVaultStore()
   vault.payload = cryptoPayload({ assets: [cryptoAccount('w1', 'Sample exchange'), cryptoAccount('w2', 'Sample wallet')] })
   vault.status = VaultStatus.UNLOCKED
-  return { vault, crypto: useCryptoStore() }
+  return { vault, crypto: useCryptoStore(), sync: useSyncStore() }
+}
+
+const coinSource = (sync: ReturnType<typeof useSyncStore>) => sync.sources.find((source) => source.id === 'coins')
+
+/** Run one Sync and give what it did with the exchange records. */
+async function syncAll(fetchImpl: typeof fetch): Promise<ExchangeResult | null> {
+  const sync = useSyncStore()
+  await sync.start({ fetchImpl, delayMs: 0, retryDelayMs: 0 })
+  return sync.lastExchangeResult
 }
 
 beforeEach(() => {
-  ;(globalThis as WorkerGlobal).__FOLIO_WORKER_URL__ = 'https://worker.example'
+  setWorkerUrl(WORKER_URL)
 })
 
 afterEach(() => {
-  delete (globalThis as WorkerGlobal).__FOLIO_WORKER_URL__
+  setWorkerUrl(null)
 })
 
 describe('crypto store: accounts and connections', () => {
@@ -171,13 +114,13 @@ describe('crypto store: Coinbase sync', () => {
   }
 
   it('adds the records, builds the lots and values the account', async () => {
-    const { vault, crypto } = setup()
+    const { vault, crypto, sync } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-btc'], records }, history: {} }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: ['acc-btc'], records }, history: {} }))
 
     expect(result?.connections[0]).toMatchObject({ added: 2, duplicates: 0, error: null, accountName: 'Sample exchange' })
-    expect(crypto.state).toBe('done')
+    expect(sync.view).toBe('fresh')
     const payload = vault.payload!
     expect(payload.transactions.map((t) => t.externalId).sort()).toEqual(['coinbase:cb-1', 'coinbase:cb-2'])
     expect(payload.transactions.every((t) => t.importSource === ImportSource.COINBASE_SYNC && t.accountId === 'w1')).toBe(true)
@@ -187,7 +130,7 @@ describe('crypto store: Coinbase sync', () => {
     const account = payload.assets.find((a) => a.id === 'w1')!
     expect(account).toMatchObject({ currentBalance: 18000 })
     expect(payload.exchangeConnections[0]!.lastSyncedAt).not.toBeNull()
-    expect(payload.lastSyncedAt).toBe(result!.completedAt)
+    expect(payload.lastSyncedAt).toBe(payload.exchangeConnections[0]!.lastSyncedAt)
     expect(vault.isDirty).toBe(true)
   })
 
@@ -235,8 +178,8 @@ describe('crypto store: Coinbase sync', () => {
       ],
     ]
 
-    const fetchImpl = fakeFetch({ coinbase: { accounts: ['acc-btc'], records: {}, pages: { 'acc-btc': pages } } })
-    const result = await crypto.syncAll(fetchImpl)
+    const fetchImpl = fakeWorker({ coinbase: { accounts: ['acc-btc'], records: {}, pages: { 'acc-btc': pages } } })
+    const result = await syncAll(fetchImpl)
 
     expect(result?.connections[0]).toMatchObject({ added: 0, duplicates: 3, updated: 2 })
     expect(vault.payload!.exchangeConnections[0]).toMatchObject({ rulesVersion: COINBASE_RULES_VERSION })
@@ -247,7 +190,7 @@ describe('crypto store: Coinbase sync', () => {
     expect(txs).toHaveLength(3)
     expect(vault.payload!.closedLots[0]).toMatchObject({ costBasis: 10005, proceeds: 19992.5, realizedGainLoss: 9987.5 })
 
-    const second = await crypto.syncAll(fetchImpl)
+    const second = await syncAll(fetchImpl)
 
     expect(second?.connections[0]).toMatchObject({ added: 0, updated: 0 })
     expect(vault.payload!.transactions.find((t) => t.id === 'saved-buy')!.fees).toBe(10)
@@ -256,10 +199,10 @@ describe('crypto store: Coinbase sync', () => {
   it('skips records whose exchange ID is already in the file', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
-    const fetchImpl = fakeFetch({ coinbase: { accounts: ['acc-btc'], records } })
+    const fetchImpl = fakeWorker({ coinbase: { accounts: ['acc-btc'], records } })
 
-    await crypto.syncAll(fetchImpl)
-    const second = await crypto.syncAll(fetchImpl)
+    await syncAll(fetchImpl)
+    const second = await syncAll(fetchImpl)
 
     expect(second?.connections[0]).toMatchObject({ added: 0 })
     expect(vault.payload!.transactions).toHaveLength(2)
@@ -269,10 +212,10 @@ describe('crypto store: Coinbase sync', () => {
   it('adds only the new record when the exchange has one more', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
-    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-btc'], records } }))
+    await syncAll(fakeWorker({ coinbase: { accounts: ['acc-btc'], records } }))
 
     const more = { 'acc-btc': [coinbaseRecord('cb-3', 'staking_reward', 'BTC', '0.001', '60.00', '2024-05-01T12:00:00Z'), ...records['acc-btc']!] }
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-btc'], records: more } }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: ['acc-btc'], records: more } }))
 
     expect(result?.connections[0]).toMatchObject({ added: 1, duplicates: 2 })
     expect(vault.payload!.dividends.map((d) => d.incomeType)).toEqual([TransactionType.Staking])
@@ -295,7 +238,7 @@ describe('crypto store: Coinbase sync', () => {
       ],
     }
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, history }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records }, history }))
 
     expect(result?.connections[0]).toMatchObject({ added: 2, withoutPrice: 0 })
     expect(vault.payload!.transactions.map((t) => [t.symbol, t.price])).toEqual([
@@ -306,14 +249,14 @@ describe('crypto store: Coinbase sync', () => {
   })
 
   it('reports a refused key and keeps the file as it was', async () => {
-    const { vault, crypto } = setup()
+    const { vault, crypto, sync } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: [], records: {}, status: 401 } }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: [], records: {}, status: 401 } }))
 
     expect(result?.connections[0]!.error).toContain('401')
-    expect(crypto.state).toBe('error')
-    expect(crypto.lastError).toContain('401')
+    expect(sync.view).toBe('failed')
+    expect(sync.failedSources).toMatchObject([{ label: 'Coinbase', error: expect.stringContaining('401') }])
     expect(vault.payload!.transactions).toEqual([])
     expect(vault.payload!.exchangeConnections[0]!.lastSyncedAt).toBeNull()
     expect(vault.payload!.lastSyncedAt).toBeNull()
@@ -325,35 +268,35 @@ describe('crypto store: Coinbase sync', () => {
     vault.payload!.lastSyncSummary = { ...imported }
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
 
-    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-btc'], records }, history: {} }))
+    await syncAll(fakeWorker({ coinbase: { accounts: ['acc-btc'], records }, history: {} }))
 
     expect(vault.payload!.lastSyncSummary).toEqual(imported)
   })
 
   it('does nothing without a connection', async () => {
-    const { crypto } = setup()
+    const { sync } = setup()
 
-    expect(await crypto.syncAll(fakeFetch({}))).toBeNull()
-    expect(crypto.lastError).toContain('Add a Coinbase or Etherscan connection')
+    expect(await syncAll(fakeWorker({}))).toBeNull()
+    expect(sync.view).toBe('empty')
   })
 
   it('does nothing when the file is locked', async () => {
     setActivePinia(createPinia())
 
-    expect(await useCryptoStore().syncAll(fakeFetch({}))).toBeNull()
+    expect(await syncAll(fakeWorker({}))).toBeNull()
   })
 
   it('sends every request through the Worker', async () => {
     const { crypto } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
     const urls: string[] = []
-    const inner = fakeFetch({ coinbase: { accounts: ['acc-btc'], records } })
+    const inner = fakeWorker({ coinbase: { accounts: ['acc-btc'], records } })
     const spy = (async (input: RequestInfo | URL, init?: RequestInit) => {
       urls.push(String(input))
       return inner(input, init)
     }) as typeof fetch
 
-    await crypto.syncAll(spy)
+    await syncAll(spy)
 
     expect(urls.length).toBeGreaterThan(0)
     expect(urls.every((u) => u.startsWith('https://worker.example/api/'))).toBe(true)
@@ -383,7 +326,7 @@ describe('crypto store: Etherscan sync and transfers between wallets', () => {
     const { vault, crypto } = setup()
     crypto.addEtherscanConnection({ accountId: 'w2', apiKey: 'madeupkey', address: ADDRESS })
 
-    const result = await crypto.syncAll(fakeFetch({ etherscan: { normal: [etherscanTx] }, history }))
+    const result = await syncAll(fakeWorker({ etherscan: { normal: [etherscanTx] }, history }))
 
     expect(result?.connections[0]).toMatchObject({ added: 1, withoutPrice: 0, error: null })
     const tx = vault.payload!.transactions[0]!
@@ -404,7 +347,7 @@ describe('crypto store: Etherscan sync and transfers between wallets', () => {
       ],
     }
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['acc-eth'], records }, etherscan: { normal: [etherscanTx] }, history }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: ['acc-eth'], records }, etherscan: { normal: [etherscanTx] }, history }))
 
     expect(result?.transfersLinked).toBe(1)
     const payload = vault.payload!
@@ -417,23 +360,23 @@ describe('crypto store: Etherscan sync and transfers between wallets', () => {
   })
 
   it('still syncs the other connections when one fails', async () => {
-    const { vault, crypto } = setup()
+    const { vault, crypto, sync } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
     crypto.addEtherscanConnection({ accountId: 'w2', apiKey: 'madeupkey', address: ADDRESS })
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: [], records: {}, status: 403 }, etherscan: { normal: [etherscanTx] }, history }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: [], records: {}, status: 403 }, etherscan: { normal: [etherscanTx] }, history }))
 
     expect(result?.connections.map((r) => Boolean(r.error))).toEqual([true, false])
     expect(vault.payload!.transactions).toHaveLength(1)
-    expect(crypto.state).toBe('error')
-    expect(vault.payload!.lastSyncedAt).toBe(result!.completedAt)
+    expect(sync.view).toBe('failed')
+    expect(vault.payload!.lastSyncedAt).toBe(vault.payload!.exchangeConnections[1]!.lastSyncedAt)
   })
 
   it('lists the coins that Yahoo does not know', async () => {
     const { crypto } = setup()
     crypto.addEtherscanConnection({ accountId: 'w2', apiKey: 'madeupkey', address: ADDRESS })
 
-    const result = await crypto.syncAll(fakeFetch({ etherscan: { normal: [etherscanTx] }, history: {} }))
+    const result = await syncAll(fakeWorker({ etherscan: { normal: [etherscanTx] }, history: {} }))
 
     expect(result?.unlistedCoins).toEqual(['ETH'])
     expect(result?.connections[0]).toMatchObject({ withoutPrice: 1 })
@@ -464,11 +407,11 @@ describe('crypto store: prices and worthless coins', () => {
   }
 
   it('saves Yahoo daily closes and values the Position at the newest one', async () => {
-    const { vault, crypto } = withBitcoin()
+    const { vault, crypto, sync } = withBitcoin()
 
-    const unlisted = await crypto.refreshPrices(fakeFetch({ history: { 'BTC-USD': [{ date: todayISO(), close: 250 }] } }))
+    await syncAll(fakeWorker({ history: { 'BTC-USD': [{ date: todayISO(), close: 250 }] } }))
 
-    expect(unlisted).toEqual([])
+    expect(coinSource(sync)).toMatchObject({ read: 1, unlisted: [], failed: [] })
     expect(vault.payload!.priceHistory['BTC-USD']).toEqual([{ date: todayISO(), close: 250 }])
     expect(vault.payload!.positions[0]).toMatchObject({ symbol: 'BTC', currentPrice: 250, marketValue: 500 })
     expect(crypto.coins[0]).toMatchObject({ symbol: 'BTC', quantity: 2, marketValue: 500 })
@@ -476,38 +419,27 @@ describe('crypto store: prices and worthless coins', () => {
   })
 
   it('names a coin that Yahoo does not list, and keeps the price of the own trades', async () => {
-    const { vault, crypto } = withBitcoin()
+    const { vault, sync } = withBitcoin()
 
-    const unlisted = await crypto.refreshPrices(fakeFetch({ history: {} }))
+    await syncAll(fakeWorker({ history: {} }))
 
-    expect(unlisted).toEqual(['BTC'])
+    expect(coinSource(sync)).toMatchObject({ state: 'done', unlisted: ['BTC'] })
     expect(vault.payload!.positions[0]).toMatchObject({ currentPrice: 100, marketValue: 200 })
-    expect(crypto.priceState).toBe('done')
   })
 
   it('shows "price is old" for a coin whose newest price is older than a week', async () => {
     const { vault, crypto } = withBitcoin()
     // A Yahoo point that is newer than the own trade (2024-01-01) wins, and it is far older than a week.
     vault.payload!.priceHistory['BTC-USD'] = [{ date: '2024-06-01', close: 7000 }]
+    recalculateDerivedDataFromTransactions(vault.payload!)
 
-    expect(crypto.coins).toEqual([])
-    await crypto.refreshPrices(fakeFetch({ history: {} }))
+    await syncAll(fakeWorker({ history: {} }))
 
     expect(crypto.coins[0]!.price).toMatchObject({ price: 7000, isOld: true, asOf: '2024-06-01', source: 'yahoo' })
     expect(crypto.coins[0]!.marketValue).toBe(14000)
   })
 
-  it('does not fetch a coin whose price is from today', async () => {
-    const { vault, crypto } = withBitcoin()
-    vault.payload!.priceHistory['BTC-USD'] = [{ date: todayISO(), close: 5 }]
-    const log: string[] = []
-
-    await crypto.refreshPrices(fakeFetch({ history: {} }, log))
-
-    expect(log).toEqual([])
-  })
-
-  it('changes nothing in a stock account and sets no Sync time', async () => {
+  it('changes nothing in a stock account when a coin is marked worthless', () => {
     const { vault, crypto } = setup()
     vault.payload = stockPayload([buy(10, 100, '2024-01-05')], { assets: [stockAccount(), cryptoAccount('w1')] })
     recalculateDerivedDataFromTransactions(vault.payload)
@@ -515,7 +447,6 @@ describe('crypto store: prices and worthless coins', () => {
     const stockSide = () => JSON.stringify([vault.payload!.positions, vault.payload!.taxLots, vault.payload!.assets[0]])
     const before = stockSide()
 
-    await crypto.refreshPrices(fakeFetch({ history: {} }))
     crypto.setWorthless('DOGE', true)
 
     expect(stockSide()).toBe(before)
@@ -535,21 +466,14 @@ describe('crypto store: prices and worthless coins', () => {
     expect(vault.payload!.worthlessCoins).toEqual([])
     expect(vault.payload!.positions[0]).toMatchObject({ marketValue: 200 })
   })
-
-  it('picks a longer history range for an older coin', () => {
-    expect(historyRangeFor(3)).toBe('5d')
-    expect(historyRangeFor(30)).toBe('1mo')
-    expect(historyRangeFor(400)).toBe('2y')
-    expect(historyRangeFor(5000)).toBe('10y')
-  })
 })
 
 describe('crypto store: report and warnings', () => {
   it('builds the tax report of a year from the saved lots', async () => {
     const { crypto } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
-    await crypto.syncAll(
-      fakeFetch({
+    await syncAll(
+      fakeWorker({
         coinbase: {
           accounts: ['a'],
           records: {
@@ -574,8 +498,8 @@ describe('crypto store: report and warnings', () => {
     const { crypto } = setup()
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
 
-    await crypto.syncAll(
-      fakeFetch({ coinbase: { accounts: ['a'], records: { a: [coinbaseRecord('1', 'sell', 'BTC', '-1', '-30000.00', '2024-04-01T12:00:00Z')] } } }),
+    await syncAll(
+      fakeWorker({ coinbase: { accounts: ['a'], records: { a: [coinbaseRecord('1', 'sell', 'BTC', '-1', '-30000.00', '2024-04-01T12:00:00Z')] } } }),
     )
 
     expect(crypto.warnings).toHaveLength(1)
@@ -598,7 +522,7 @@ describe('crypto store: first Sync reaches back to the oldest record', () => {
     const log: string[] = []
     const records = { a: [coinbaseRecord('r1', 'staking_reward', 'ETH', '0.001', '0.00', '2024-03-10T12:00:00Z')] }
 
-    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, history }, log))
+    await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records }, history }, log))
 
     const ranges = log.filter((l) => l.startsWith('history ETH-USD')).map((l) => l.split(' ')[2])
     expect(ranges.length).toBeGreaterThan(0)
@@ -613,7 +537,7 @@ describe('crypto store: first Sync reaches back to the oldest record', () => {
     const log: string[] = []
     const records = { a: [coinbaseRecord('r1', 'staking_reward', 'ETH', '0.001', '0.00', '2024-03-10T12:00:00Z')] }
 
-    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, history }, log))
+    await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records }, history }, log))
 
     expect(log.some((l) => l.startsWith('history ETH-USD') && !l.endsWith(' 5d') && !l.endsWith(' 1mo'))).toBe(true)
     expect(vault.payload!.transactions[0]!.price).toBe(2000)
@@ -635,7 +559,7 @@ describe('crypto store: first Sync reaches back to the oldest record', () => {
       blockNumber: '19400000',
     }
 
-    const result = await crypto.syncAll(fakeFetch({ etherscan: { normal: [tx] }, history }))
+    const result = await syncAll(fakeWorker({ etherscan: { normal: [tx] }, history }))
 
     expect(result?.connections[0]).toMatchObject({ withoutPrice: 0 })
     expect(vault.payload!.transactions[0]!.price).toBe(2000)
@@ -666,20 +590,19 @@ describe('crypto store: price errors are not "unlisted"', () => {
   }
 
   it('reports a rate limit as a failure to read, not as a coin Yahoo does not list', async () => {
-    const { crypto } = withBitcoin()
+    const { sync } = withBitcoin()
 
-    const unlisted = await crypto.refreshPrices(fakeFetch({ historyStatus: 429 }))
+    await syncAll(fakeWorker({ historyStatus: 429 }))
 
-    expect(unlisted).toEqual([])
-    expect(crypto.lastError).toContain('Could not read the price of BTC')
-    expect(crypto.priceState).toBe('error')
+    expect(coinSource(sync)).toMatchObject({ state: 'failed', unlisted: [], failed: ['BTC'] })
   })
 
   it('still lists a coin that Yahoo answers 404 for as unlisted', async () => {
-    const { crypto } = withBitcoin()
+    const { sync } = withBitcoin()
 
-    expect(await crypto.refreshPrices(fakeFetch({ history: {} }))).toEqual(['BTC'])
-    expect(crypto.lastError).toBeNull()
+    await syncAll(fakeWorker({ history: {} }))
+
+    expect(coinSource(sync)).toMatchObject({ state: 'done', unlisted: ['BTC'] })
   })
 
   it('names the coins whose price failed in the Sync result', async () => {
@@ -687,7 +610,7 @@ describe('crypto store: price errors are not "unlisted"', () => {
     crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
     const records = { a: [coinbaseRecord('r1', 'buy', 'BTC', '1', '100.00', '2024-03-01T12:00:00Z')] }
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, historyStatus: 503 }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records }, historyStatus: 503 }))
 
     expect(result?.priceFailedCoins).toEqual(['BTC'])
     expect(result?.unlistedCoins).toEqual([])
@@ -704,11 +627,11 @@ describe('crypto store: price errors are not "unlisted"', () => {
       ],
     }
 
-    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, historyStatus: 429 }))
+    await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records }, historyStatus: 429 }))
     expect(vault.payload!.transactions[0]!.price).toBe(0)
     expect(vault.payload!.dividends[0]!.amount).toBe(0)
 
-    const second = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, history }))
+    const second = await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records }, history }))
 
     expect(second?.connections[0]).toMatchObject({ added: 0 })
     expect(vault.payload!.transactions).toHaveLength(1)
@@ -726,9 +649,9 @@ describe('crypto store: price errors are not "unlisted"', () => {
         { date: '2024-03-10', close: 2000 },
       ],
     }
-    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records }, historyStatus: 503 }))
+    await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records }, historyStatus: 503 }))
 
-    await crypto.refreshPrices(fakeFetch({ history }))
+    await syncAll(fakeWorker({ history }))
 
     expect(vault.payload!.transactions[0]!.price).toBe(2000)
   })
@@ -742,7 +665,7 @@ describe('crypto store: start date, fiat wallets and look-alike tokens', () => {
       a: [coinbaseRecord('r2', 'buy', 'BTC', '1', '200.00', '2024-04-02T12:00:00Z'), coinbaseRecord('r1', 'buy', 'BTC', '1', '100.00', '2024-03-02T12:00:00Z')],
     }
 
-    const result = await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['a'], records } }))
+    const result = await syncAll(fakeWorker({ coinbase: { accounts: ['a'], records } }))
 
     expect(result?.connections[0]).toMatchObject({ added: 1, skipped: { 'before start date': 1 } })
     expect(vault.payload!.transactions.map((t) => t.externalId)).toEqual(['coinbase:r2'])
@@ -767,7 +690,7 @@ describe('crypto store: start date, fiat wallets and look-alike tokens', () => {
       btc: [coinbaseRecord('b1', 'buy', 'BTC', '1', '100.00', '2024-03-01T12:00:00Z')],
     }
 
-    await crypto.syncAll(fakeFetch({ coinbase: { accounts: ['btc'], fiatAccounts: ['usd'], records } }))
+    await syncAll(fakeWorker({ coinbase: { accounts: ['btc'], fiatAccounts: ['usd'], records } }))
 
     expect(vault.payload!.transactions.map((t) => t.symbol)).toEqual(['BTC'])
     expect(vault.payload!.closedLots).toEqual([])
@@ -789,7 +712,7 @@ describe('crypto store: start date, fiat wallets and look-alike tokens', () => {
       blockNumber: '19400001',
     }
 
-    const result = await crypto.syncAll(fakeFetch({ etherscan: { tokens: [fake] } }))
+    const result = await syncAll(fakeWorker({ etherscan: { tokens: [fake] } }))
 
     expect(result?.connections[0]).toMatchObject({ added: 0, skipped: { 'lookalike token': 1 } })
     expect(vault.payload!.transactions).toEqual([])
@@ -825,8 +748,8 @@ describe('crypto store: transfer pairs and unlinking', () => {
     const ctx = setup()
     ctx.crypto.addCoinbaseConnection({ accountId: 'w1', keyName: 'organizations/o/apiKeys/k', privateKey: PRIVATE_KEY })
     ctx.crypto.addEtherscanConnection({ accountId: 'w2', apiKey: 'madeupkey', address: ADDRESS })
-    const fetchImpl = fakeFetch({ coinbase: { accounts: ['acc-eth'], records }, etherscan: { normal: [etherscanTx] }, history })
-    await ctx.crypto.syncAll(fetchImpl)
+    const fetchImpl = fakeWorker({ coinbase: { accounts: ['acc-eth'], records }, etherscan: { normal: [etherscanTx] }, history })
+    await syncAll(fetchImpl)
     return { ...ctx, fetchImpl }
   }
 
@@ -853,7 +776,7 @@ describe('crypto store: transfer pairs and unlinking', () => {
     const { vault, crypto, fetchImpl } = await paired()
     crypto.unlinkTransfer(crypto.transferPairs[0]!.linkId)
 
-    const second = await crypto.syncAll(fetchImpl)
+    const second = await syncAll(fetchImpl)
 
     expect(second?.transfersLinked).toBe(0)
     expect(crypto.transferPairs).toEqual([])
@@ -894,7 +817,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection(KEY)
 
-    const result = await crypto.syncAll(fakeFetch(services()))
+    const result = await syncAll(fakeWorker(services()))
 
     expect(result?.connections[0]).toMatchObject({ added: 5, uncategorized: 1, error: null })
     expect(result?.connections[0]!.skipped).toEqual({ 'transfer between own Coinbase accounts': 2 })
@@ -911,7 +834,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
   it('lets the user make an uncategorized record income, priced from Yahoo', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection(KEY)
-    await crypto.syncAll(fakeFetch(services()))
+    await syncAll(fakeWorker(services()))
     const mystery = crypto.uncategorizedRecords[0]!
 
     crypto.categorizeRecord(mystery.id, TransactionType.Staking)
@@ -927,7 +850,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
     crypto.addCoinbaseConnection(KEY)
     const extra = services()
     extra.coinbase!.records['acc-btc']!.unshift(coinbaseRecord('gone', 'tx', 'BTC', '-0.001', '-30.00', '2024-03-06T12:00:00Z'))
-    await crypto.syncAll(fakeFetch(extra))
+    await syncAll(fakeWorker(extra))
     const [incoming, outgoing] = [...crypto.uncategorizedRecords].sort((a, b) => a.date.localeCompare(b.date))
 
     expect(() => crypto.categorizeRecord(outgoing!.id, TransactionType.Earn)).toThrow('coins that arrived')
@@ -940,7 +863,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
   it('lets the user change a checked record again, back to a transfer too', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection(KEY)
-    await crypto.syncAll(fakeFetch(services()))
+    await syncAll(fakeWorker(services()))
     const mystery = crypto.uncategorizedRecords[0]!
     crypto.categorizeRecord(mystery.id, TransactionType.Staking)
     expect(crypto.checkedRecords.map((r) => [r.id, r.category])).toEqual([[mystery.id, TransactionType.Staking]])
@@ -958,7 +881,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
   it('refuses a record that Sync did not mark uncategorized', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection(KEY)
-    await crypto.syncAll(fakeFetch(services()))
+    await syncAll(fakeWorker(services()))
     const other = vault.payload!.transactions.find((t) => t.uncategorized === undefined)!
 
     expect(() => crypto.categorizeRecord(other.id, 'transfer')).toThrow('Record not found.')
@@ -967,7 +890,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
   it('unlinks the other leg when a linked record becomes income', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection(KEY)
-    await crypto.syncAll(fakeFetch(services()))
+    await syncAll(fakeWorker(services()))
     const mystery = crypto.uncategorizedRecords[0]!
     vault.mutatePayload((p) => {
       const tx = p.transactions.find((t) => t.id === mystery.id)!
@@ -984,7 +907,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
   it('keeps a link undone for income undone, so a later Sync does not pair the record again', async () => {
     const { vault, crypto } = setup()
     crypto.addCoinbaseConnection(KEY)
-    await crypto.syncAll(fakeFetch(services()))
+    await syncAll(fakeWorker(services()))
     const mystery = crypto.uncategorizedRecords[0]!
     vault.mutatePayload((p) => {
       const tx = p.transactions.find((t) => t.id === mystery.id)!
@@ -1006,7 +929,7 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
       })
     })
 
-    await crypto.syncAll(fakeFetch(services()))
+    await syncAll(fakeWorker(services()))
 
     expect(vault.payload!.transactions.find((t) => t.id === mystery.id)!.linkId).toBe(`unlinked:${mystery.id}`)
     expect(vault.payload!.transactions.find((t) => t.id === 'free-out')!.linkId).toBeNull()
@@ -1018,10 +941,10 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
     const first = services()
     const pendingIn = { ...first.coinbase!.records['acc-pol']![0]!, status: 'pending' }
     first.coinbase!.records['acc-pol'] = [pendingIn]
-    await crypto.syncAll(fakeFetch(first))
+    await syncAll(fakeWorker(first))
     expect(vault.payload!.positions.find((p) => p.symbol === 'MATIC')).toBeUndefined()
 
-    await crypto.syncAll(fakeFetch(services()))
+    await syncAll(fakeWorker(services()))
 
     const legs = vault.payload!.transactions.filter((t) => t.externalId === 'coinbase:mig-out' || t.externalId === 'coinbase:mig-in')
     expect(legs.map((t) => t.linkId)).toEqual(['coinbase-migration:mig-out', 'coinbase-migration:mig-out'])
@@ -1056,14 +979,14 @@ describe('crypto store: Coinbase tx, transfer and asset_migration records', () =
     const fake = { coinbase: { accounts: ['acc-btc'], records: {}, pages: { 'acc-btc': [old, older] } } }
     const log: string[] = []
 
-    const first = await crypto.syncAll(fakeFetch(fake, log))
+    const first = await syncAll(fakeWorker(fake, log))
 
     expect(first?.connections[0]).toMatchObject({ added: 1, uncategorized: 1 })
     expect(log.filter((l) => l.includes('/transactions'))).toHaveLength(2)
     expect(vault.payload!.exchangeConnections[0]).toMatchObject({ rulesVersion: expect.any(Number) })
 
     const log2: string[] = []
-    await crypto.syncAll(fakeFetch(fake, log2))
+    await syncAll(fakeWorker(fake, log2))
     expect(log2.filter((l) => l.includes('/transactions'))).toHaveLength(1)
   })
 })

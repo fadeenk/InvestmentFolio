@@ -6,10 +6,12 @@ import NetWorthPage from '~/pages/net-worth/index.vue'
 import UpdateBalancesPage from '~/pages/net-worth/update.vue'
 import { useDataStore } from '~/stores/data.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
+import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, AssetKind, Bank, CostBasisMethod, DateFormat, Metal, Theme, TimeRange, WeightUnit } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
 import { todayISO } from '~/utils/netWorth'
+import { WORKER_URL, fakeWorker, setWorkerUrl } from '../../helpers/worker'
 
 function createPayload(): VaultPayload {
   return {
@@ -516,23 +518,14 @@ describe('net worth page: precious metals', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     seed()
-    ;(globalThis as typeof globalThis & { __FOLIO_WORKER_URL__?: string }).__FOLIO_WORKER_URL__ = 'https://worker.example'
+    setWorkerUrl(WORKER_URL)
   })
 
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
-    vi.unstubAllGlobals()
-    delete (globalThis as typeof globalThis & { __FOLIO_WORKER_URL__?: string }).__FOLIO_WORKER_URL__
+    setWorkerUrl(null)
   })
-
-  function answerWith(close: number) {
-    const fetchMock = vi.fn(
-      async (_input: RequestInfo | URL) => new Response(JSON.stringify({ symbol: 'GC=F', candles: [{ date: todayISO(), close }] }), { status: 200 }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-    return fetchMock
-  }
 
   it('shows no price line when the file holds no metal', () => {
     wrapper = mount(NetWorthPage, { global: { stubs } })
@@ -540,8 +533,7 @@ describe('net worth page: precious metals', () => {
     expect(wrapper.find('[data-testid="metal-prices"]').exists()).toBe(false)
   })
 
-  it('counts a weighed Asset at the saved price and shows the price line', () => {
-    const fetchMock = answerWith(2200)
+  it('counts a weighed Asset at the saved price and shows the price line, with no button', () => {
     useNetWorthStore().addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample bar', metal: GOLD })
     useVaultStore().payload!.priceHistory['GC=F'] = [{ date: todayISO(), close: 2100 }]
 
@@ -549,53 +541,19 @@ describe('net worth page: precious metals', () => {
 
     // 85,000 + 1.99 troy ounces × 2,100
     expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$89,179.00')
-    const line = wrapper.find('[data-testid="metal-prices"]')
-    expect(line.text()).toContain('newest close')
-    expect(line.text()).toContain('Refresh metal prices')
-    // The price is from today, so the page does not ask on its own.
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="metal-prices"]').text()).toContain('Gold prices from Yahoo, newest close')
+    expect(wrapper.findAll('button').filter((b) => /refresh|sync/i.test(b.text()))).toEqual([])
   })
 
-  it('reads the prices on demand and prices the Asset again', async () => {
-    const fetchMock = answerWith(2200)
+  it('points to Sync when a held metal has no price, and prices the Asset after a Sync', async () => {
     useNetWorthStore().addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample bar', metal: GOLD })
-    useVaultStore().payload!.priceHistory['GC=F'] = [{ date: todayISO(), close: 2100 }]
     wrapper = mount(NetWorthPage, { global: { stubs } })
+    expect(wrapper.find('[data-testid="metal-prices"]').text()).toBe('No gold price yet. Press Sync to read it.')
 
-    await buttonLabelled(wrapper, 'Refresh metal prices').trigger('click')
-    await flushPromises()
+    await useSyncStore().start({ fetchImpl: fakeWorker({ history: { 'GC=F': [{ date: todayISO(), close: 2200 }] } }), retryDelayMs: 0 })
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(String(fetchMock.mock.calls[0]![0])).toContain('/api/market/history?symbol=GC%3DF')
     // 85,000 + 1.99 × 2,200
     expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$89,378.00')
-  })
-
-  it('reads the prices when the page opens and none are saved', async () => {
-    const fetchMock = answerWith(2200)
-    useNetWorthStore().addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample bar', metal: GOLD })
-
-    wrapper = mount(NetWorthPage, { global: { stubs } })
-    await flushPromises()
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$89,378.00')
-  })
-
-  it('shows a notice when the prices cannot be read, and keeps the saved ones', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('{}', { status: 429 })),
-    )
-    useNetWorthStore().addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample bar', metal: GOLD })
-    useVaultStore().payload!.priceHistory['GC=F'] = [{ date: todayISO(), close: 2100 }]
-    wrapper = mount(NetWorthPage, { global: { stubs } })
-
-    await buttonLabelled(wrapper, 'Refresh metal prices').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="metal-prices"] [role="alert"]').text()).toContain('Could not read the Gold price')
-    expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$89,179.00')
   })
 })
 

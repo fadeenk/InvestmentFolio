@@ -1,22 +1,8 @@
 <script setup lang="ts">
+import { NAV_ITEMS, isActiveRoute } from '~/utils/navigation'
 import { useRoute } from '#imports'
 
 const route = useRoute()
-
-const navItems = [
-  { label: 'Net worth', icon: 'i-lucide-landmark', to: '/net-worth' },
-  { label: 'Allocation', icon: 'i-lucide-pie-chart', to: '/allocation' },
-  { label: 'Investments', icon: 'i-lucide-chart-line', to: '/dashboard' },
-  { label: 'Positions', icon: 'i-lucide-bar-chart-3', to: '/positions' },
-  { label: 'Transactions', icon: 'i-lucide-arrow-left-right', to: '/transactions' },
-  { label: 'Income', icon: 'i-lucide-trending-up', to: '/income' },
-  { label: 'Crypto', icon: 'i-lucide-bitcoin', to: '/crypto' },
-  { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
-]
-
-function isActive(to: string): boolean {
-  return route.path === to || route.path.startsWith(to + '/')
-}
 </script>
 
 <template>
@@ -33,7 +19,7 @@ function isActive(to: string): boolean {
           'hover:bg-(--ui-bg-elevated)',
         ]"
       >
-        <div v-if="isActive('/')" class="absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r bg-[var(--color-accent)]" />
+        <div v-if="route.path === '/'" class="absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r bg-[var(--color-accent)]" />
         <UIcon name="i-lucide-vault" class="h-4 w-4 shrink-0" />
         <span class="text-sm font-bold whitespace-nowrap text-[var(--ui-text)] opacity-0 transition-opacity duration-200 group-hover:opacity-100">iFolio</span>
       </NuxtLink>
@@ -42,14 +28,14 @@ function isActive(to: string): boolean {
     <!-- Navigation -->
     <nav class="flex flex-col gap-1 p-2">
       <NuxtLink
-        v-for="item in navItems"
+        v-for="item in NAV_ITEMS"
         :key="item.to"
         :to="item.to"
         class="relative flex items-center gap-3 rounded-sm px-3 py-2 text-sm transition-colors duration-150 hover:bg-(--ui-bg-elevated)"
-        :class="isActive(item.to) ? 'text-[var(--color-accent-text)]' : 'text-(--ui-text-muted)'"
+        :class="isActiveRoute(route.path, item.to) ? 'text-[var(--color-accent-text)]' : 'text-(--ui-text-muted)'"
       >
         <!-- Active indicator bar -->
-        <div v-if="isActive(item.to)" class="absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r bg-[var(--color-accent)]" />
+        <div v-if="isActiveRoute(route.path, item.to)" class="absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r bg-[var(--color-accent)]" />
         <UIcon :name="item.icon" class="h-4 w-4 shrink-0" />
         <span class="whitespace-nowrap opacity-0 transition-opacity duration-200 group-hover:opacity-100">{{ item.label }}</span>
       </NuxtLink>

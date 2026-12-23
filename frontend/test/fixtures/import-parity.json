@@ -1,0 +1,2480 @@
+{
+  "schwab": {
+    "transactions": [
+      {
+        "id": "tx-0",
+        "externalId": null,
+        "accountId": "a",
+        "assetType": "Stock",
+        "symbol": "",
+        "description": "SAMPLE COMPANY",
+        "quantity": null,
+        "price": 5000,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "DEPOSIT",
+        "date": "2026-01-05"
+      },
+      {
+        "id": "tx-1",
+        "externalId": null,
+        "accountId": "a",
+        "assetType": "Stock",
+        "symbol": "ABCD",
+        "description": "SAMPLE COMPANY",
+        "quantity": 10,
+        "price": 100,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "Buy",
+        "date": "2026-01-06"
+      },
+      {
+        "id": "tx-2",
+        "externalId": null,
+        "accountId": "a",
+        "assetType": "Stock",
+        "symbol": "ABCD",
+        "description": "SAMPLE COMPANY",
+        "quantity": 5,
+        "price": 110,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "Buy",
+        "date": "2026-02-02"
+      },
+      {
+        "id": "tx-3",
+        "externalId": null,
+        "accountId": "other",
+        "assetType": "Stock",
+        "symbol": "WXYZ",
+        "description": "SAMPLE COMPANY",
+        "quantity": 3,
+        "price": 20,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "Buy",
+        "date": "2026-02-03"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "Sell",
+        "assetType": "Stock",
+        "symbol": "ABCD",
+        "description": "SAMPLE COMPANY",
+        "quantity": 12,
+        "price": 120,
+        "date": "2026-02-09",
+        "fees": 0.1,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-4"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "Dividend",
+        "assetType": "Stock",
+        "symbol": "ABCD",
+        "description": "SAMPLE COMPANY",
+        "quantity": null,
+        "price": 4.2,
+        "date": "2026-02-10",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-5"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "Dividend",
+        "assetType": "Stock",
+        "symbol": "ABCD",
+        "description": "SAMPLE COMPANY",
+        "quantity": null,
+        "price": 4.2,
+        "date": "2026-02-10",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-6"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "Interest",
+        "assetType": "Stock",
+        "symbol": "",
+        "description": "SAMPLE INTEREST",
+        "quantity": null,
+        "price": 1.15,
+        "date": "2026-02-11",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-7"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "Buy",
+        "assetType": "Stock",
+        "symbol": "WXYZ",
+        "description": "SAMPLE HOLDINGS",
+        "quantity": 8,
+        "price": 25,
+        "date": "2026-02-12",
+        "fees": 0.05,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-8"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "Buy",
+        "assetType": "Cash Equivalent",
+        "symbol": "912797ZZ9",
+        "description": "US TREASURY BILL26 U S T BILL DUE 07/01/26",
+        "quantity": 2000,
+        "price": 0.98,
+        "date": "2026-02-16",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-9"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "Sell",
+        "assetType": "Cash Equivalent",
+        "symbol": "912797ZZ9",
+        "description": "US TREASURY BILXXX**MATURED**",
+        "quantity": 2000,
+        "price": 1,
+        "date": "2026-07-01",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-10"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "TRANSFER_IN",
+        "assetType": "Stock",
+        "symbol": "ABCD",
+        "description": "SAMPLE COMPANY",
+        "quantity": 40,
+        "price": 0,
+        "date": "2026-07-02",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "securityTransfer": {
+          "sameShares": null,
+          "costBasis": null,
+          "acquiredOn": null
+        },
+        "id": "tx-11"
+      },
+      {
+        "externalId": null,
+        "accountId": "a",
+        "type": "TRANSFER_IN",
+        "assetType": "Stock",
+        "symbol": "",
+        "description": "SAMPLE CASH",
+        "quantity": null,
+        "price": 75,
+        "date": "2026-07-03",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-12"
+      }
+    ],
+    "positions": [
+      {
+        "id": "pos-a-ABCD",
+        "accountId": "a",
+        "symbol": "ABCD",
+        "assetType": "Stock",
+        "quantity": 43,
+        "avgCost": 110,
+        "costBasis": 330,
+        "costMissingQuantity": 40,
+        "currentPrice": 149.75,
+        "pricedOn": "2026-07-23",
+        "marketValue": 6439.25,
+        "unrealizedGainLoss": 119.25,
+        "unrealizedGainLossPct": 36.14,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      },
+      {
+        "id": "pos-other-WXYZ",
+        "accountId": "other",
+        "symbol": "WXYZ",
+        "assetType": "Stock",
+        "quantity": 3,
+        "avgCost": 20,
+        "costBasis": 60,
+        "currentPrice": 20,
+        "marketValue": 60,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      },
+      {
+        "id": "pos-a-WXYZ",
+        "accountId": "a",
+        "symbol": "WXYZ",
+        "assetType": "Stock",
+        "quantity": 8,
+        "avgCost": 25.01,
+        "costBasis": 200.05,
+        "currentPrice": 25.01,
+        "marketValue": 200.05,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      }
+    ],
+    "taxLots": [
+      {
+        "id": "lot of tx-1",
+        "accountId": "a",
+        "symbol": "ABCD",
+        "openingTransactionId": "tx-1",
+        "acquiredDate": "2026-01-06",
+        "acquiredPrice": 100,
+        "originalQuantity": 10,
+        "remainingQuantity": 0,
+        "costBasis": 0,
+        "currentValue": 0,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 350,
+        "isLongTerm": false,
+        "isOpen": false,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 0
+      },
+      {
+        "id": "lot of tx-2",
+        "accountId": "a",
+        "symbol": "ABCD",
+        "openingTransactionId": "tx-2",
+        "acquiredDate": "2026-02-02",
+        "acquiredPrice": 110,
+        "originalQuantity": 5,
+        "remainingQuantity": 3,
+        "costBasis": 330,
+        "currentValue": 449.25,
+        "unrealizedGainLoss": 119.25,
+        "unrealizedGainLossPct": 36.14,
+        "daysHeld": 323,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 330
+      },
+      {
+        "id": "lot of tx-11",
+        "accountId": "a",
+        "symbol": "ABCD",
+        "openingTransactionId": "tx-11",
+        "acquiredDate": "2026-07-02",
+        "acquiredPrice": 0,
+        "originalQuantity": 40,
+        "remainingQuantity": 40,
+        "costBasis": 0,
+        "currentValue": 5990,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 173,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 0,
+        "costMissing": true
+      },
+      {
+        "id": "lot of tx-3",
+        "accountId": "other",
+        "symbol": "WXYZ",
+        "openingTransactionId": "tx-3",
+        "acquiredDate": "2026-02-03",
+        "acquiredPrice": 20,
+        "originalQuantity": 3,
+        "remainingQuantity": 3,
+        "costBasis": 60,
+        "currentValue": 60,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 322,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 60
+      },
+      {
+        "id": "lot of tx-8",
+        "accountId": "a",
+        "symbol": "WXYZ",
+        "openingTransactionId": "tx-8",
+        "acquiredDate": "2026-02-12",
+        "acquiredPrice": 25,
+        "originalQuantity": 8,
+        "remainingQuantity": 8,
+        "costBasis": 200.05,
+        "currentValue": 200.05,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 313,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 200.05
+      },
+      {
+        "id": "lot of tx-9",
+        "accountId": "a",
+        "symbol": "912797ZZ9",
+        "openingTransactionId": "tx-9",
+        "acquiredDate": "2026-02-16",
+        "acquiredPrice": 0.98,
+        "originalQuantity": 2000,
+        "remainingQuantity": 0,
+        "costBasis": 0,
+        "currentValue": 0,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 309,
+        "isLongTerm": false,
+        "isOpen": false,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 0
+      }
+    ],
+    "closedLots": [
+      {
+        "accountId": "a",
+        "symbol": "ABCD",
+        "openingLotId": "lot of tx-1",
+        "openingTransactionId": "tx-1",
+        "closingTransactionId": "tx-4",
+        "acquiredDate": "2026-01-06",
+        "soldDate": "2026-02-09",
+        "quantity": 10,
+        "costBasis": 1000,
+        "proceeds": 1199.92,
+        "realizedGainLoss": 199.92,
+        "termType": "SHORT_TERM",
+        "taxYear": 2026,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "id": ""
+      },
+      {
+        "accountId": "a",
+        "symbol": "ABCD",
+        "openingLotId": "lot of tx-2",
+        "openingTransactionId": "tx-2",
+        "closingTransactionId": "tx-4",
+        "acquiredDate": "2026-02-02",
+        "soldDate": "2026-02-09",
+        "quantity": 2,
+        "costBasis": 220,
+        "proceeds": 239.98,
+        "realizedGainLoss": 19.98,
+        "termType": "SHORT_TERM",
+        "taxYear": 2026,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "id": ""
+      },
+      {
+        "accountId": "a",
+        "symbol": "912797ZZ9",
+        "openingLotId": "lot of tx-9",
+        "openingTransactionId": "tx-9",
+        "closingTransactionId": "tx-10",
+        "acquiredDate": "2026-02-16",
+        "soldDate": "2026-07-01",
+        "quantity": 2000,
+        "costBasis": 1960,
+        "proceeds": 2000,
+        "realizedGainLoss": 0,
+        "termType": "SHORT_TERM",
+        "taxYear": 2026,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "interest": 40,
+        "id": ""
+      }
+    ],
+    "income": [
+      {
+        "id": "",
+        "accountId": "a",
+        "transactionId": "tx-5",
+        "date": "2026-02-10",
+        "symbol": "ABCD",
+        "incomeType": "Dividend",
+        "amount": 4.2,
+        "taxYear": 2026
+      },
+      {
+        "id": "",
+        "accountId": "a",
+        "transactionId": "tx-6",
+        "date": "2026-02-10",
+        "symbol": "ABCD",
+        "incomeType": "Dividend",
+        "amount": 4.2,
+        "taxYear": 2026
+      },
+      {
+        "id": "",
+        "accountId": "a",
+        "transactionId": "tx-7",
+        "date": "2026-02-11",
+        "symbol": null,
+        "incomeType": "Interest",
+        "amount": 1.15,
+        "taxYear": 2026
+      },
+      {
+        "id": "",
+        "accountId": "a",
+        "transactionId": "tx-10",
+        "date": "2026-07-01",
+        "symbol": "912797ZZ9",
+        "incomeType": "Interest",
+        "amount": 40,
+        "taxYear": 2026
+      }
+    ],
+    "accounts": [
+      {
+        "id": "a",
+        "cashBalance": 4814.4,
+        "currentBalance": 11453.7,
+        "balanceHistory": [
+          {
+            "date": "2026-06-01",
+            "balance": 5349.73
+          },
+          {
+            "date": "2026-06-02",
+            "balance": 5350.48
+          },
+          {
+            "date": "2026-06-03",
+            "balance": 5351.23
+          },
+          {
+            "date": "2026-06-04",
+            "balance": 5351.98
+          },
+          {
+            "date": "2026-06-05",
+            "balance": 5352.73
+          },
+          {
+            "date": "2026-06-08",
+            "balance": 5354.98
+          },
+          {
+            "date": "2026-06-09",
+            "balance": 5355.73
+          },
+          {
+            "date": "2026-06-10",
+            "balance": 5356.48
+          },
+          {
+            "date": "2026-06-11",
+            "balance": 5357.23
+          },
+          {
+            "date": "2026-06-12",
+            "balance": 5357.98
+          },
+          {
+            "date": "2026-06-15",
+            "balance": 5360.23
+          },
+          {
+            "date": "2026-06-16",
+            "balance": 5360.98
+          },
+          {
+            "date": "2026-06-17",
+            "balance": 5361.73
+          },
+          {
+            "date": "2026-06-18",
+            "balance": 5362.48
+          },
+          {
+            "date": "2026-06-19",
+            "balance": 5363.23
+          },
+          {
+            "date": "2026-06-22",
+            "balance": 5365.48
+          },
+          {
+            "date": "2026-06-23",
+            "balance": 5366.23
+          },
+          {
+            "date": "2026-06-24",
+            "balance": 5366.98
+          },
+          {
+            "date": "2026-06-25",
+            "balance": 5367.73
+          },
+          {
+            "date": "2026-06-26",
+            "balance": 5368.48
+          },
+          {
+            "date": "2026-06-29",
+            "balance": 5370.73
+          },
+          {
+            "date": "2026-06-30",
+            "balance": 5371.48
+          },
+          {
+            "date": "2026-07-01",
+            "balance": 5372.23
+          },
+          {
+            "date": "2026-07-02",
+            "balance": 11152.98
+          },
+          {
+            "date": "2026-07-03",
+            "balance": 11238.73
+          },
+          {
+            "date": "2026-07-06",
+            "balance": 11270.98
+          },
+          {
+            "date": "2026-07-07",
+            "balance": 11281.73
+          },
+          {
+            "date": "2026-07-08",
+            "balance": 11292.48
+          },
+          {
+            "date": "2026-07-09",
+            "balance": 11303.23
+          },
+          {
+            "date": "2026-07-10",
+            "balance": 11313.98
+          },
+          {
+            "date": "2026-07-13",
+            "balance": 11346.23
+          },
+          {
+            "date": "2026-07-14",
+            "balance": 11356.98
+          },
+          {
+            "date": "2026-07-15",
+            "balance": 11367.73
+          },
+          {
+            "date": "2026-07-16",
+            "balance": 11378.48
+          },
+          {
+            "date": "2026-07-17",
+            "balance": 11389.23
+          },
+          {
+            "date": "2026-07-20",
+            "balance": 11421.48
+          },
+          {
+            "date": "2026-07-21",
+            "balance": 11432.23
+          },
+          {
+            "date": "2026-07-22",
+            "balance": 11442.98
+          },
+          {
+            "date": "2026-07-23",
+            "balance": 11453.73
+          },
+          {
+            "date": "2026-12-22",
+            "balance": 11453.7
+          }
+        ]
+      },
+      {
+        "id": "other",
+        "cashBalance": -60,
+        "currentBalance": 0,
+        "balanceHistory": [
+          {
+            "date": "2026-06-01",
+            "balance": 0
+          }
+        ]
+      }
+    ],
+    "priceHistory": {
+      "ABCD": [
+        {
+          "date": "2026-01-05",
+          "close": 100
+        },
+        {
+          "date": "2026-01-06",
+          "close": 100.25
+        },
+        {
+          "date": "2026-01-07",
+          "close": 100.5
+        },
+        {
+          "date": "2026-01-08",
+          "close": 100.75
+        },
+        {
+          "date": "2026-01-09",
+          "close": 101
+        },
+        {
+          "date": "2026-01-10",
+          "close": 101.25
+        },
+        {
+          "date": "2026-01-11",
+          "close": 101.5
+        },
+        {
+          "date": "2026-01-12",
+          "close": 101.75
+        },
+        {
+          "date": "2026-01-13",
+          "close": 102
+        },
+        {
+          "date": "2026-01-14",
+          "close": 102.25
+        },
+        {
+          "date": "2026-01-15",
+          "close": 102.5
+        },
+        {
+          "date": "2026-01-16",
+          "close": 102.75
+        },
+        {
+          "date": "2026-01-17",
+          "close": 103
+        },
+        {
+          "date": "2026-01-18",
+          "close": 103.25
+        },
+        {
+          "date": "2026-01-19",
+          "close": 103.5
+        },
+        {
+          "date": "2026-01-20",
+          "close": 103.75
+        },
+        {
+          "date": "2026-01-21",
+          "close": 104
+        },
+        {
+          "date": "2026-01-22",
+          "close": 104.25
+        },
+        {
+          "date": "2026-01-23",
+          "close": 104.5
+        },
+        {
+          "date": "2026-01-24",
+          "close": 104.75
+        },
+        {
+          "date": "2026-01-25",
+          "close": 105
+        },
+        {
+          "date": "2026-01-26",
+          "close": 105.25
+        },
+        {
+          "date": "2026-01-27",
+          "close": 105.5
+        },
+        {
+          "date": "2026-01-28",
+          "close": 105.75
+        },
+        {
+          "date": "2026-01-29",
+          "close": 106
+        },
+        {
+          "date": "2026-01-30",
+          "close": 106.25
+        },
+        {
+          "date": "2026-01-31",
+          "close": 106.5
+        },
+        {
+          "date": "2026-02-01",
+          "close": 106.75
+        },
+        {
+          "date": "2026-02-02",
+          "close": 107
+        },
+        {
+          "date": "2026-02-03",
+          "close": 107.25
+        },
+        {
+          "date": "2026-02-04",
+          "close": 107.5
+        },
+        {
+          "date": "2026-02-05",
+          "close": 107.75
+        },
+        {
+          "date": "2026-02-06",
+          "close": 108
+        },
+        {
+          "date": "2026-02-07",
+          "close": 108.25
+        },
+        {
+          "date": "2026-02-08",
+          "close": 108.5
+        },
+        {
+          "date": "2026-02-09",
+          "close": 108.75
+        },
+        {
+          "date": "2026-02-10",
+          "close": 109
+        },
+        {
+          "date": "2026-02-11",
+          "close": 109.25
+        },
+        {
+          "date": "2026-02-12",
+          "close": 109.5
+        },
+        {
+          "date": "2026-02-13",
+          "close": 109.75
+        },
+        {
+          "date": "2026-02-14",
+          "close": 110
+        },
+        {
+          "date": "2026-02-15",
+          "close": 110.25
+        },
+        {
+          "date": "2026-02-16",
+          "close": 110.5
+        },
+        {
+          "date": "2026-02-17",
+          "close": 110.75
+        },
+        {
+          "date": "2026-02-18",
+          "close": 111
+        },
+        {
+          "date": "2026-02-19",
+          "close": 111.25
+        },
+        {
+          "date": "2026-02-20",
+          "close": 111.5
+        },
+        {
+          "date": "2026-02-21",
+          "close": 111.75
+        },
+        {
+          "date": "2026-02-22",
+          "close": 112
+        },
+        {
+          "date": "2026-02-23",
+          "close": 112.25
+        },
+        {
+          "date": "2026-02-24",
+          "close": 112.5
+        },
+        {
+          "date": "2026-02-25",
+          "close": 112.75
+        },
+        {
+          "date": "2026-02-26",
+          "close": 113
+        },
+        {
+          "date": "2026-02-27",
+          "close": 113.25
+        },
+        {
+          "date": "2026-02-28",
+          "close": 113.5
+        },
+        {
+          "date": "2026-03-01",
+          "close": 113.75
+        },
+        {
+          "date": "2026-03-02",
+          "close": 114
+        },
+        {
+          "date": "2026-03-03",
+          "close": 114.25
+        },
+        {
+          "date": "2026-03-04",
+          "close": 114.5
+        },
+        {
+          "date": "2026-03-05",
+          "close": 114.75
+        },
+        {
+          "date": "2026-03-06",
+          "close": 115
+        },
+        {
+          "date": "2026-03-07",
+          "close": 115.25
+        },
+        {
+          "date": "2026-03-08",
+          "close": 115.5
+        },
+        {
+          "date": "2026-03-09",
+          "close": 115.75
+        },
+        {
+          "date": "2026-03-10",
+          "close": 116
+        },
+        {
+          "date": "2026-03-11",
+          "close": 116.25
+        },
+        {
+          "date": "2026-03-12",
+          "close": 116.5
+        },
+        {
+          "date": "2026-03-13",
+          "close": 116.75
+        },
+        {
+          "date": "2026-03-14",
+          "close": 117
+        },
+        {
+          "date": "2026-03-15",
+          "close": 117.25
+        },
+        {
+          "date": "2026-03-16",
+          "close": 117.5
+        },
+        {
+          "date": "2026-03-17",
+          "close": 117.75
+        },
+        {
+          "date": "2026-03-18",
+          "close": 118
+        },
+        {
+          "date": "2026-03-19",
+          "close": 118.25
+        },
+        {
+          "date": "2026-03-20",
+          "close": 118.5
+        },
+        {
+          "date": "2026-03-21",
+          "close": 118.75
+        },
+        {
+          "date": "2026-03-22",
+          "close": 119
+        },
+        {
+          "date": "2026-03-23",
+          "close": 119.25
+        },
+        {
+          "date": "2026-03-24",
+          "close": 119.5
+        },
+        {
+          "date": "2026-03-25",
+          "close": 119.75
+        },
+        {
+          "date": "2026-03-26",
+          "close": 120
+        },
+        {
+          "date": "2026-03-27",
+          "close": 120.25
+        },
+        {
+          "date": "2026-03-28",
+          "close": 120.5
+        },
+        {
+          "date": "2026-03-29",
+          "close": 120.75
+        },
+        {
+          "date": "2026-03-30",
+          "close": 121
+        },
+        {
+          "date": "2026-03-31",
+          "close": 121.25
+        },
+        {
+          "date": "2026-04-01",
+          "close": 121.5
+        },
+        {
+          "date": "2026-04-02",
+          "close": 121.75
+        },
+        {
+          "date": "2026-04-03",
+          "close": 122
+        },
+        {
+          "date": "2026-04-04",
+          "close": 122.25
+        },
+        {
+          "date": "2026-04-05",
+          "close": 122.5
+        },
+        {
+          "date": "2026-04-06",
+          "close": 122.75
+        },
+        {
+          "date": "2026-04-07",
+          "close": 123
+        },
+        {
+          "date": "2026-04-08",
+          "close": 123.25
+        },
+        {
+          "date": "2026-04-09",
+          "close": 123.5
+        },
+        {
+          "date": "2026-04-10",
+          "close": 123.75
+        },
+        {
+          "date": "2026-04-11",
+          "close": 124
+        },
+        {
+          "date": "2026-04-12",
+          "close": 124.25
+        },
+        {
+          "date": "2026-04-13",
+          "close": 124.5
+        },
+        {
+          "date": "2026-04-14",
+          "close": 124.75
+        },
+        {
+          "date": "2026-04-15",
+          "close": 125
+        },
+        {
+          "date": "2026-04-16",
+          "close": 125.25
+        },
+        {
+          "date": "2026-04-17",
+          "close": 125.5
+        },
+        {
+          "date": "2026-04-18",
+          "close": 125.75
+        },
+        {
+          "date": "2026-04-19",
+          "close": 126
+        },
+        {
+          "date": "2026-04-20",
+          "close": 126.25
+        },
+        {
+          "date": "2026-04-21",
+          "close": 126.5
+        },
+        {
+          "date": "2026-04-22",
+          "close": 126.75
+        },
+        {
+          "date": "2026-04-23",
+          "close": 127
+        },
+        {
+          "date": "2026-04-24",
+          "close": 127.25
+        },
+        {
+          "date": "2026-04-25",
+          "close": 127.5
+        },
+        {
+          "date": "2026-04-26",
+          "close": 127.75
+        },
+        {
+          "date": "2026-04-27",
+          "close": 128
+        },
+        {
+          "date": "2026-04-28",
+          "close": 128.25
+        },
+        {
+          "date": "2026-04-29",
+          "close": 128.5
+        },
+        {
+          "date": "2026-04-30",
+          "close": 128.75
+        },
+        {
+          "date": "2026-05-01",
+          "close": 129
+        },
+        {
+          "date": "2026-05-02",
+          "close": 129.25
+        },
+        {
+          "date": "2026-05-03",
+          "close": 129.5
+        },
+        {
+          "date": "2026-05-04",
+          "close": 129.75
+        },
+        {
+          "date": "2026-05-05",
+          "close": 130
+        },
+        {
+          "date": "2026-05-06",
+          "close": 130.25
+        },
+        {
+          "date": "2026-05-07",
+          "close": 130.5
+        },
+        {
+          "date": "2026-05-08",
+          "close": 130.75
+        },
+        {
+          "date": "2026-05-09",
+          "close": 131
+        },
+        {
+          "date": "2026-05-10",
+          "close": 131.25
+        },
+        {
+          "date": "2026-05-11",
+          "close": 131.5
+        },
+        {
+          "date": "2026-05-12",
+          "close": 131.75
+        },
+        {
+          "date": "2026-05-13",
+          "close": 132
+        },
+        {
+          "date": "2026-05-14",
+          "close": 132.25
+        },
+        {
+          "date": "2026-05-15",
+          "close": 132.5
+        },
+        {
+          "date": "2026-05-16",
+          "close": 132.75
+        },
+        {
+          "date": "2026-05-17",
+          "close": 133
+        },
+        {
+          "date": "2026-05-18",
+          "close": 133.25
+        },
+        {
+          "date": "2026-05-19",
+          "close": 133.5
+        },
+        {
+          "date": "2026-05-20",
+          "close": 133.75
+        },
+        {
+          "date": "2026-05-21",
+          "close": 134
+        },
+        {
+          "date": "2026-05-22",
+          "close": 134.25
+        },
+        {
+          "date": "2026-05-23",
+          "close": 134.5
+        },
+        {
+          "date": "2026-05-24",
+          "close": 134.75
+        },
+        {
+          "date": "2026-05-25",
+          "close": 135
+        },
+        {
+          "date": "2026-05-26",
+          "close": 135.25
+        },
+        {
+          "date": "2026-05-27",
+          "close": 135.5
+        },
+        {
+          "date": "2026-05-28",
+          "close": 135.75
+        },
+        {
+          "date": "2026-05-29",
+          "close": 136
+        },
+        {
+          "date": "2026-05-30",
+          "close": 136.25
+        },
+        {
+          "date": "2026-05-31",
+          "close": 136.5
+        },
+        {
+          "date": "2026-06-01",
+          "close": 136.75
+        },
+        {
+          "date": "2026-06-02",
+          "close": 137
+        },
+        {
+          "date": "2026-06-03",
+          "close": 137.25
+        },
+        {
+          "date": "2026-06-04",
+          "close": 137.5
+        },
+        {
+          "date": "2026-06-05",
+          "close": 137.75
+        },
+        {
+          "date": "2026-06-06",
+          "close": 138
+        },
+        {
+          "date": "2026-06-07",
+          "close": 138.25
+        },
+        {
+          "date": "2026-06-08",
+          "close": 138.5
+        },
+        {
+          "date": "2026-06-09",
+          "close": 138.75
+        },
+        {
+          "date": "2026-06-10",
+          "close": 139
+        },
+        {
+          "date": "2026-06-11",
+          "close": 139.25
+        },
+        {
+          "date": "2026-06-12",
+          "close": 139.5
+        },
+        {
+          "date": "2026-06-13",
+          "close": 139.75
+        },
+        {
+          "date": "2026-06-14",
+          "close": 140
+        },
+        {
+          "date": "2026-06-15",
+          "close": 140.25
+        },
+        {
+          "date": "2026-06-16",
+          "close": 140.5
+        },
+        {
+          "date": "2026-06-17",
+          "close": 140.75
+        },
+        {
+          "date": "2026-06-18",
+          "close": 141
+        },
+        {
+          "date": "2026-06-19",
+          "close": 141.25
+        },
+        {
+          "date": "2026-06-20",
+          "close": 141.5
+        },
+        {
+          "date": "2026-06-21",
+          "close": 141.75
+        },
+        {
+          "date": "2026-06-22",
+          "close": 142
+        },
+        {
+          "date": "2026-06-23",
+          "close": 142.25
+        },
+        {
+          "date": "2026-06-24",
+          "close": 142.5
+        },
+        {
+          "date": "2026-06-25",
+          "close": 142.75
+        },
+        {
+          "date": "2026-06-26",
+          "close": 143
+        },
+        {
+          "date": "2026-06-27",
+          "close": 143.25
+        },
+        {
+          "date": "2026-06-28",
+          "close": 143.5
+        },
+        {
+          "date": "2026-06-29",
+          "close": 143.75
+        },
+        {
+          "date": "2026-06-30",
+          "close": 144
+        },
+        {
+          "date": "2026-07-01",
+          "close": 144.25
+        },
+        {
+          "date": "2026-07-02",
+          "close": 144.5
+        },
+        {
+          "date": "2026-07-03",
+          "close": 144.75
+        },
+        {
+          "date": "2026-07-04",
+          "close": 145
+        },
+        {
+          "date": "2026-07-05",
+          "close": 145.25
+        },
+        {
+          "date": "2026-07-06",
+          "close": 145.5
+        },
+        {
+          "date": "2026-07-07",
+          "close": 145.75
+        },
+        {
+          "date": "2026-07-08",
+          "close": 146
+        },
+        {
+          "date": "2026-07-09",
+          "close": 146.25
+        },
+        {
+          "date": "2026-07-10",
+          "close": 146.5
+        },
+        {
+          "date": "2026-07-11",
+          "close": 146.75
+        },
+        {
+          "date": "2026-07-12",
+          "close": 147
+        },
+        {
+          "date": "2026-07-13",
+          "close": 147.25
+        },
+        {
+          "date": "2026-07-14",
+          "close": 147.5
+        },
+        {
+          "date": "2026-07-15",
+          "close": 147.75
+        },
+        {
+          "date": "2026-07-16",
+          "close": 148
+        },
+        {
+          "date": "2026-07-17",
+          "close": 148.25
+        },
+        {
+          "date": "2026-07-18",
+          "close": 148.5
+        },
+        {
+          "date": "2026-07-19",
+          "close": 148.75
+        },
+        {
+          "date": "2026-07-20",
+          "close": 149
+        },
+        {
+          "date": "2026-07-21",
+          "close": 149.25
+        },
+        {
+          "date": "2026-07-22",
+          "close": 149.5
+        },
+        {
+          "date": "2026-07-23",
+          "close": 149.75
+        }
+      ]
+    },
+    "fundOverrides": {}
+  },
+  "optum": {
+    "transactions": [
+      {
+        "id": "tx-0",
+        "externalId": null,
+        "accountId": "hsa",
+        "assetType": "Stock",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "description": "SAMPLE INDEX FUND - A",
+        "quantity": 2,
+        "price": 50,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "Buy",
+        "date": "2026-01-05"
+      },
+      {
+        "id": "tx-1",
+        "externalId": null,
+        "accountId": "hsa",
+        "assetType": "Stock",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "description": "SAMPLE INDEX FUND - A",
+        "quantity": 1,
+        "price": 50,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "Buy",
+        "date": "2026-01-05"
+      },
+      {
+        "id": "tx-2",
+        "externalId": null,
+        "accountId": "hsa",
+        "assetType": "Stock",
+        "symbol": "",
+        "description": "SAMPLE COMPANY",
+        "quantity": null,
+        "price": 20,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "DEPOSIT",
+        "date": "2026-01-02"
+      },
+      {
+        "externalId": null,
+        "accountId": "hsa",
+        "type": "Buy",
+        "assetType": "Stock",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "description": "SAMPLE INDEX FUND - A",
+        "quantity": 1.5,
+        "price": 51,
+        "date": "2026-02-02",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-3"
+      },
+      {
+        "externalId": null,
+        "accountId": "hsa",
+        "type": "Buy",
+        "assetType": "Stock",
+        "symbol": "SAMPLE BOND FUND - B",
+        "description": "SAMPLE BOND FUND - B",
+        "quantity": 4,
+        "price": 10,
+        "date": "2026-02-02",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-4"
+      },
+      {
+        "externalId": null,
+        "accountId": "hsa",
+        "type": "Buy",
+        "assetType": "Stock",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "description": "SAMPLE INDEX FUND - A",
+        "quantity": 0.05,
+        "price": 51,
+        "date": "2026-03-02",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-5"
+      },
+      {
+        "externalId": null,
+        "accountId": "hsa",
+        "type": "Dividend",
+        "assetType": "Stock",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "description": "SAMPLE INDEX FUND - A",
+        "quantity": 0,
+        "price": 2.55,
+        "date": "2026-03-02",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-6"
+      },
+      {
+        "externalId": null,
+        "accountId": "hsa",
+        "type": "Sell",
+        "assetType": "Stock",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "description": "SAMPLE INDEX FUND - A",
+        "quantity": 2,
+        "price": 52,
+        "date": "2026-04-01",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-7"
+      },
+      {
+        "externalId": null,
+        "accountId": "hsa",
+        "type": "DEPOSIT",
+        "assetType": "Stock",
+        "symbol": "",
+        "description": "",
+        "quantity": null,
+        "price": 150,
+        "date": "2026-04-02",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-8"
+      }
+    ],
+    "positions": [
+      {
+        "id": "pos-hsa-SAMPLE INDEX FUND - A",
+        "accountId": "hsa",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "assetType": "Stock",
+        "quantity": 2.55,
+        "avgCost": 50.61,
+        "costBasis": 129.05,
+        "currentPrice": 50.61,
+        "marketValue": 129.05,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      },
+      {
+        "id": "pos-hsa-SAMPLE BOND FUND - B",
+        "accountId": "hsa",
+        "symbol": "SAMPLE BOND FUND - B",
+        "assetType": "Stock",
+        "quantity": 4,
+        "avgCost": 10,
+        "costBasis": 40,
+        "currentPrice": 10,
+        "marketValue": 40,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      }
+    ],
+    "taxLots": [
+      {
+        "id": "lot of tx-0",
+        "accountId": "hsa",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "openingTransactionId": "tx-0",
+        "acquiredDate": "2026-01-05",
+        "acquiredPrice": 50,
+        "originalQuantity": 2,
+        "remainingQuantity": 0,
+        "costBasis": 0,
+        "currentValue": 0,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 351,
+        "isLongTerm": false,
+        "isOpen": false,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 0
+      },
+      {
+        "id": "lot of tx-1",
+        "accountId": "hsa",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "openingTransactionId": "tx-1",
+        "acquiredDate": "2026-01-05",
+        "acquiredPrice": 50,
+        "originalQuantity": 1,
+        "remainingQuantity": 1,
+        "costBasis": 50,
+        "currentValue": 50.61,
+        "unrealizedGainLoss": 0.61,
+        "unrealizedGainLossPct": 1.22,
+        "daysHeld": 351,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 50
+      },
+      {
+        "id": "lot of tx-3",
+        "accountId": "hsa",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "openingTransactionId": "tx-3",
+        "acquiredDate": "2026-02-02",
+        "acquiredPrice": 51,
+        "originalQuantity": 1.5,
+        "remainingQuantity": 1.5,
+        "costBasis": 76.5,
+        "currentValue": 75.91,
+        "unrealizedGainLoss": -0.59,
+        "unrealizedGainLossPct": -0.77,
+        "daysHeld": 323,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 76.5
+      },
+      {
+        "id": "lot of tx-5",
+        "accountId": "hsa",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "openingTransactionId": "tx-5",
+        "acquiredDate": "2026-03-02",
+        "acquiredPrice": 51,
+        "originalQuantity": 0.05,
+        "remainingQuantity": 0.05,
+        "costBasis": 2.55,
+        "currentValue": 2.53,
+        "unrealizedGainLoss": -0.02,
+        "unrealizedGainLossPct": -0.78,
+        "daysHeld": 295,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 2.55
+      },
+      {
+        "id": "lot of tx-4",
+        "accountId": "hsa",
+        "symbol": "SAMPLE BOND FUND - B",
+        "openingTransactionId": "tx-4",
+        "acquiredDate": "2026-02-02",
+        "acquiredPrice": 10,
+        "originalQuantity": 4,
+        "remainingQuantity": 4,
+        "costBasis": 40,
+        "currentValue": 40,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 323,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 40
+      }
+    ],
+    "closedLots": [
+      {
+        "accountId": "hsa",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "openingLotId": "lot of tx-0",
+        "openingTransactionId": "tx-0",
+        "closingTransactionId": "tx-7",
+        "acquiredDate": "2026-01-05",
+        "soldDate": "2026-04-01",
+        "quantity": 2,
+        "costBasis": 100,
+        "proceeds": 104,
+        "realizedGainLoss": 4,
+        "termType": "SHORT_TERM",
+        "taxYear": 2026,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "id": ""
+      }
+    ],
+    "income": [
+      {
+        "id": "",
+        "accountId": "hsa",
+        "transactionId": "tx-6",
+        "date": "2026-03-02",
+        "symbol": "SAMPLE INDEX FUND - A",
+        "incomeType": "Dividend",
+        "amount": 2.55,
+        "taxYear": 2026
+      }
+    ],
+    "accounts": [
+      {
+        "id": "hsa",
+        "cashBalance": 7.5,
+        "currentBalance": 176.55,
+        "balanceHistory": [
+          {
+            "date": "2026-06-01",
+            "balance": 176.56
+          },
+          {
+            "date": "2026-12-22",
+            "balance": 176.55
+          }
+        ]
+      }
+    ],
+    "priceHistory": {},
+    "fundOverrides": {}
+  },
+  "general": {
+    "transactions": [
+      {
+        "id": "tx-0",
+        "externalId": null,
+        "accountId": "g",
+        "assetType": "Stock",
+        "symbol": "EFGH",
+        "description": "BUY",
+        "quantity": 4,
+        "price": 30,
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "type": "Buy",
+        "date": "2025-06-02"
+      },
+      {
+        "externalId": null,
+        "accountId": "g",
+        "type": "DEPOSIT",
+        "assetType": "Stock",
+        "symbol": "",
+        "description": "DEPOSIT",
+        "quantity": null,
+        "price": 1000,
+        "date": "2026-01-05",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-1"
+      },
+      {
+        "externalId": null,
+        "accountId": "g",
+        "type": "Buy",
+        "assetType": "Stock",
+        "symbol": "EFGH",
+        "description": "BUY",
+        "quantity": 3,
+        "price": 33.5,
+        "date": "2026-01-06",
+        "fees": 1.25,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-2"
+      },
+      {
+        "externalId": null,
+        "accountId": "g",
+        "type": "Sell",
+        "assetType": "Stock",
+        "symbol": "EFGH",
+        "description": "SELL",
+        "quantity": 5,
+        "price": 34,
+        "date": "2026-01-07",
+        "fees": 1,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-3"
+      },
+      {
+        "externalId": null,
+        "accountId": "g",
+        "type": "Dividend",
+        "assetType": "Stock",
+        "symbol": "EFGH",
+        "description": "DIVIDEND",
+        "quantity": null,
+        "price": 2.75,
+        "date": "2026-01-08",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-4"
+      },
+      {
+        "externalId": null,
+        "accountId": "g",
+        "type": "WITHDRAWAL",
+        "assetType": "Stock",
+        "symbol": "",
+        "description": "WITHDRAWAL",
+        "quantity": null,
+        "price": 50,
+        "date": "2026-01-09",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "id": "tx-5"
+      }
+    ],
+    "positions": [
+      {
+        "id": "pos-g-EFGH",
+        "accountId": "g",
+        "symbol": "EFGH",
+        "assetType": "Stock",
+        "quantity": 2,
+        "avgCost": 33.92,
+        "costBasis": 67.83,
+        "currentPrice": 37.25,
+        "pricedOn": "2025-07-01",
+        "marketValue": 74.5,
+        "unrealizedGainLoss": 6.67,
+        "unrealizedGainLossPct": 9.83,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      }
+    ],
+    "taxLots": [
+      {
+        "id": "lot of tx-0",
+        "accountId": "g",
+        "symbol": "EFGH",
+        "openingTransactionId": "tx-0",
+        "acquiredDate": "2025-06-02",
+        "acquiredPrice": 30,
+        "originalQuantity": 4,
+        "remainingQuantity": 0,
+        "costBasis": 0,
+        "currentValue": 0,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 568,
+        "isLongTerm": true,
+        "isOpen": false,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 0
+      },
+      {
+        "id": "lot of tx-2",
+        "accountId": "g",
+        "symbol": "EFGH",
+        "openingTransactionId": "tx-2",
+        "acquiredDate": "2026-01-06",
+        "acquiredPrice": 33.5,
+        "originalQuantity": 3,
+        "remainingQuantity": 2,
+        "costBasis": 67.83,
+        "currentValue": 74.5,
+        "unrealizedGainLoss": 6.67,
+        "unrealizedGainLossPct": 9.83,
+        "daysHeld": 350,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 67.83
+      }
+    ],
+    "closedLots": [
+      {
+        "accountId": "g",
+        "symbol": "EFGH",
+        "openingLotId": "lot of tx-0",
+        "openingTransactionId": "tx-0",
+        "closingTransactionId": "tx-3",
+        "acquiredDate": "2025-06-02",
+        "soldDate": "2026-01-07",
+        "quantity": 4,
+        "costBasis": 120,
+        "proceeds": 135.2,
+        "realizedGainLoss": 15.2,
+        "termType": "SHORT_TERM",
+        "taxYear": 2026,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "id": ""
+      },
+      {
+        "accountId": "g",
+        "symbol": "EFGH",
+        "openingLotId": "lot of tx-2",
+        "openingTransactionId": "tx-2",
+        "closingTransactionId": "tx-3",
+        "acquiredDate": "2026-01-06",
+        "soldDate": "2026-01-07",
+        "quantity": 1,
+        "costBasis": 33.92,
+        "proceeds": 33.8,
+        "realizedGainLoss": -0.12,
+        "termType": "SHORT_TERM",
+        "taxYear": 2026,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "id": ""
+      }
+    ],
+    "income": [
+      {
+        "id": "",
+        "accountId": "g",
+        "transactionId": "tx-4",
+        "date": "2026-01-08",
+        "symbol": "EFGH",
+        "incomeType": "Dividend",
+        "amount": 2.75,
+        "taxYear": 2026
+      }
+    ],
+    "accounts": [
+      {
+        "id": "g",
+        "cashBalance": 900,
+        "currentBalance": 974.5,
+        "balanceHistory": [
+          {
+            "date": "2026-06-01",
+            "balance": 974.5
+          }
+        ]
+      }
+    ],
+    "priceHistory": {
+      "EFGH": [
+        {
+          "date": "2025-06-02",
+          "close": 30
+        },
+        {
+          "date": "2025-06-03",
+          "close": 30.25
+        },
+        {
+          "date": "2025-06-04",
+          "close": 30.5
+        },
+        {
+          "date": "2025-06-05",
+          "close": 30.75
+        },
+        {
+          "date": "2025-06-06",
+          "close": 31
+        },
+        {
+          "date": "2025-06-07",
+          "close": 31.25
+        },
+        {
+          "date": "2025-06-08",
+          "close": 31.5
+        },
+        {
+          "date": "2025-06-09",
+          "close": 31.75
+        },
+        {
+          "date": "2025-06-10",
+          "close": 32
+        },
+        {
+          "date": "2025-06-11",
+          "close": 32.25
+        },
+        {
+          "date": "2025-06-12",
+          "close": 32.5
+        },
+        {
+          "date": "2025-06-13",
+          "close": 32.75
+        },
+        {
+          "date": "2025-06-14",
+          "close": 33
+        },
+        {
+          "date": "2025-06-15",
+          "close": 33.25
+        },
+        {
+          "date": "2025-06-16",
+          "close": 33.5
+        },
+        {
+          "date": "2025-06-17",
+          "close": 33.75
+        },
+        {
+          "date": "2025-06-18",
+          "close": 34
+        },
+        {
+          "date": "2025-06-19",
+          "close": 34.25
+        },
+        {
+          "date": "2025-06-20",
+          "close": 34.5
+        },
+        {
+          "date": "2025-06-21",
+          "close": 34.75
+        },
+        {
+          "date": "2025-06-22",
+          "close": 35
+        },
+        {
+          "date": "2025-06-23",
+          "close": 35.25
+        },
+        {
+          "date": "2025-06-24",
+          "close": 35.5
+        },
+        {
+          "date": "2025-06-25",
+          "close": 35.75
+        },
+        {
+          "date": "2025-06-26",
+          "close": 36
+        },
+        {
+          "date": "2025-06-27",
+          "close": 36.25
+        },
+        {
+          "date": "2025-06-28",
+          "close": 36.5
+        },
+        {
+          "date": "2025-06-29",
+          "close": 36.75
+        },
+        {
+          "date": "2025-06-30",
+          "close": 37
+        },
+        {
+          "date": "2025-07-01",
+          "close": 37.25
+        }
+      ]
+    },
+    "fundOverrides": {}
+  },
+  "vestwell": {
+    "transactions": [
+      {
+        "type": "DEPOSIT",
+        "assetType": "Cash",
+        "symbol": "",
+        "description": "Employee Contribution",
+        "quantity": null,
+        "price": 200,
+        "date": "2026-12-04",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "externalId": "vestwell|salary deferral|employee contribution|2026-12-04||200|0|1",
+        "accountId": "trad",
+        "id": "tx-0"
+      },
+      {
+        "type": "DEPOSIT",
+        "assetType": "Cash",
+        "symbol": "",
+        "description": "Employee Contribution",
+        "quantity": null,
+        "price": 100,
+        "date": "2026-12-04",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "externalId": "vestwell|employee roth|employee contribution|2026-12-04||100|0|1",
+        "accountId": "roth",
+        "id": "tx-1"
+      },
+      {
+        "type": "Buy",
+        "assetType": "Mutual Fund",
+        "symbol": "97184W251",
+        "description": "Sample Equity Fund",
+        "quantity": 3,
+        "price": 50,
+        "date": "2026-12-04",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "externalId": "vestwell|salary deferral|investing saver contribution|2026-12-04|97184W251|-150|3|1",
+        "accountId": "trad",
+        "id": "tx-2"
+      },
+      {
+        "type": "Buy",
+        "assetType": "Mutual Fund",
+        "symbol": "97184X887",
+        "description": "Sample Market Fund",
+        "quantity": 2,
+        "price": 25,
+        "date": "2026-12-04",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "externalId": "vestwell|salary deferral|investing saver contribution|2026-12-04|97184X887|-50|2|1",
+        "accountId": "trad",
+        "id": "tx-3"
+      },
+      {
+        "type": "Buy",
+        "assetType": "Mutual Fund",
+        "symbol": "97184W251",
+        "description": "Sample Equity Fund",
+        "quantity": 2,
+        "price": 50,
+        "date": "2026-12-04",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "externalId": "vestwell|employee roth|investing saver contribution|2026-12-04|97184W251|-100|2|1",
+        "accountId": "roth",
+        "id": "tx-4"
+      },
+      {
+        "type": "WITHDRAWAL",
+        "assetType": "Cash",
+        "symbol": "",
+        "description": "Vestwell asset fee",
+        "quantity": null,
+        "price": 1.02,
+        "date": "2026-12-07",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "externalId": "vestwell|salary deferral|asset fee|2026-12-07||-1.02|0|1",
+        "accountId": "trad",
+        "id": "tx-5"
+      },
+      {
+        "type": "Sell",
+        "assetType": "Mutual Fund",
+        "symbol": "97184W251",
+        "description": "Sample Equity Fund",
+        "quantity": 0.02,
+        "price": 51,
+        "date": "2026-12-07",
+        "fees": 0,
+        "importSource": "CSV_IMPORT",
+        "notes": null,
+        "matchedLotIds": [],
+        "externalId": "vestwell|salary deferral|sell for fees|2026-12-07|97184W251|1.02|-0.02|1",
+        "accountId": "trad",
+        "id": "tx-6"
+      }
+    ],
+    "positions": [
+      {
+        "id": "pos-trad-97184W251",
+        "accountId": "trad",
+        "symbol": "97184W251",
+        "assetType": "Mutual Fund",
+        "quantity": 2.98,
+        "avgCost": 50,
+        "costBasis": 149,
+        "currentPrice": 51,
+        "pricedOn": "2026-12-07",
+        "marketValue": 151.98,
+        "unrealizedGainLoss": 2.98,
+        "unrealizedGainLossPct": 2,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      },
+      {
+        "id": "pos-trad-97184X887",
+        "accountId": "trad",
+        "symbol": "97184X887",
+        "assetType": "Mutual Fund",
+        "quantity": 2,
+        "avgCost": 25,
+        "costBasis": 50,
+        "currentPrice": 25,
+        "pricedOn": "2026-12-04",
+        "marketValue": 50,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      },
+      {
+        "id": "pos-roth-97184W251",
+        "accountId": "roth",
+        "symbol": "97184W251",
+        "assetType": "Mutual Fund",
+        "quantity": 2,
+        "avgCost": 50,
+        "costBasis": 100,
+        "currentPrice": 51,
+        "pricedOn": "2026-12-07",
+        "marketValue": 102,
+        "unrealizedGainLoss": 2,
+        "unrealizedGainLossPct": 2,
+        "dayGainLoss": 0,
+        "dayGainLossPct": 0,
+        "costBasisMethod": "FIFO"
+      }
+    ],
+    "taxLots": [
+      {
+        "id": "lot of tx-2",
+        "accountId": "trad",
+        "symbol": "97184W251",
+        "openingTransactionId": "tx-2",
+        "acquiredDate": "2026-12-04",
+        "acquiredPrice": 50,
+        "originalQuantity": 3,
+        "remainingQuantity": 2.98,
+        "costBasis": 149,
+        "currentValue": 151.98,
+        "unrealizedGainLoss": 2.98,
+        "unrealizedGainLossPct": 2,
+        "daysHeld": 18,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 149
+      },
+      {
+        "id": "lot of tx-3",
+        "accountId": "trad",
+        "symbol": "97184X887",
+        "openingTransactionId": "tx-3",
+        "acquiredDate": "2026-12-04",
+        "acquiredPrice": 25,
+        "originalQuantity": 2,
+        "remainingQuantity": 2,
+        "costBasis": 50,
+        "currentValue": 50,
+        "unrealizedGainLoss": 0,
+        "unrealizedGainLossPct": 0,
+        "daysHeld": 18,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 50
+      },
+      {
+        "id": "lot of tx-4",
+        "accountId": "roth",
+        "symbol": "97184W251",
+        "openingTransactionId": "tx-4",
+        "acquiredDate": "2026-12-04",
+        "acquiredPrice": 50,
+        "originalQuantity": 2,
+        "remainingQuantity": 2,
+        "costBasis": 100,
+        "currentValue": 102,
+        "unrealizedGainLoss": 2,
+        "unrealizedGainLossPct": 2,
+        "daysHeld": 18,
+        "isLongTerm": false,
+        "isOpen": true,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "adjustedCostBasis": 100
+      }
+    ],
+    "closedLots": [
+      {
+        "accountId": "trad",
+        "symbol": "97184W251",
+        "openingLotId": "lot of tx-2",
+        "openingTransactionId": "tx-2",
+        "closingTransactionId": "tx-6",
+        "acquiredDate": "2026-12-04",
+        "soldDate": "2026-12-07",
+        "quantity": 0.02,
+        "costBasis": 1,
+        "proceeds": 1.02,
+        "realizedGainLoss": 0.02,
+        "termType": "SHORT_TERM",
+        "taxYear": 2026,
+        "isWashSale": false,
+        "washSaleDisallowedLoss": 0,
+        "id": ""
+      }
+    ],
+    "income": [],
+    "accounts": [
+      {
+        "id": "trad",
+        "cashBalance": 0,
+        "currentBalance": 201.98,
+        "balanceHistory": [
+          {
+            "date": "2026-06-01",
+            "balance": 0
+          },
+          {
+            "date": "2026-12-04",
+            "balance": 200
+          },
+          {
+            "date": "2026-12-07",
+            "balance": 201.98
+          }
+        ]
+      },
+      {
+        "id": "roth",
+        "cashBalance": 0,
+        "currentBalance": 102,
+        "balanceHistory": [
+          {
+            "date": "2026-06-01",
+            "balance": 0
+          },
+          {
+            "date": "2026-12-04",
+            "balance": 100
+          },
+          {
+            "date": "2026-12-07",
+            "balance": 102
+          }
+        ]
+      }
+    ],
+    "priceHistory": {
+      "97184W251": [
+        {
+          "date": "2026-12-04",
+          "close": 50
+        },
+        {
+          "date": "2026-12-07",
+          "close": 51
+        }
+      ],
+      "97184X887": [
+        {
+          "date": "2026-12-04",
+          "close": 25
+        }
+      ]
+    },
+    "fundOverrides": {
+      "97184X887": {
+        "proxy": "SMPLX"
+      },
+      "97184W251": {
+        "proxy": "VOO"
+      }
+    }
+  }
+}

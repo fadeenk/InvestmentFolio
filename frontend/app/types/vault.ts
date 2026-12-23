@@ -86,6 +86,11 @@ export interface VaultPayload {
   fundData: Record<string, FundProfile>
   /** What the user changed for one holding (upper-case symbol or name → override). */
   fundOverrides: Record<string, FundOverride>
+  /**
+   * The ticker of each fund name in an Optum file (upper-case name → ticker), or null when the user said that it has none.
+   * Optional, so an older file has the same schemaVersion.
+   */
+  fundTickers?: Record<string, string | null>
   /** Insurance limits the user typed, in USD, by `insuranceKey(coverage, institution)`. They replace the built-in limit. */
   insuranceLimits: Record<string, number>
 }
@@ -503,15 +508,6 @@ export enum VaultStatus {
   UNLOCKED = 'UNLOCKED',
   /** Vault is actively being saved/re-encrypted. */
   SAVING = 'SAVING',
-}
-
-/** High-level result state for a sync or import operation. */
-export enum SyncStatus {
-  IDLE = 'IDLE',
-  IN_PROGRESS = 'IN_PROGRESS',
-  SUCCESS = 'SUCCESS',
-  ERROR = 'ERROR',
-  RATE_LIMITED = 'RATE_LIMITED',
 }
 
 /** OAuth token health reported by the Cloudflare Worker. */

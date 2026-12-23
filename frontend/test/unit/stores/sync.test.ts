@@ -11,6 +11,7 @@ import { AssetKind, AssetType, Metal, TransactionType, WeightUnit } from '~/type
 import { VaultStatus } from '~/types/vault'
 import type { Account, Transaction, VaultPayload } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
+import * as letPage from '~/utils/letPageAnswer'
 import { addDays, todayISO } from '~/utils/netWorth'
 import { profile } from '../../helpers/allocation'
 import { coinbaseRecord } from '../../helpers/coinbase'
@@ -585,3 +586,159 @@ function addGold(): void {
 function isRecent(time: string | null | undefined): boolean {
   return Date.now() - Date.parse(time ?? '') < 60_000
 }
+
+describe('a Sync for the new symbols of an import', () => {
+  const NEW: FakeServices = { history: { ABCD: closes(110), WXYZ: closes(50) }, fund: FUND }
+  const importOf = (vault: ReturnType<typeof useVaultStore>, symbol: string) =>
+    vault.mutatePayload((p) => {
+      p.transactions.push(buy(2, 40, YESTERDAY, { symbol }))
+      recalculateDerivedDataFromTransactions(p)
+    })
+  const historyOf = (log: string[], symbol: string) => log.filter((line) => line.startsWith(`history ${symbol} `)).length
+
+  it('starts when a symbol has no price', async () => {
+    const { vault, sync, log } = open()
+    importOf(vault, 'WXYZ')
+    await sync.readNewSymbols(['WXYZ'], { ...FAST, fetchImpl: fakeWorker(NEW, log) })
+    expect(vault.payload!.positions.find((p) => p.symbol === 'WXYZ')).toMatchObject({ currentPrice: 50 })
+  })
+
+  it('does not start for a symbol that has closes, or that nobody holds', async () => {
+    const { sync, log } = open(undefined, { priceHistory: { ABCD: closes(110) } })
+    await sync.readNewSymbols(['ABCD', 'GONE'], { ...FAST, fetchImpl: fakeWorker(NEW, log) })
+    expect(log).toEqual([])
+  })
+
+  it('starts after the running Sync ends, for a symbol which that Sync did not read', async () => {
+    const { vault, sync, log } = open()
+    vault.fileHandle = {} as FileSystemFileHandle
+    const save = vi.spyOn(vault, 'saveVault').mockResolvedValue()
+    save.mockImplementationOnce(async () => {
+      importOf(vault, 'WXYZ')
+      void sync.readNewSymbols(['WXYZ'])
+    })
+    await sync.start({ ...FAST, fetchImpl: fakeWorker(NEW, log) })
+    await vi.waitFor(() => expect(sync.isRunning).toBe(false))
+    expect(historyOf(log, 'WXYZ')).toBe(1)
+    expect(historyOf(log, 'ABCD')).toBe(2)
+    expect(vault.payload!.priceHistory.WXYZ).toBeDefined()
+  })
+
+  it('does not start again for a symbol which the running Sync read or named', async () => {
+    const { vault, sync, log } = open()
+    importOf(vault, 'NOPE')
+    const running = sync.start({ ...FAST, fetchImpl: fakeWorker(NEW, log) })
+    void sync.readNewSymbols(['NOPE'])
+    await running
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(sync.isRunning).toBe(false)
+    expect(historyOf(log, 'NOPE')).toBe(1)
+    expect(sync.sources.find((source) => source.id === 'stocks')?.unlisted).toEqual(['NOPE'])
+  })
+
+  it('waits until the device is online, also with "Sync on open" off', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    const { vault, sync, log } = open(undefined, { syncOnOpen: false, lastFullSyncAt: minutesAgo(5) })
+    importOf(vault, 'WXYZ')
+    await sync.readNewSymbols(['WXYZ'])
+    expect(log).toEqual([])
+
+    vi.stubGlobal('fetch', fakeWorker(NEW, log))
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(sync.view).toBe('fresh'))
+    expect(historyOf(log, 'WXYZ')).toBe(1)
+  })
+
+  it('is needed after a Sync that ended without the symbol, also when the page is closed before it', async () => {
+    const { vault, sync, log } = open(undefined, { lastFullSyncAt: minutesAgo(5) })
+    // The import comes in after the last read, just before the Sync changes the data.
+    vi.spyOn(letPage, 'letPageAnswer').mockImplementationOnce(async () => {
+      vault.mutatePayload((p) => p.transactions.push(buy(2, 40, YESTERDAY, { symbol: 'WXYZ', importedAt: new Date().toISOString() })))
+    })
+    await sync.start({ ...FAST, fetchImpl: fakeWorker(NEW, log) })
+    expect(historyOf(log, 'WXYZ')).toBe(0)
+    expect(vault.payload!.priceHistory.ABCD).toBeDefined()
+    expect(sync.view).not.toBe('fresh')
+
+    const next = open(undefined, JSON.parse(JSON.stringify(vault.payload)) as VaultPayload)
+    await next.run(NEW, 'startIfDue')
+    expect(historyOf(next.log, 'WXYZ')).toBe(1)
+    expect(next.sync.view).toBe('fresh')
+  })
+
+  describe('on the next open, soon after a full Sync', () => {
+    const soon = { lastFullSyncAt: minutesAgo(5), priceHistory: { ABCD: closes(110) } }
+    const imported = (minutes: number, symbol = 'WXYZ') => buy(2, 40, YESTERDAY, { symbol, importedAt: minutesAgo(minutes) })
+
+    it('starts for a symbol that was imported after that Sync', async () => {
+      const { log, run } = open([buy(10, 100, YESTERDAY), imported(1)], soon)
+      await run(NEW, 'startIfDue')
+      expect(historyOf(log, 'WXYZ')).toBe(1)
+    })
+
+    it('starts for a ticker that the user gave a fund, because the records are older', async () => {
+      const { log, run } = open([buy(10, 100, YESTERDAY), imported(60)], { ...soon, fundTickers: { 'SAMPLE FUND': 'WXYZ' } })
+      await run(NEW, 'startIfDue')
+      expect(historyOf(log, 'WXYZ')).toBe(1)
+    })
+
+    it('does not start for a symbol which that Sync could not read, or a fund with no ticker', async () => {
+      const { sync, log, run } = open([buy(10, 100, YESTERDAY), imported(60), imported(1, 'SAMPLE FUND')], { ...soon, fundTickers: { 'SAMPLE FUND': null } })
+      await run(NEW, 'startIfDue')
+      expect(log).toEqual([])
+      expect(sync.view).toBe('fresh')
+    })
+  })
+
+  it('forgets the symbols of a file that was locked', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    const { vault, sync, log } = open(undefined, { syncOnOpen: false })
+    importOf(vault, 'WXYZ')
+    await sync.readNewSymbols(['WXYZ'])
+    vault.payload = stockPayload([buy(1, 1, YESTERDAY, { symbol: 'WXYZ' })], { syncOnOpen: false })
+    vi.stubGlobal('fetch', fakeWorker(NEW, log))
+    window.dispatchEvent(new Event('online'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(log).toEqual([])
+  })
+})
+
+describe('the close of one day', () => {
+  const day = addDays(TODAY, -10)
+  const history = [
+    { date: addDays(day, -30), close: 7 },
+    { date: addDays(day, -2), close: 9 },
+    { date: addDays(day, 1), close: 11 },
+  ]
+
+  it('is the last close on or before the day, and changes nothing', async () => {
+    const { vault, sync, log } = open()
+    const before = JSON.stringify(vault.payload)
+    const close = await sync.readClose('SMPLX', day, { ...FAST, fetchImpl: fakeWorker({ history: { SMPLX: history } }, log) })
+    expect(close).toEqual({ date: addDays(day, -2), close: 9 })
+    expect(log).toEqual(['history SMPLX 1mo'])
+    expect(JSON.stringify(vault.payload)).toBe(before)
+    expect(sync.sources).toEqual([])
+  })
+
+  it('comes from the file when it is saved', async () => {
+    const { sync, log } = open(undefined, { priceHistory: { SMPLX: history } })
+    expect(await sync.readClose('SMPLX', day, { ...FAST, fetchImpl: fakeWorker({}, log) })).toMatchObject({ close: 9 })
+    expect(log).toEqual([])
+  })
+
+  it('is unlisted for a symbol that Yahoo does not know, and null with no answer or no price near the day', async () => {
+    const { sync } = open()
+    const read = (services: FakeServices) => sync.readClose('SMPLX', day, { ...FAST, fetchImpl: fakeWorker(services) })
+    expect(await read({ history: {} })).toBe('unlisted')
+    expect(await read({ historyStatus: 500 })).toBeNull()
+    expect(await read({ history: { SMPLX: history.slice(2) } })).toBeNull()
+  })
+
+  it('is null offline', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    const { sync, log } = open()
+    expect(await sync.readClose('SMPLX', day, { ...FAST, fetchImpl: fakeWorker({}, log) })).toBeNull()
+    expect(log).toEqual([])
+  })
+})

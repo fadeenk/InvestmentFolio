@@ -1,5 +1,5 @@
 import { AssetType, Bank, TransactionType } from '@/types/enums'
-import type { Account, SecurityTransfer } from '@/types/vault'
+import type { SecurityTransfer } from '@/types/vault'
 import { isTreasuryBill } from '@/utils/treasuryBills'
 
 export interface CsvRow {
@@ -165,17 +165,29 @@ function processSchwabAction(action: string | undefined, description: string | u
   return action
 }
 
-export function parseCsvText(text: string): CsvRow[] {
-  const lines = text
+function filledLines(text: string): string[] {
+  return text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
+}
+
+const columnsOf = (line: string): string[] => splitCsvLine(line).map((column) => column.trim().toLowerCase())
+
+/** The column names in lower case, from the first line that is not blank. */
+export function csvColumns(text: string): string[] {
+  const first = filledLines(text)[0]
+  return first === undefined ? [] : columnsOf(first)
+}
+
+export function parseCsvText(text: string): CsvRow[] {
+  const lines = filledLines(text)
 
   if (lines.length < 2) {
     return []
   }
 
-  const headers = splitCsvLine(lines[0] ?? '').map((h) => h.trim().toLowerCase())
+  const headers = columnsOf(lines[0] ?? '')
   const rows: CsvRow[] = []
 
   for (let i = 1; i < lines.length; i += 1) {
@@ -340,10 +352,4 @@ export function normalizeDate(rawDate: string): string {
   }
 
   return date.toISOString()
-}
-
-export function getCsvSchemaForAccount(account: Account | undefined): CsvSchema {
-  const bank = account?.bank ?? Bank.OTHER
-  if (bank === Bank.VESTWELL) throw new Error('A Vestwell file is read by parseVestwellCsv, not by a CSV schema')
-  return CSV_SCHEMAS_BY_BANK[bank]
 }

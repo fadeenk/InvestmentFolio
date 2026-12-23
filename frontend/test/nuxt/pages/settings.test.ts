@@ -93,11 +93,18 @@ describe('settings page', () => {
     const wrapper = mountPage()
     const text = wrapper.text()
 
-    expect(text).toContain('Transaction import')
+    expect(text).toContain('Bank files')
     expect(text).toContain('Account management')
     expect(text).toContain('Vault management')
     expect(text).toContain('Display preferences')
     expect(text).toContain('Change passphrase')
+  })
+
+  it('sends the user to the Update page for a bank file, and has no import of its own', () => {
+    const wrapper = mountPage()
+    expect(wrapper.find('[to="/net-worth/update"]').text()).toBe('Update balances')
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/Import CSV|Transaction import|Deduplicated|Refresh Prices/)
   })
 
   it('has the switch for a Sync on open: on when the file says nothing, and saved in the file', async () => {
@@ -219,6 +226,7 @@ describe('settings page', () => {
     vault.payload!.worthlessCoins = ['ABC']
     vault.payload!.lastFullSyncAt = '2026-01-01T10:00:00.000Z'
     vault.payload!.priceGaps = { ABCD: { from: '2026-01-01', askedOn: '2026-02-01' } }
+    vault.payload!.fundTickers = { 'SAMPLE INDEX FUND - A': 'SMPLX' }
     const reset = vi.spyOn(useSyncStore(), 'reset')
 
     const wrapper = mountPage()
@@ -232,6 +240,7 @@ describe('settings page', () => {
     expect(vault.payload!.closedLots).toEqual([])
     expect(vault.payload!.lastFullSyncAt).toBeUndefined()
     expect(vault.payload!.priceGaps).toBeUndefined()
+    expect(vault.payload!.fundTickers).toBeUndefined()
     // A running Sync would put the deleted records back.
     expect(reset).toHaveBeenCalledTimes(1)
   })

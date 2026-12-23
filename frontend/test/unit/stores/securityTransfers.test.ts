@@ -5,6 +5,7 @@ import { useVaultStore } from '~/stores/vault.store'
 import { TransactionType } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
 import type { Account, Transaction } from '~/types/vault'
+import { newRows } from '~/utils/importMatch'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { buy, deposit, sell, sharesIn, sharesOut, stockPayload } from '../../helpers/stock'
 
@@ -74,7 +75,7 @@ describe('data store: security transfers', () => {
     data.updateTransaction(row.id, { type: TransactionType.TRANSFER_OUT, price: -500 })
 
     expect(cash()).toBe(1500)
-    expect(data.insertMany([{ ...row, type: TransactionType.TRANSFER_OUT, price: 500 }])).toBe(0)
+    expect(newRows(vault.payload!.transactions, [{ ...row, type: TransactionType.TRANSFER_OUT, price: 500 }])).toEqual([])
   })
 
   it('lists the year of a typed purchase date, and not the year before', () => {

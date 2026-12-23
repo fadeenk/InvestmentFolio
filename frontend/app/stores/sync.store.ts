@@ -10,12 +10,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 import { useVaultStore } from './vault.store'
-import type { ExchangeConnection, FundProfile, VaultPayload } from '@/types/vault'
+import { ImportSource } from '@/types/enums'
+import type { ExchangeConnection, FundProfile, PricePoint, VaultPayload } from '@/types/vault'
 import { wantedSymbols } from '@/utils/allocation'
 import { coinsNeeded, emptyConnectionResult, knownExternalIds, readConnection } from '@/utils/exchangeRecords'
 import type { ConnectionRead, ConnectionResult } from '@/utils/exchangeRecords'
 import { fundSymbolsToRead, readFundData } from '@/utils/fundReader'
-import { todayISO } from '@/utils/netWorth'
+import { letPageAnswer } from '@/utils/letPageAnswer'
+import { addDays, todayISO } from '@/utils/netWorth'
 import { planPrices } from '@/utils/pricePlan'
 import type { FilePrice, PriceNeed } from '@/utils/pricePlan'
 import { createPriceReader } from '@/utils/priceReader'
@@ -115,11 +117,6 @@ function settle(source: SyncSource): void {
   source.state = source.error !== null || source.failed.length > 0 ? 'failed' : 'done'
 }
 
-/** Let the page handle a click between two long steps. */
-function letPageAnswer(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve))
-}
-
 function isBrowserOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
@@ -146,6 +143,8 @@ export const useSyncStore = defineStore('sync', () => {
   let fullAt: string | null = null
   /** Fund symbols that Yahoo did not list since the file was opened. */
   const unlistedFunds = new Set<string>()
+  /** Symbols of a saved import that wait for the running Sync to end, or for the device to be online. */
+  const newSymbols = new Set<string>()
 
   /** Stop a running Sync and forget what it found. The open data stays as it is. */
   function reset(): void {
@@ -161,12 +160,23 @@ export const useSyncStore = defineStore('sync', () => {
     failures = { records: NONE, prices: NONE, funds: NONE }
     fullAt = null
     unlistedFunds.clear()
+    newSymbols.clear()
   }
 
   // A Sync belongs to one open file. When the file is locked or replaced, it stops and changes nothing.
   watch(() => vault.payload, reset, { flush: 'sync' })
 
   const isRunning = computed(() => phase.value !== 'idle')
+  /** Every source that the open file needs, also before the first Sync. */
+  const neededSources = computed<Array<Pick<SyncSource, 'id' | 'label'>>>(() => {
+    void vault.revision
+    if (!vault.payload) return []
+    const p = toRaw(vault.payload)
+    const kinds = new Set(planPrices(p).needs.map((need) => need.kind))
+    const prices = (['stock', 'coin', 'metal'] as const).filter((kind) => kinds.has(kind)).map((kind) => PRICE_SOURCES[kind])
+    const funds = wantedSymbols(p).length > 0 ? [FUND_SOURCE] : []
+    return [...p.exchangeConnections.map((connection) => connectionSource(connection, p)), ...prices, ...funds]
+  })
   const failedSources = computed(() => sources.value.filter((source) => source.state === 'failed'))
   const lastFullSyncAt = computed(() => vault.payload?.lastFullSyncAt ?? null)
 
@@ -183,7 +193,7 @@ export const useSyncStore = defineStore('sync', () => {
     window.addEventListener('offline', () => (isOnline.value = false))
     window.addEventListener('online', () => {
       isOnline.value = true
-      if (!hasRun.value) void startIfDue()
+      void wakeUp()
     })
   }
 
@@ -219,6 +229,7 @@ export const useSyncStore = defineStore('sync', () => {
     const prices = new Map<string, PriceAnswer>()
     const answeredFrom = new Map<string, string>()
     const askedFrom = new Map<string, string>()
+    const askedNames = new Set<string>()
     const lastRead = new Map<string, Promise<void>>()
     const failedPrices = new Set<string>()
     const priceSources = new Map<PriceNeed['kind'], { source: SyncSource; open: number }>()
@@ -259,6 +270,7 @@ export const useSyncStore = defineStore('sync', () => {
       await Promise.all(
         inTurn(needs).map((need) => {
           askedFrom.set(need.symbol, need.from)
+          askedNames.add(need.name)
           const read = readPrice(need, lastRead.get(need.symbol))
           lastRead.set(need.symbol, read)
           return read
@@ -332,6 +344,7 @@ export const useSyncStore = defineStore('sync', () => {
       }
       await Promise.all([rest, readPrices(incoming)])
       // The user can add a holding during the reads.
+      const revisionAtLastRead = vault.revision
       await readPrices(incoming)
       await letPageAnswer()
       if (isStopped()) return
@@ -346,7 +359,11 @@ export const useSyncStore = defineStore('sync', () => {
         prices: isEmpty(scope.prices) && failedPrices.size === 0 ? failures.prices : failedPrices,
         funds: isEmpty(scope.funds) ? failures.funds : new Set(failedFunds),
       }
-      if (scope === EVERYTHING) fullAt = sources.value.length > 0 ? now : null
+      // A symbol that came in after the last read needs another Sync, so this one is not full.
+      const isMissed =
+        vault.revision !== revisionAtLastRead &&
+        planPrices(file, { today }).needs.some((need) => !askedNames.has(need.name) && !file.priceHistory[need.symbol]?.length)
+      if (scope === EVERYTHING) fullAt = sources.value.length > 0 && !isMissed ? now : null
       const hasFailure = failures.records.size + failures.prices.size + failures.funds.size > 0
       const isFull = fullAt !== null && !hasFailure
 
@@ -380,10 +397,14 @@ export const useSyncStore = defineStore('sync', () => {
       stop.abort()
       lastError.value = err instanceof Error && err.message ? err.message : 'Unknown error'
       sources.value = sources.value.filter((source) => source.state !== 'reading')
+      newSymbols.clear()
     }
     running = null
     hasRun.value = true
     phase.value = 'idle'
+    // This Sync names a symbol that it could not read, so asking again at once gives nothing new.
+    for (const name of askedNames) newSymbols.delete(name)
+    if (newSymbols.size > 0) void readNewSymbols([], options)
   }
 
   /** A connection that the user removed is not a source any more. */
@@ -423,15 +444,64 @@ export const useSyncStore = defineStore('sync', () => {
     return run(EVERYTHING, options)
   }
 
-  /** Start a Sync when the file is opened: the switch is on, the device is online, and the last full Sync is old. */
+  /** An import after the last full Sync brought a symbol that still has no price: the device was offline, or the page was closed. */
+  function hasUnreadImport(p: VaultPayload): boolean {
+    const last = p.lastFullSyncAt ?? ''
+    // The records of a fund can be older than the ticker that the user gave it.
+    const names = new Set(Object.values(p.fundTickers ?? {}))
+    for (const tx of p.transactions) if (tx.importSource === ImportSource.CSV_IMPORT && tx.importedAt > last) names.add((tx.symbol ?? '').toUpperCase())
+    return planPrices(p).needs.some(({ name, symbol }) => names.has(name) && p.fundTickers?.[name] !== null && !p.priceHistory[symbol]?.length)
+  }
+
+  /**
+   * Start a Sync when the file is opened: the switch is on, the device is online, and the last full Sync is old or did not
+   * read an import.
+   */
   async function startIfDue(options: SyncOptions = {}): Promise<void> {
-    const p = vault.payload
-    if (!p) return
-    if (!isDue(p.lastFullSyncAt, Date.now())) {
+    if (!vault.payload) return
+    const p = toRaw(vault.payload)
+    if (!isDue(p.lastFullSyncAt, Date.now()) && !hasUnreadImport(p)) {
       isFresh.value = true
       return
     }
     if (p.syncOnOpen !== false && isOnline.value) await start(options)
+  }
+
+  /**
+   * Start a Sync when an import brought symbols with no price. During a Sync it waits for the end, and offline for the
+   * connection.
+   */
+  async function readNewSymbols(symbols: readonly string[], options: SyncOptions = {}): Promise<void> {
+    for (const symbol of symbols) newSymbols.add(symbol)
+    if (newSymbols.size === 0 || !vault.payload || isRunning.value || !isOnline.value) return
+    const file = toRaw(vault.payload)
+    const isNeeded = planPrices(file).needs.some((need) => newSymbols.has(need.name) && !file.priceHistory[need.symbol]?.length)
+    newSymbols.clear()
+    if (isNeeded) await start(options)
+  }
+
+  /** The device is online again. */
+  async function wakeUp(): Promise<void> {
+    await readNewSymbols([])
+    if (!hasRun.value) await startIfDue()
+  }
+
+  /**
+   * The close of a symbol on `day`, or on the last trading day in the week before it. Null with no answer. It changes
+   * nothing: the Update page compares it with the share price in a file.
+   */
+  async function readClose(symbol: string, day: string, options: SyncOptions = {}): Promise<PricePoint | 'unlisted' | null> {
+    const from = addDays(day, -7)
+    const closeOf = (points: readonly PricePoint[]): PricePoint | undefined => points.findLast((point) => point.date >= from && point.date <= day)
+    const saved = closeOf(vault.payload?.priceHistory[symbol] ?? [])
+    if (saved) return { ...saved }
+    const base = getWorkerBaseUrl()
+    if (!base || !isOnline.value) return null
+    const fetchImpl = createSyncFetch(options.fetchImpl ?? fetch, new AbortController().signal, options.timeoutMs ?? REQUEST_TIMEOUT_MS)
+    const reader = createPriceReader({ base, fetchImpl, today: todayISO(), retryDelayMs: options.retryDelayMs })
+    const answer = await reader.read({ kind: 'stock', symbol, name: symbol, from, hole: null, held: false, live: false }, [])
+    if (answer.state === 'unlisted') return 'unlisted'
+    return (answer.state === 'read' && closeOf(answer.points)) || null
   }
 
   /** Read only what failed. When all of it answers now, the Sync is full. */
@@ -458,11 +528,14 @@ export const useSyncStore = defineStore('sync', () => {
     hasRun,
     isFresh,
     isRunning,
+    neededSources,
     failedSources,
     lastFullSyncAt,
     view,
     start,
     startIfDue,
+    readNewSymbols,
+    readClose,
     retryFailed,
     readAllFundData,
     reset,

@@ -79,16 +79,14 @@ describe.each([
 describe('Settings page: closed accounts', () => {
   const managedNames = () => wrapper!.findAll('[data-testid="managed-account"]').map((row) => row.find('p').text())
 
-  it('hides a closed account from the account list and the import list until the user shows them', async () => {
+  it('hides a closed account from the account list until the user shows them', async () => {
     wrapper = mount(SettingsPage, { global: { stubs } })
 
     expect(managedNames()).toEqual(['Sample open A', 'Sample open C'])
-    expect(wrapper.find('select[aria-label="Select account for import"]').text()).not.toContain('Sample closed B')
 
     await wrapper.find('[data-testid="show-closed"] input').setValue(true)
 
     expect(managedNames()).toEqual(['Sample open A', 'Sample closed B', 'Sample open C'])
-    expect(wrapper.find('select[aria-label="Select account for import"]').text()).toContain('Sample closed B')
   })
 
   it('moves an account past a hidden one and keeps every account', async () => {

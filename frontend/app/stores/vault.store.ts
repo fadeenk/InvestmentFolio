@@ -59,8 +59,11 @@ export const useVaultStore = defineStore('vault', () => {
 
   /** The version of the file that this page opened or saved last. Null when the user just picked the file to write to. */
   let knownStamp: string | null = null
-  /** Counts the changes to the payload, so a save can tell that one came in while it was writing. */
-  let revision = 0
+  /**
+   * Counts the changes to the payload. A save can tell that one came in while it was writing, and a calculation that
+   * reads the raw payload can tell when to run again.
+   */
+  const revision = ref(0)
   let lastSave: Promise<void> = Promise.resolve()
   let openSaves = 0
 
@@ -248,7 +251,7 @@ export const useVaultStore = defineStore('vault', () => {
       const salt = _sessionSalt.value
       // The time goes into the file, so it is set before the encryption.
       saved.metadata.lastSavedAt = new Date().toISOString()
-      const savedRevision = revision
+      const savedRevision = revision.value
       const { iv, ciphertext } = await encryptPayload(toRaw(saved), _cryptoKey.value)
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
       if (background && !isOpen()) return
@@ -256,7 +259,7 @@ export const useVaultStore = defineStore('vault', () => {
       await _writeBuffer(buffer, handle, stamp, background ? isOpen : undefined)
 
       if (!isOpen()) return
-      isDirty.value = revision !== savedRevision
+      isDirty.value = revision.value !== savedRevision
       status.value = VaultStatus.UNLOCKED
     } catch (err) {
       // The file on disk is the older one: its time stays.
@@ -299,7 +302,7 @@ export const useVaultStore = defineStore('vault', () => {
       const nextSalt = randomSalt()
       const nextKey = await deriveKey(nextPassphrase, nextSalt)
       saved.metadata.lastSavedAt = new Date().toISOString()
-      const savedRevision = revision
+      const savedRevision = revision.value
       const { iv, ciphertext } = await encryptPayload(toRaw(saved), nextKey)
       const buffer = buildVaultBuffer(nextSalt, iv, ciphertext)
 
@@ -308,7 +311,7 @@ export const useVaultStore = defineStore('vault', () => {
       if (!isOpen()) return
       _cryptoKey.value = nextKey
       _sessionSalt.value = nextSalt
-      isDirty.value = revision !== savedRevision
+      isDirty.value = revision.value !== savedRevision
       status.value = VaultStatus.UNLOCKED
     } catch (err) {
       if (isOpen()) {
@@ -332,7 +335,7 @@ export const useVaultStore = defineStore('vault', () => {
   }
 
   function markDirty(): void {
-    revision++
+    revision.value++
     isDirty.value = true
   }
 
@@ -435,6 +438,7 @@ export const useVaultStore = defineStore('vault', () => {
     status,
     lastError,
     isDirty,
+    revision,
     lastSaveDownloaded,
     fileChanged,
     fileHandle,

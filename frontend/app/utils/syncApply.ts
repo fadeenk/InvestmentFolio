@@ -13,6 +13,7 @@ import type { ConnectionRead, ConnectionResult } from '@/utils/exchangeRecords'
 import { planPrices, unpricedSynced } from '@/utils/pricePlan'
 import type { LivePrice, PriceAnswer } from '@/utils/priceReader'
 import { applyLivePrices, generateBalanceHistories } from '@/utils/stockBalances'
+import { workingCopy } from '@/utils/workingCopy'
 
 export interface SyncAnswers {
   /** By Yahoo symbol. */
@@ -58,21 +59,6 @@ export function mergeCloses(saved: PricePoint[], fresh: readonly PricePoint[], w
   if (isSame) return saved
   const tail = [...merged].map(([date, close]) => ({ date, close })).sort((a, b) => (a.date < b.date ? -1 : 1))
   return [...saved.slice(0, start), ...tail]
-}
-
-/** Copies every list and record that a Sync changes in place. */
-function workingCopy(p: VaultPayload): VaultPayload {
-  const copyAll = <T extends object>(list: readonly T[]): T[] => list.map((item) => ({ ...item }))
-  return {
-    ...p,
-    assets: copyAll(p.assets),
-    transactions: copyAll(p.transactions),
-    positions: copyAll(p.positions),
-    taxLots: copyAll(p.taxLots),
-    exchangeConnections: copyAll(p.exchangeConnections),
-    priceHistory: { ...p.priceHistory },
-    fundData: { ...p.fundData },
-  }
 }
 
 /** What the user can see of a calculation, without the times of the calculation itself. */

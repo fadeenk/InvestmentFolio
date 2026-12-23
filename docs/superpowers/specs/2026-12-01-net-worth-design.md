@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Section 19 (screens and insurance limits; schemaVersion 8) is built on branch `ifolio-net-worth/screens-and-insurance-limits`. Section 21 (one Sync) is built on branch `ifolio-net-worth/stage-2-one-sync`. Phase 6 is design only.
+Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Section 19 (screens and insurance limits; schemaVersion 8) is built on branch `ifolio-net-worth/screens-and-insurance-limits`. Section 21 (one Sync) is built on branch `ifolio-net-worth/stage-2-one-sync`. Section 22 (one Update page) is built on branch `ifolio-net-worth/stage-3-update-page`. Phase 6 is design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Three decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md), [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md) and [0003](../../adr/0003-jewelry-is-precious-metals-not-investable.md).
 
@@ -619,7 +619,7 @@ The Dashboard and Positions pages filter by account. The filter is one menu with
 - The Portfolio value and Performance charts always sum every account, so hiding a closed account does not drop its balances from before it closed. The overview cards, the Allocation chart and the Income chart also count every account: a closed account holds nothing today, and its past income is real.
 - The switch "Show closed accounts (n)" shows them again. It appears only when an account is closed. The choice is saved in the browser, not in the file.
 - When the selected account becomes hidden, the filter goes back to all accounts.
-- The same switch hides closed accounts in the account filters of the Transactions and Income pages (each page keeps its own choice), and in the Settings account list and import list. Moving an account up or down in Settings swaps it with the next shown account, so a hidden account keeps its place. The Settings default account filter keeps a saved account that is closed, so the menu does not go blank.
+- The same switch hides closed accounts in the account filters of the Transactions and Income pages (each page keeps its own choice), and in the Settings account list. Moving an account up or down in Settings swaps it with the next shown account, so a hidden account keeps its place. The Settings default account filter keeps a saved account that is closed, so the menu does not go blank.
 - The main column of the layout can shrink below the width of its content (`min-w-0`), so a wide child cannot push the page past the screen.
 - A Playwright test (`frontend/e2e/accounts-layout.e2e.ts`) opens a made-up file with many long account names and checks that each control's right edge is inside the filter bar, the bar inside the page column and the column inside the window.
 
@@ -656,7 +656,7 @@ Jewelry is a precious-metals Asset with its investable flag off (ADR 0003). The 
 
 ## 18. Vestwell importer
 
-The Task "Build the Vestwell importer" (the old phase 3). The user downloads a transaction report from Vestwell ("Download Report") and picks it on the Settings import screen. The code is `utils/vestwell.ts`, called from `importCsv` in `stores/sync.store.ts` when the picked account has the bank Vestwell.
+The Task "Build the Vestwell importer" (the old phase 3). The user downloads a transaction report from Vestwell ("Download Report") and adds it on the Update page (section 22). The code is `utils/vestwell.ts`: `readVestwellCsv` reads the file, and `placeVestwellRows` finds the accounts.
 
 ### 18.1 File format (schemaVersion 7)
 
@@ -684,7 +684,7 @@ One file holds the two 401(k) accounts of one plan. The header has these columns
 - **Duplicates.** The file has no record id, so each row gets an `externalId` of the funding source, type, date, ticker, Dollars and Units (the parsed numbers, so `$100.00` and `100` give one id), plus its number among identical rows of the file. Reading the same file, a copy that a spreadsheet re-wrote, or a later file that repeats rows, adds nothing twice. Two identical rows in one file both stay. A record that a CSV import wrote can be edited and deleted (only records of an exchange Sync are locked); a deleted row comes back with the next import of a file that has it.
 - **Ledger.** Records of one date run with deposits and buys first, then sales and withdrawals, so a fee sale that is listed before its buy, or a buy that a later import restores, still finds its shares. A Position keeps shares to 6 decimals (a fee sale of 0.037 shares), and a dollar amount to cents.
 - **Funds with no public ticker.** A ticker of 9 letters and digits is a CUSIP. Its price comes from the file: each Buy or Sell writes a point (`date`, `close` = Unit Price) to `priceHistory`, and the market refresh keeps it because Yahoo does not list the symbol. Two different Unit Prices for one fund on one day reject the file. For the look-inside-funds data the import sets `fundOverrides[CUSIP].proxy` when the user has set no override for it: `97184W251` (BlackRock Equity Index, S&P 500) uses `VOO`, `97184W269` (BlackRock EAFE Equity Index) uses `EFA`, `97184X887` (BlackRock Extended Equity Market Index) uses `VXF`. A fund with a public ticker (`FPADX`) uses Yahoo as it is. A CUSIP that is not in this list still imports with its file price; the import then shows a warning that names it, and the user sets a stand-in on the Allocation page.
-- **Accounts the vault needs.** One open Vestwell account per type, as in the first table. The import screen takes either of them as the picked account. A vault with two open accounts of one type, or none, rejects a file that has rows for that funding source.
+- **Accounts the vault needs.** One open Vestwell account per type, as in the first table. The file finds them by itself. A vault with two open accounts of one type, or none, rejects a file that has rows for that funding source.
 
 ## 19. Screens and insurance limits
 
@@ -718,7 +718,7 @@ Decisions from Fadee (2026-12-13). The code is `utils/insurance.ts`, `utils/tota
 
 ## 20. Correct numbers
 
-Decisions from Fadee (2026-12-22), stage 1 of 3. Stage 2 is one Sync that starts on open (section 21). Stage 3 is one Update page with the imports. The stock rules are in `utils/stockLedger.ts`; `utils/ledger.ts` writes their result to the payload.
+Decisions from Fadee (2026-12-22), stage 1 of 3. Stage 2 is one Sync that starts on open (section 21). Stage 3 is one Update page with the imports (section 22). The stock rules are in `utils/stockLedger.ts`; `utils/ledger.ts` writes their result to the payload.
 
 ### 20.1 File format (schemaVersion 9)
 
@@ -765,7 +765,6 @@ A Schwab "Security Transfer" row holds no cost. Its rules:
 
 - Identical rows count. When a file holds a row 2 times and the account has it 1 time, the import adds 1. A repeat import adds nothing. Records typed by hand are not compared.
 - A security transfer matches a saved one by date, symbol and signed quantity, so an answer or a typed cost changes nothing. A `Buy` that an older build saved for a cash-only row matches its new form.
-- An import that stops early (no data rows, a missing column) ends as an error, so the Import button works again.
 
 ### 20.5 T-bills
 
@@ -810,7 +809,7 @@ Dates and amounts stay as they are.
 
 ## 21. One Sync
 
-Decisions from Fadee (2026-12-22), stage 2 of 3. One Sync replaces the 8 buttons on 6 pages that each read one kind of data. Import stays in Settings until stage 3.
+Decisions from Fadee (2026-12-22), stage 2 of 3. One Sync replaces the 8 buttons on 6 pages that each read one kind of data. The import of bank files is in section 22.
 
 A Sync has two steps. First it reads every Source at the same time and changes nothing in the open file. Then it puts all answers into a copy, calculates once, takes the copy over, and saves once. `stores/sync.store.ts` runs both and holds the status. The parts are `utils/pricePlan.ts` (what to read), `utils/priceReader.ts`, `utils/exchangeRecords.ts`, `utils/fundReader.ts` (read), `utils/syncApply.ts` (calculate) and `utils/syncText.ts` (the words of the status).
 
@@ -891,3 +890,73 @@ A click on the status lists each Source with its result, the count of new record
 ### 21.10 Known limits
 
 - A held symbol that Yahoo stopped listing stays a failure, so no Sync of that file is full, and one starts at each open.
+
+## 22. One Update page
+
+Decisions from Fadee (2026-12-22), stage 3 of 3. The user updates every account on one page: `/net-worth/update` (Update balances). Settings has no import any more and links to this page.
+
+| Part             | What it does                                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Updates itself   | Each Source that the file needs, with what the last Sync gave for it                                                                         |
+| From a bank file | The user drops files anywhere on the page, or chooses them. Each account that takes files shows the age of its last record                   |
+| Type these       | The typed values: paste, keys, value date, hints and errors as before. On a phone, the last value and its age are under the name of the item |
+| Save update      | One button for all of it. The bar stays on the screen                                                                                        |
+
+The code: `utils/bankFile.ts` (read one file), `utils/importPlan.ts` (what the listed files add), `utils/importApply.ts` (put them into a copy of the data), `stores/import.store.ts` (the list), `composables/useUpdateSave.ts` (the save) and `utils/importText.ts` (the words).
+
+### 22.1 File format (still schemaVersion 9)
+
+| Field         | Meaning                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `fundTickers` | For each fund name of an Optum file, in upper case: its ticker, or `null` when the user said that it has no ticker. Optional |
+
+An older file does not change when it opens. The build before this stage opens a file that has the field, and keeps the field. That build does not know the tickers, so an Optum import in it adds the rows of a fund again under the fund name (22.8).
+
+### 22.2 Which format, which account
+
+- The columns decide the format: Vestwell, Schwab, Optum, then the general format. A file with most columns of a format gets a message that names the missing ones. Any other file gets "The app does not know this file".
+- An open account fits when its bank is that of the format. The general format fits the bank Other. A cash account with a typed balance does not fit, because its balance does not follow its records.
+- One account that fits is picked. With more, the row of the file asks: buttons for up to 4 accounts, a menu for more. With none, the row says so.
+- A crypto account has the bank Other too. The rows of a file become coins there, so the row always asks before a file goes into one.
+- A Vestwell file finds its 2 accounts by itself (18.2).
+
+### 22.3 Before the save
+
+- Nothing in the open data changes. A file is read in the browser only and is not sent anywhere.
+- Each file shows its new records, the ones that are already in the app, the ones in another file on the list, the rows with an error and the rows that are left out. The user can open the list of new records.
+- The files count in list order by the rule of 20.4. A row that 2 files hold is added once.
+- The counts follow each edit of the open data, also those of a Sync. The save counts again.
+- A lock empties the list. A reload of the same file from the disk keeps it.
+
+### 22.4 Fund names of Optum files
+
+An Optum file names a fund and gives no ticker, so a Sync cannot read its price.
+
+- The row of the file asks for the ticker of each new name. "It has no ticker" is an answer too: the fund then keeps its name as symbol, as before. The answer goes into `fundTickers`, so the next file does not ask.
+- A new record gets the ticker as symbol and keeps the fund name as description. Repeat rows are found by the fund name, so a repeat import adds nothing, whatever the ticker is. A record whose description the user changed is found by its ticker.
+- The save moves the saved records of that name in that account to the ticker. The page says how many before the save. Share counts and cash stay the same. What the user set for the holding on Allocation moves too.
+- "Tickers of … Optum funds" lists the saved answers. A change there moves the records of that fund in every Optum account, with the same Save.
+- **Price check.** The page compares the share price in the file with the close of the ticker on that day. More than 5% apart, or a ticker that Yahoo does not list, gives a warning. It does not stop the save, because a fund can have a price that Yahoo does not have. The check sends only the ticker to the Worker, as a Sync does.
+
+### 22.5 The save
+
+- These stop the save, and the bar names each one: a file that needs an account or a ticker, a changed ticker with no text, a typed value with an error, and a file that is still being read. A file that cannot go in does not stop the save. The bar and the result name it.
+- The files are calculated on a copy with one calculation. The typed values are checked before the first change. Then the copy and the values go in together, and the file is written once. An error in a calculation changes nothing.
+- When the file on disk cannot be written, or is newer (21.6), the update stays in the open file and the button says "Save file again". The next save adds nothing twice. "Reload the file" takes the update away, and its result with it.
+- **Net worth in the bar.** With typed values the bar shows the net worth now and after those values, and says that they are the typed values only. For files it shows no number before the save, because their effect can depend on a price that is not read yet.
+
+### 22.6 After the save
+
+- The page says what each file did, and shows the balance of each touched account and the net worth, before the save and now. "Now" follows the data, so it is right after a Sync too.
+- When a file brought a symbol with no price, a Sync starts. Until it ends, the page names the symbol and says that it counts at cost. An offline device starts that Sync when it comes online. When the page was closed first, the next open starts it, also less than 15 minutes after a full Sync. A Sync is not full when a symbol came in after its last read.
+
+### 22.7 Phone menu
+
+At 360 px the bottom bar holds Net worth, Allocation, Investments and Crypto, and "More" with Positions, Transactions, Income and Settings. Each page is 2 taps away or less. The name of an open page of the menu takes the place of "More". The sidebar and the bar use one list (`utils/navigation.ts`).
+
+### 22.8 Checked, and known limits
+
+- **Same results as before.** `test/fixtures/import-parity.json` holds what the old import in Settings gave for one made-up file of each format. The new import gives the same records, lots, Positions, balances and prices.
+- **Size, 2026-12-22.** A made-up file of about 14 MB with 5,000 records, 3 files with more than 5,000 rows, a production build in Chromium, 4 runs: the drop took 56 to 63 ms and the save 191 to 226 ms. The longest block of the page was 137 ms. `e2e/update-page.e2e.ts` measures it.
+- An Optum import in the build before this stage counts the shares of a fund with a saved ticker twice. This can happen only on a device that still runs that build.
+- A record from a file has the time of midnight in the time zone of the device. The same file on a device in another time zone does not match those records. It was so before this stage.

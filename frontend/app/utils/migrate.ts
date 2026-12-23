@@ -412,6 +412,18 @@ function normalizeInsuranceLimits(value: unknown): Record<string, number> {
   return result
 }
 
+/** A name with a value that is no ticker and not null is dropped: the Update page asks for it again. */
+function normalizeFundTickers(raw: Loose): Record<string, string | null> {
+  const result: Record<string, string | null> = {}
+  for (const [name, ticker] of Object.entries(raw)) {
+    const key = name.trim().toUpperCase()
+    if (!key) continue
+    if (ticker === null) result[key] = null
+    else if (typeof ticker === 'string' && ticker.trim()) result[key] = ticker.trim().toUpperCase()
+  }
+  return result
+}
+
 /** The user's overrides. A field with a value this app does not know is dropped; an override left empty is dropped. */
 function normalizeOverrides(value: unknown): Record<string, FundOverride> {
   const result: Record<string, FundOverride> = {}
@@ -563,6 +575,8 @@ function fillTopLevelDefaults(p: Loose): void {
   p.fundData = normalizeFundData(p.fundData)
   p.fundOverrides = normalizeOverrides(p.fundOverrides)
   p.insuranceLimits = normalizeInsuranceLimits(p.insuranceLimits)
+  if (isRecord(p.fundTickers)) p.fundTickers = normalizeFundTickers(p.fundTickers)
+  else delete p.fundTickers
 
   const metadata = isRecord(p.metadata) ? p.metadata : {}
   const prefs = isRecord(metadata.displayPreferences) ? metadata.displayPreferences : {}

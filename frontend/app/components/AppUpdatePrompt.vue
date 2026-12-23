@@ -17,7 +17,7 @@ function onRefresh() {
 }
 
 function onDismiss() {
-  updateServiceWorker(false).catch(() => {})
+  offlineReady.value = false
 }
 </script>
 

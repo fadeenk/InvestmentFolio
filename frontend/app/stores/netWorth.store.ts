@@ -372,6 +372,16 @@ export const useNetWorthStore = defineStore('netWorth', () => {
    * A second value for the same item and date replaces the first. Returns how many values were saved.
    */
   function saveBalances(date: string, entries: readonly BalanceEntry[]): number {
+    checkBalances(date, entries)
+    if (entries.length === 0) return 0
+    vault.mutatePayload((p) => {
+      for (const e of entries) upsertValuation(p, e.itemId, date, e.value)
+    })
+    return entries.length
+  }
+
+  /** Throws when `saveBalances` would not save these values. */
+  function checkBalances(date: string, entries: readonly BalanceEntry[]): void {
     assertValuationDate(date)
     for (const e of entries) {
       if (!Number.isFinite(e.value)) throw new Error('Every value must be a number.')
@@ -384,11 +394,6 @@ export const useNetWorthStore = defineStore('netWorth', () => {
       if (!known.has(e.itemId)) throw new Error('A value points at an item that does not exist.')
       if (debtIds.has(e.itemId) && e.value < 0) throw new Error(DEBT_NEGATIVE_MESSAGE)
     }
-    if (entries.length === 0) return 0
-    vault.mutatePayload((p) => {
-      for (const e of entries) upsertValuation(p, e.itemId, date, e.value)
-    })
-    return entries.length
   }
 
   function removeValuation(id: string): void {
@@ -501,6 +506,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     setDebtClosed,
     removeDebt,
     saveBalances,
+    checkBalances,
     removeValuation,
     addOwner,
     renameOwner,

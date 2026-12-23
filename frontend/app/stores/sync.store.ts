@@ -166,6 +166,16 @@ export const useSyncStore = defineStore('sync', () => {
   watch(() => vault.payload, reset, { flush: 'sync' })
 
   const isRunning = computed(() => phase.value !== 'idle')
+  /** Every source that the open file needs, also before the first Sync. */
+  const neededSources = computed<Array<Pick<SyncSource, 'id' | 'label'>>>(() => {
+    void vault.revision
+    if (!vault.payload) return []
+    const p = toRaw(vault.payload)
+    const kinds = new Set(planPrices(p).needs.map((need) => need.kind))
+    const prices = (['stock', 'coin', 'metal'] as const).filter((kind) => kinds.has(kind)).map((kind) => PRICE_SOURCES[kind])
+    const funds = wantedSymbols(p).length > 0 ? [FUND_SOURCE] : []
+    return [...p.exchangeConnections.map((connection) => connectionSource(connection, p)), ...prices, ...funds]
+  })
   const failedSources = computed(() => sources.value.filter((source) => source.state === 'failed'))
   const lastFullSyncAt = computed(() => vault.payload?.lastFullSyncAt ?? null)
 
@@ -500,6 +510,7 @@ export const useSyncStore = defineStore('sync', () => {
     hasRun,
     isFresh,
     isRunning,
+    neededSources,
     failedSources,
     lastFullSyncAt,
     view,

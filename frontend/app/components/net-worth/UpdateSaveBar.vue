@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { SaveOutcome } from '~/composables/useUpdateSave'
+import { plural } from '~/utils/importText'
 import { formatSignedCurrency } from '~/utils/updateImpact'
 
 const props = defineProps<{
@@ -8,7 +9,15 @@ const props = defineProps<{
   /** Net worth change of the typed values. */
   change: number
   typedCount: number
-  invalidCount: number
+  fileCount: number
+  /** Saved tickers that the user changed. */
+  tickerCount: number
+  /** What the user has to do first. */
+  blockers: readonly string[]
+  /** Listed files that cannot go in. */
+  leftOut: readonly string[]
+  /** Files that are still being read. */
+  reading: number
   saving: boolean
   outcome: SaveOutcome | null
   canSave: boolean
@@ -18,9 +27,30 @@ defineEmits<{ save: [] }>()
 
 const after = computed(() => Math.round((props.netWorthNow + props.change) * 100) / 100)
 
-const savedTime = computed(() =>
-  props.outcome?.kind === 'saved' ? new Date(props.outcome.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '',
-)
+function workText(files: number, tickers: number, values: number): string {
+  const parts = [
+    ...(files > 0 ? [plural(files, 'file')] : []),
+    ...(tickers > 0 ? [plural(tickers, 'changed ticker')] : []),
+    ...(values > 0 ? [plural(values, 'typed value')] : []),
+  ]
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+}
+const work = computed(() => workText(props.fileCount, props.tickerCount, props.typedCount))
+const hasImport = computed(() => props.fileCount + props.tickerCount > 0)
+
+const saved = computed(() => {
+  const { outcome } = props
+  if (outcome?.kind !== 'saved') return null
+  const { imported } = outcome
+  const files = imported?.files.filter((file) => file.state === 'ready').length ?? 0
+  return {
+    ...outcome,
+    // With files, the net worth can still change through a price that is read after the save.
+    hasImport: imported !== null,
+    text: workText(files, imported?.changes.length ?? 0, outcome.count),
+    time: new Date(outcome.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }),
+  }
+})
 
 function changeClass(value: number): string {
   if (value > 0) return 'text-[var(--color-accent-text)]'
@@ -42,49 +72,75 @@ const buttonLabel = computed(() => (props.outcome?.kind === 'error' && props.out
       v-if="outcome?.kind === 'error'"
       role="alert"
       data-testid="save-error"
-      class="rounded-sm border border-[var(--color-signal-red)]/30 bg-[var(--color-signal-red)]/10 px-3 py-2 text-xs text-[var(--color-signal-red)]"
+      class="rounded-sm border border-[var(--color-signal-red)]/30 bg-[var(--color-signal-red)]/10 px-3 py-2 text-xs break-words text-[var(--color-signal-red)]"
     >
       {{ outcome.message }}
     </p>
 
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div class="min-w-0 text-xs text-(--ui-text)" aria-live="polite" data-testid="save-bar-text">
+      <div class="min-w-0 flex-1 basis-60 text-xs break-words text-(--ui-text)" aria-live="polite" data-testid="save-bar-text">
         <template v-if="saving">
           <span class="flex items-center gap-1.5 text-(--ui-text-muted)">
-            <UIcon name="i-lucide-loader-circle" class="h-3 w-3 animate-spin" />
-            Saving {{ typedCount }} {{ typedCount === 1 ? 'value' : 'values' }} and the file
+            <UIcon name="i-lucide-loader-circle" class="h-3 w-3 motion-safe:animate-spin" />
+            Saving {{ work ? `${work}, and the file` : 'the file' }}
           </span>
         </template>
-        <template v-else-if="invalidCount > 0">
-          <span class="font-semibold text-[var(--color-signal-red)]">Fix {{ invalidCount }} {{ invalidCount === 1 ? 'value' : 'values' }}</span>
-          <span class="text-(--ui-text-muted)"> to save. Each one has a red note in its row.</span>
+        <template v-else-if="blockers.length > 0">
+          <p class="font-semibold text-[var(--color-signal-red)]">Before you save:</p>
+          <ul>
+            <li v-for="blocker in blockers.slice(0, 4)" :key="blocker">{{ blocker }}</li>
+            <li v-if="blockers.length > 4">and {{ blockers.length - 4 }} more</li>
+          </ul>
         </template>
-        <template v-else-if="typedCount > 0">
-          Net worth now <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(netWorthNow) }}</span
-          >, after
-          <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(after) }}</span>
-          <span class="font-[var(--font-mono)] font-semibold" :class="changeClass(change)"> ({{ formatSignedCurrency(change) }})</span>
+        <template v-else-if="reading > 0">
+          <span class="text-(--ui-text-muted)">Reading {{ plural(reading, 'file') }}</span>
         </template>
-        <template v-else-if="outcome?.kind === 'saved'">
+        <template v-else-if="work">
+          <p>
+            <span class="font-semibold">{{ work }}</span
+            >. Net worth now <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(netWorthNow) }}</span>
+            <template v-if="typedCount > 0"
+              >, after {{ hasImport ? `the typed ${typedCount === 1 ? 'value' : 'values'} ` : ''
+              }}<span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(after) }}</span>
+              <span class="font-[var(--font-mono)] font-semibold" :class="changeClass(change)"> ({{ formatSignedCurrency(change) }})</span></template
+            >.
+          </p>
+          <p v-if="hasImport" class="text-(--ui-text-muted)">
+            {{ fileCount === 0 ? 'The ticker' : fileCount === 1 ? 'The file' : 'The files' }} {{ typedCount > 0 ? 'change it too' : 'can change it' }}. The new
+            balances show after the save.
+          </p>
+        </template>
+        <template v-else-if="saved">
           <span id="update-save-status" tabindex="-1" class="flex items-start gap-1.5 text-[var(--color-accent-text)] outline-none" data-testid="save-success">
             <UIcon name="i-lucide-check" class="mt-0.5 h-3 w-3 shrink-0" />
-            <span>
-              <template v-if="outcome.downloaded">Values saved. The file was downloaded.</template>
+            <span v-if="saved.hasImport">
+              Saved {{ saved.text || 'the file' }}.
+              <template v-if="saved.downloaded">The file was downloaded.</template>
+              <template v-else
+                >File saved <span class="font-[var(--font-mono)]">{{ saved.time }}</span
+                >.</template
+              >
+              Net worth now <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(netWorthNow) }}</span
+              >.
+            </span>
+            <span v-else>
+              <template v-if="saved.downloaded">Values saved. The file was downloaded.</template>
               <template v-else>
-                Saved {{ outcome.count }} {{ outcome.count === 1 ? 'value' : 'values' }}. File saved <span class="font-[var(--font-mono)]">{{ savedTime }}</span
+                Saved {{ plural(saved.count, 'value') }}. File saved <span class="font-[var(--font-mono)]">{{ saved.time }}</span
                 >.
               </template>
-              Net worth <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(outcome.netWorth) }}</span>
-              <span class="font-[var(--font-mono)] font-semibold"> ({{ formatSignedCurrency(outcome.change) }})</span>.
+              Net worth <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(saved.netWorth) }}</span>
+              <span class="font-[var(--font-mono)] font-semibold"> ({{ formatSignedCurrency(saved.change) }})</span>.
             </span>
           </span>
         </template>
         <template v-else-if="outcome?.kind === 'error' && outcome.kept">
-          <span class="text-(--ui-text-muted)">The values are in the file on screen. Save the file again to keep them.</span>
+          <span class="text-(--ui-text-muted)">The update is in the file on screen. Save the file again to keep it.</span>
         </template>
         <template v-else>
-          <span class="text-(--ui-text-muted)">Type a new value in any row.</span>
+          <span class="text-(--ui-text-muted)">Drop a bank file, or type a new value in any row.</span>
         </template>
+        <p v-if="!saving && leftOut.length > 0" class="text-[var(--color-signal-red)]" data-testid="left-out">Not in the save: {{ leftOut.join(', ') }}.</p>
       </div>
 
       <UButton

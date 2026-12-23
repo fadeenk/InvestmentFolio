@@ -87,6 +87,28 @@ function count(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? '' : 's'}`
 }
 
+/** One source on the Update page. */
+export interface SourceState {
+  id: string
+  label: string
+  /** `saved`: this session did not read it. */
+  state: SyncSource['state'] | 'saved'
+  lines: string[]
+}
+
+/** Every source that the file needs, with what the last Sync gave for it. */
+export function sourceStates(needed: ReadonlyArray<Pick<SyncSource, 'id' | 'label'>>, sources: readonly SyncSource[], lastFull: string | null): SourceState[] {
+  const read = new Map(sources.map((source) => [source.id, source]))
+  const states = needed.map(({ id, label }): SourceState => {
+    const source = read.get(id)
+    if (source) return { id, label, state: source.state, lines: sourceLines(source) }
+    return { id, label, state: 'saved', lines: [lastFull ? `Last Sync ${lastFull}` : 'Not read yet'] }
+  })
+  const listed = new Set(needed.map(({ id }) => id))
+  const others = sources.filter((source) => !listed.has(source.id))
+  return [...states, ...others.map((source) => ({ id: source.id, label: source.label, state: source.state, lines: sourceLines(source) }))]
+}
+
 /** What one source gave, one line for each fact. */
 export function sourceLines(source: SyncSource): string[] {
   if (source.state === 'reading') return ['Reading…']

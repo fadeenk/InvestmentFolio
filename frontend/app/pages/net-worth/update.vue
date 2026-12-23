@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import UpdateBankFiles from '~/components/net-worth/UpdateBankFiles.vue'
+import UpdateFundList from '~/components/net-worth/UpdateFundList.vue'
+import UpdateImportResult from '~/components/net-worth/UpdateImportResult.vue'
 import UpdateSaveBar from '~/components/net-worth/UpdateSaveBar.vue'
+import UpdateSources from '~/components/net-worth/UpdateSources.vue'
 import UpdateValueInput from '~/components/net-worth/UpdateValueInput.vue'
 import { useUpdateEntries } from '~/composables/useUpdateEntries'
 import { useUpdateSave } from '~/composables/useUpdateSave'
+import { useImportStore } from '~/stores/import.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
@@ -14,6 +19,7 @@ import { splitPastedValues } from '~/utils/valueInput'
 
 const vault = useVaultStore()
 const store = useNetWorthStore()
+const imports = useImportStore()
 const ui = useUiStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
@@ -40,11 +46,13 @@ function ageLabel(ageDays: number | null): string {
   return ageDays === 1 ? '1 day old' : `${ageDays} days old`
 }
 
-// ── Save the values and the file in one move ────────────────────────────────────
+// ── Save the bank files, the values and the file in one move ────────────────────
 
 const {
   saving,
   outcome,
+  blockers,
+  readyFiles,
   canSave: canSaveUpdate,
   saveUpdate: saveValuesAndFile,
 } = useUpdateSave({
@@ -57,6 +65,10 @@ const {
     inputs.value = {}
   },
 })
+
+const leftOut = computed(() => (imports.plan?.files ?? []).filter((file) => file.state === 'rejected' || file.state === 'no-account').map((file) => file.name))
+/** What the bank files of the last save did, also when only the file on disk is behind. */
+const imported = computed(() => (outcome.value?.kind === 'saved' ? outcome.value.imported : (outcome.value?.kept?.imported ?? null)))
 
 async function saveUpdate(): Promise<void> {
   pasteNote.value = null
@@ -165,42 +177,70 @@ function onPaste(event: ClipboardEvent, index: number): void {
     </template>
 
     <template v-else>
-      <div class="flex flex-wrap items-end justify-between gap-3">
+      <div class="flex items-start justify-between gap-3">
         <div>
           <h2 class="text-sm font-semibold text-(--ui-text)">Update balances</h2>
-          <p class="text-xs text-(--ui-text-muted)">Type a new value for each item that changed. Leave the others blank.</p>
-          <p class="text-2xs mt-0.5 text-(--ui-text-muted)">
-            Type 645k, or a change like <span class="font-[var(--font-mono)]">+0.5%</span> or <span class="font-[var(--font-mono)]">-200</span>. Enter goes to
-            the next row. Paste a column to fill rows.
-          </p>
+          <p class="text-xs text-(--ui-text-muted)">Add your bank files and type your values. One save keeps them all.</p>
         </div>
-        <div class="flex flex-wrap items-end gap-x-4 gap-y-2">
-          <label class="text-2xs flex flex-col gap-1 tracking-wide text-(--ui-text-muted) uppercase">
-            Value date
-            <UInput v-model="date" type="date" :max="todayISO()" size="xs" variant="outline" color="neutral" aria-label="Value date" />
-          </label>
-          <UButton label="Back" to="/net-worth" size="xs" color="neutral" variant="ghost" />
-        </div>
+        <UButton label="Back" to="/net-worth" size="xs" color="neutral" variant="ghost" class="shrink-0" />
       </div>
 
-      <p
-        v-if="pasteNote"
-        role="status"
-        data-testid="paste-note"
-        class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2 text-xs text-(--ui-text)"
-      >
-        {{ pasteNote }}
-      </p>
+      <div class="divide-y divide-(--ui-border) overflow-hidden rounded-sm border border-(--ui-border)">
+        <UpdateSources />
 
-      <div class="overflow-hidden rounded-sm border border-(--ui-border)">
-        <div class="relative overflow-x-auto">
+        <UpdateBankFiles>
+          <UpdateImportResult v-if="imported" :result="imported" />
+          <UpdateFundList />
+        </UpdateBankFiles>
+
+        <section aria-labelledby="update-typed-title" class="px-3 pt-3 pb-2">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="min-w-0">
+              <h3 id="update-typed-title" class="text-sm font-semibold text-(--ui-text)">Type these</h3>
+              <p class="text-xs text-(--ui-text-muted)">Type a new value for each item that changed. Leave the others blank.</p>
+              <p class="text-2xs mt-0.5 text-(--ui-text-muted)">
+                Type 645k, or a change like <span class="font-[var(--font-mono)]">+0.5%</span> or <span class="font-[var(--font-mono)]">-200</span>. Enter goes
+                to the next row. Paste a column to fill rows.
+              </p>
+            </div>
+            <label class="text-2xs flex flex-col gap-1 tracking-wide text-(--ui-text-muted) uppercase">
+              Value date
+              <UInput v-model="date" type="date" :max="todayISO()" size="xs" variant="outline" color="neutral" aria-label="Value date" />
+            </label>
+          </div>
+          <p
+            v-if="pasteNote"
+            role="status"
+            data-testid="paste-note"
+            class="mt-2 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2 text-xs text-(--ui-text)"
+          >
+            {{ pasteNote }}
+          </p>
+        </section>
+
+        <div class="relative overflow-x-auto" data-testid="typed-values">
           <table class="min-w-full text-xs">
             <thead>
               <tr class="border-b border-(--ui-border) bg-(--ui-bg-elevated)">
                 <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Item</th>
-                <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Owner</th>
-                <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Last value</th>
-                <th scope="col" class="text-2xs px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Age</th>
+                <th
+                  scope="col"
+                  class="text-2xs hidden px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase sm:table-cell"
+                >
+                  Owner
+                </th>
+                <th
+                  scope="col"
+                  class="text-2xs hidden px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase sm:table-cell"
+                >
+                  Last value
+                </th>
+                <th
+                  scope="col"
+                  class="text-2xs hidden px-3 py-2 text-left font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase sm:table-cell"
+                >
+                  Age
+                </th>
                 <th scope="col" class="text-2xs px-3 py-2 text-right font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">New value</th>
               </tr>
             </thead>
@@ -209,10 +249,21 @@ function onPaste(event: ClipboardEvent, index: number): void {
                 <td class="px-3 py-2">
                   <p class="font-medium text-(--ui-text)">{{ row.name }}</p>
                   <p class="text-2xs text-(--ui-text-muted)">{{ row.kindLabel }}</p>
+                  <!-- A phone has room for 2 columns: the field must be on the screen. -->
+                  <p class="text-2xs text-(--ui-text-muted) sm:hidden">
+                    <template v-if="row.lastValue !== null">
+                      <span class="font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(row.lastValue) }}</span
+                      >,
+                    </template>
+                    {{ ageLabel(row.ageDays) }}
+                    <span v-if="isDue(row)" class="font-semibold text-[var(--color-signal-red)]">Due</span>
+                  </p>
                 </td>
-                <td class="px-3 py-2 text-(--ui-text-muted)">{{ row.ownerName }}</td>
-                <td class="px-3 py-2 text-right font-[var(--font-mono)] text-(--ui-text)">{{ row.lastValue === null ? '' : formatCurrency(row.lastValue) }}</td>
-                <td class="px-3 py-2 text-(--ui-text-muted)">
+                <td class="hidden px-3 py-2 text-(--ui-text-muted) sm:table-cell">{{ row.ownerName }}</td>
+                <td class="hidden px-3 py-2 text-right font-[var(--font-mono)] text-(--ui-text) sm:table-cell">
+                  {{ row.lastValue === null ? '' : formatCurrency(row.lastValue) }}
+                </td>
+                <td class="hidden px-3 py-2 text-(--ui-text-muted) sm:table-cell">
                   {{ ageLabel(row.ageDays) }}<template v-if="row.lastDate"> ({{ ui.formatDate(row.lastDate) }})</template>
                   <span v-if="isDue(row)" data-testid="due-badge" class="ml-1 font-semibold text-[var(--color-signal-red)]">Due</span>
                 </td>
@@ -244,7 +295,11 @@ function onPaste(event: ClipboardEvent, index: number): void {
         :net-worth-now="netWorthNow"
         :change="change"
         :typed-count="typedCount"
-        :invalid-count="invalidCount"
+        :file-count="readyFiles.length"
+        :ticker-count="imports.plan?.changes.length ?? 0"
+        :blockers="blockers"
+        :left-out="leftOut"
+        :reading="imports.reading"
         :saving="saving"
         :outcome="outcome"
         :can-save="canSaveUpdate"

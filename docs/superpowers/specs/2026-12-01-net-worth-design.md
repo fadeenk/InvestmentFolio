@@ -723,19 +723,19 @@ Decisions from Fadee (2026-12-22), stage 1 of 3. Later stages: one Sync that sta
 
 ### 20.1 File format (schemaVersion 9)
 
-| Field                             | Meaning                                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `transactions[].securityTransfer` | Marks a `TRANSFER_IN` or `TRANSFER_OUT` that moves shares, not cash. Without it, a transfer in an investment account moves cash, as before |
-| `…securityTransfer.sameShares`    | The answer to "Are these the same shares?": `true`, `false`, or `null` before the answer                                                   |
-| `…securityTransfer.costBasis`     | Total USD cost of the shares, typed by the user. `null`: the cost is missing                                                               |
-| `…securityTransfer.acquiredOn`    | Purchase date (YYYY-MM-DD), typed by the user. `null`: the transfer date counts                                                            |
-| `taxLots[].costMissing`           | The lot came from a security transfer with no cost                                                                                         |
-| `closedLots[].costMissing`        | The gain of this sale is unknown; `realizedGainLoss` is 0                                                                                  |
-| `closedLots[].interest`           | The part of the proceeds that is T-bill interest, not gain                                                                                 |
-| `positions[].costBasis`           | Total cost of the shares whose cost is known                                                                                               |
-| `positions[].costMissingQuantity` | Shares whose cost is missing                                                                                                               |
-| `positions[].pricedOn`            | Date of the price that the Position shows                                                                                                  |
-| `lastSyncedAt`, `lastSyncSummary` | The time of the last Sync (Coinbase and Etherscan), and the last CSV import. Each changes only when its own job runs                       |
+| Field                             | Meaning                                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transactions[].securityTransfer` | Marks a `TRANSFER_IN` or `TRANSFER_OUT` that moves shares, not cash. Without it, a transfer in an investment account moves cash, as before                |
+| `…securityTransfer.sameShares`    | The answer to "Are these the same shares?": `true`, `false`, or `null` before the answer. `false` on a `TRANSFER_OUT`: the user said that the shares left |
+| `…securityTransfer.costBasis`     | Total USD cost of the shares, typed by the user. `null`: the cost is missing                                                                              |
+| `…securityTransfer.acquiredOn`    | Purchase date (YYYY-MM-DD), typed by the user. `null`: the transfer date counts                                                                           |
+| `taxLots[].costMissing`           | The lot came from a security transfer with no cost                                                                                                        |
+| `closedLots[].costMissing`        | The gain of this sale is unknown; `realizedGainLoss` is 0                                                                                                 |
+| `closedLots[].interest`           | The part of the proceeds that is T-bill interest, not gain                                                                                                |
+| `positions[].costBasis`           | Total cost of the shares whose cost is known                                                                                                              |
+| `positions[].costMissingQuantity` | Shares whose cost is missing                                                                                                                              |
+| `positions[].pricedOn`            | Date of the price that the Position shows                                                                                                                 |
+| `lastSyncedAt`, `lastSyncSummary` | The time of the last Sync (Coinbase and Etherscan), and the last CSV import. Each changes only when its own job runs                                      |
 
 All the new fields are optional. The version goes from `8` to `9` because an older build would read a security transfer as cash.
 
@@ -760,7 +760,7 @@ A Schwab "Security Transfer" row holds no cost. Its rules:
 - **No quantity, an amount:** cash only, in or out by the sign of the amount.
 - **Same shares?** When the lots bought earlier in the account still hold at least as many shares of the symbol on the transfer date, Positions asks "Are these the same shares?" under "Check these records". With yes, the transfer opens no lot. Until then, and with no, the shares count. An answer can be changed.
 - **Cost.** The user types the total cost and the purchase date on Positions, also after the shares are sold. With no cost, the lot adds its value but no gain to the totals and to the after-tax view. A sale of it is "Gain unknown" and is in no gain total.
-- **Older files.** An older build saved every row as a `Buy` at price 0 and counted shares that left as shares that arrived. The file keeps those counts on open, and Positions asks "Did these shares leave the account?" for a row with a quantity below 0. A cash-only row of an older file keeps its cash effect; the user can change its type on Transactions.
+- **Older files.** An older build saved every row as a `Buy` at price 0 and counted shares that left as shares that arrived. The file keeps those counts on open, and Positions asks "Did these shares leave the account?" for a row with a quantity below 0. A cash-only row of an older file was saved as a `Buy` at its signed amount and keeps its cash effect. When the user changes its type to a transfer on Transactions, the amount loses its sign and the type gives the direction, so a repeat import still matches it.
 
 ### 20.4 Import
 
@@ -788,8 +788,8 @@ Source: IRS Publication 550 (2025), <https://www.irs.gov/publications/p550>, rea
 ### 20.6 Gains, prices and lots
 
 - Each sale records the gain of the shares it sold, one closed lot for each lot it took from. As in the crypto ledger, the fee of the sale comes off the proceeds.
-- Stocks sell the oldest lot first, and Settings says so. The cost basis menus are gone. A choice saved in an older file is not used.
-- A recalculation keeps the last price and the day change of each Position. A newer close in the saved price history replaces the price and sets the day change to 0. A crypto Sync or price refresh does not touch the stock accounts.
+- Stocks sell the oldest lot first, and Settings says so. Lots of one day sell in the order of the file. The cost basis menus are gone. A choice saved in an older file is not used.
+- A recalculation keeps the last price and the day change of each Position. A newer close in the saved price history replaces the price and sets the day change to 0. A refresh that gets no quote for a symbol follows the same rule. A crypto Sync or price refresh does not touch the stock accounts.
 - An open lot shows its value at the price of its Position, also after a price refresh.
 
 ### 20.7 Cash below 0

@@ -64,6 +64,22 @@ describe('sales', () => {
     expect(payload.taxLots[0]).toMatchObject({ remainingQuantity: 0, adjustedCostBasis: 0, isOpen: false })
   })
 
+  it('sells lots of one day in the order of the file', () => {
+    const first = buy(10, 100, '2026-01-05', { id: 'z' })
+    const second = buy(10, 110, '2026-01-05', { id: 'a' })
+    const payload = ledger([first, second, sell(10, 120, '2026-02-05')])
+
+    expect(payload.closedLots.map((lot) => [lot.openingTransactionId, lot.realizedGainLoss])).toEqual([['z', 200]])
+  })
+
+  it('counts a record from late in the evening on its local day', () => {
+    const late = (year: number, month: number, day: number) => new Date(year, month, day, 23, 30).toISOString()
+    const payload = ledger([sell(10, 120, late(2025, 11, 31)), buy(10, 100, new Date(2025, 11, 31, 0, 0).toISOString())])
+
+    expect(payload.closedLots).toHaveLength(1)
+    expect(payload.closedLots[0]).toMatchObject({ taxYear: 2025, realizedGainLoss: 200 })
+  })
+
   it('takes the fee of a sale off the proceeds, shared over the lots', () => {
     const payload = ledger([buy(10, 100, '2026-01-05'), buy(10, 100, '2026-01-06'), sell(20, 110, '2026-02-05', { fees: 2 })])
 

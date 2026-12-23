@@ -76,6 +76,26 @@ describe('a market refresh', () => {
     expect(vault.payload!.transactions.at(-1)!.importSource).toBe(ImportSource.MANUAL)
   })
 
+  it.each([
+    ['leaves the symbol out', undefined],
+    ['has no price for it', { price: 0, previousClose: 0 }],
+  ])('keeps a newer price and its day change when the source %s', async (_name, answer) => {
+    const vault = open([buy(10, 100, '2026-01-05')])
+    quote(110, 108.5)
+    await useMarketStore().refreshMarketData()
+    vault.payload!.priceHistory = {
+      ABCD: [
+        { date: '2026-06-08', close: 100 },
+        { date: '2026-06-09', close: 105 },
+      ],
+    }
+
+    vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(url.includes('/quotes') ? { ABCD: answer } : { symbol: 'ABCD', candles: [] })))
+    await useMarketStore().refreshMarketData()
+
+    expect(vault.payload!.positions[0]).toMatchObject({ currentPrice: 110, marketValue: 1100, dayGainLoss: 15, pricedOn: todayISO() })
+  })
+
   it('gives no gain to shares whose cost is missing', async () => {
     const vault = open([buy(10, 100, '2026-01-05'), sharesIn(30, '2026-02-05')])
     quote(110, 110)

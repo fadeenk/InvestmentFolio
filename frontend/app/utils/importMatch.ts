@@ -23,7 +23,8 @@ const rowKey: KeyOf = (t) => {
 }
 
 /** A bill without its price: an older build could save a wrong one. */
-const billKey: KeyOf = (t) => (isTreasuryBill(t.description) ? [t.accountId, t.date, t.symbol.trim().toUpperCase(), t.type, t.quantity].join('|') : null)
+const billKey: KeyOf = (t) =>
+  isTreasuryBill(t.description) ? [t.accountId, t.date, (t.symbol ?? '').trim().toUpperCase(), t.type, t.quantity].join('|') : null
 
 /** Pair each row with one saved record that has the same key. Returns the rows and the records that are left. */
 function pairOff(saved: readonly Transaction[], rows: readonly NewTransaction[], keyOf: KeyOf): { saved: Transaction[]; rows: NewTransaction[] } {

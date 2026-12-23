@@ -177,6 +177,17 @@ describe('positions page: shares that moved', () => {
     expect(vault.payload!.positions[0]!.quantity).toBe(6)
   })
 
+  it('lets the user take back the answer that shares left', async () => {
+    const { vault, page } = openPage([buy(10, 100, '2026-01-05'), sharesIn(-4, '2026-02-05')])
+    await button(page, 'Yes').trigger('click')
+    expect(page.get('[data-testid="answered-records"]').text()).toContain('left the account')
+
+    await button(page, 'Change answer').trigger('click')
+
+    expect(vault.payload!.positions[0]!.quantity).toBe(14)
+    expect(page.get('[data-testid="check-records"]').text()).toContain('Did these shares leave the account?')
+  })
+
   it('says that a cost is missing, and takes the cost and the purchase date', async () => {
     const { vault, page } = openPage([sharesIn(10, '2026-02-05')])
     expect(page.text()).toContain('Cost missing')

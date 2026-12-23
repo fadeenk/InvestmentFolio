@@ -57,7 +57,7 @@ export interface AnsweredTransfer {
   symbol: string
   date: string // YYYY-MM-DD
   quantity: number
-  sameShares: boolean
+  answer: 'same-shares' | 'new-shares' | 'left-account'
 }
 
 const DEFAULT_TX_FILTERS: TransactionFilters = {
@@ -269,7 +269,10 @@ export const useDataStore = defineStore('data', () => {
       const tx = p.transactions.find((t) => t.id === id)
       if (!tx) throw new Error(`Transaction ${id} not found`)
       if (isSyncLocked(tx)) throw new Error('Cannot edit API-synced transactions')
+      const isNowTransfer = updates.type !== tx.type && (updates.type === TransactionType.TRANSFER_IN || updates.type === TransactionType.TRANSFER_OUT)
       Object.assign(tx, updates)
+      // An older build saved a cash-only transfer as a Buy at its signed amount. The type of a transfer gives its direction.
+      if (isNowTransfer && !tx.quantity) tx.price = Math.abs(tx.price)
       recalculateDerivedDataFromTransactions(p)
       generateBalanceHistories(p, buildSymbolToAssetType(p))
     })
@@ -294,15 +297,15 @@ export const useDataStore = defineStore('data', () => {
   const answeredTransfers = computed<AnsweredTransfer[]>(() =>
     allTransactions.value.flatMap((t) => {
       const sameShares = t.securityTransfer?.sameShares
-      if (t.type !== TransactionType.TRANSFER_IN || !isSecurityTransfer(t) || typeof sameShares !== 'boolean') return []
+      if (!isSecurityTransfer(t) || typeof sameShares !== 'boolean') return []
       return [
         {
           transactionId: t.id,
           accountId: t.accountId,
-          symbol: t.symbol.toUpperCase(),
+          symbol: (t.symbol ?? '').toUpperCase(),
           date: localDate(t.date, t.date),
           quantity: Math.abs(t.quantity ?? 0),
-          sameShares,
+          answer: t.type === TransactionType.TRANSFER_OUT ? 'left-account' : sameShares ? 'same-shares' : 'new-shares',
         },
       ]
     }),
@@ -320,15 +323,18 @@ export const useDataStore = defineStore('data', () => {
 
   /** Answer "Are these the same shares?". Null takes the answer back, so the question can show again. */
   function answerSameShares(id: string, sameShares: boolean | null): void {
-    changeTransfer(id, (_tx, transfer) => {
+    changeTransfer(id, (tx, transfer) => {
+      if (sameShares === null && transfer.sameShares === false) tx.type = TransactionType.TRANSFER_IN
       transfer.sameShares = sameShares
     })
   }
 
   /** An older build counted shares that left as shares that arrived. The user confirms that they left. */
   function confirmSharesLeft(id: string): void {
-    changeTransfer(id, (tx) => {
+    changeTransfer(id, (tx, transfer) => {
       tx.type = TransactionType.TRANSFER_OUT
+      // Tells an answer from a file that said so itself, so the user can take the answer back.
+      transfer.sameShares = false
     })
   }
 
@@ -591,7 +597,7 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.payload?.dividends.forEach((d) => years.add(d.taxYear))
     vaultStore.payload?.closedLots.forEach((l) => years.add(l.taxYear))
     allLots.value.forEach((l) => {
-      if (l.acquiredDate) years.add(new Date(l.acquiredDate).getFullYear())
+      if (l.acquiredDate) years.add(Number(localDate(l.acquiredDate, l.acquiredDate).slice(0, 4)))
     })
     return Array.from(years).sort((a, b) => b - a)
   })

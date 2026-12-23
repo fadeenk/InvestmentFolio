@@ -355,7 +355,10 @@ export interface Transaction {
 
 /** What the user said about shares that a broker moved in with no cost. */
 export interface SecurityTransfer {
-  /** The answer to "Are these the same shares?" (already counted from a purchase). Null before the answer. */
+  /**
+   * The answer to "Are these the same shares?" (already counted from a purchase). Null before the answer.
+   * False on a TRANSFER_OUT: the user said that the shares left.
+   */
   sameShares: boolean | null
   /** Total USD cost of the shares. Null: the cost is missing. */
   costBasis: number | null

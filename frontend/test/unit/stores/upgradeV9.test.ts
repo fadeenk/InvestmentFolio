@@ -237,6 +237,26 @@ describe('opening a version 8 file', () => {
     expect(after.dividends.filter((record) => record.amount === 5)).toHaveLength(2)
   })
 
+  it('opens a file with a T-bill record that has no symbol', async () => {
+    const file = v8Payload()
+    const { symbol: _symbol, ...bare } = billMatured(500, '2026-05-01')
+    file.transactions.push(bare as Transaction)
+    const after = await open(file)
+
+    expect(shareCounts(after)).toEqual(shareCounts(file))
+    expect(after.dividends).toHaveLength(1)
+  })
+
+  it('opens a file that the ledger cannot read, with the records it had', async () => {
+    const file = v8Payload()
+    file.priceHistory = { ABCD: {} } as unknown as VaultPayload['priceHistory']
+    const after = await open(file)
+
+    expect(after.schemaVersion).toBe(9)
+    expect(after.closedLots).toEqual(file.closedLots)
+    expect(shareCounts(after)).toEqual(shareCounts(file))
+  })
+
   it('does not calculate a version 9 file again', async () => {
     const file = v8Payload()
     file.schemaVersion = 9

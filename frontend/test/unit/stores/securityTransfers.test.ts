@@ -4,9 +4,9 @@ import { useDataStore } from '~/stores/data.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { TransactionType } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
-import type { Transaction } from '~/types/vault'
+import type { Account, Transaction } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
-import { buy, sell, sharesIn, stockPayload } from '../../helpers/stock'
+import { buy, deposit, sell, sharesIn, sharesOut, stockPayload } from '../../helpers/stock'
 
 function open(transactions: Transaction[]) {
   setActivePinia(createPinia())
@@ -30,7 +30,7 @@ describe('data store: security transfers', () => {
     expect(quantityOf(vault)).toBe(10)
     expect(data.transferChecks).toEqual([])
     expect(data.answeredTransfers).toEqual([
-      { transactionId: transfer.id, accountId: 'acc1', symbol: 'ABCD', date: '2026-02-05', quantity: 10, sameShares: true },
+      { transactionId: transfer.id, accountId: 'acc1', symbol: 'ABCD', date: '2026-02-05', quantity: 10, answer: 'same-shares' },
     ])
     expect(vault.isDirty).toBe(true)
 
@@ -50,6 +50,39 @@ describe('data store: security transfers', () => {
     expect(quantityOf(vault)).toBe(6)
     expect(data.transferChecks).toEqual([])
     expect(vault.payload!.transactions[1]).toMatchObject({ type: TransactionType.TRANSFER_OUT, quantity: -4 })
+  })
+
+  it('takes back the answer that shares left, and asks again', () => {
+    const transfer = sharesIn(-4, '2026-02-05')
+    const { vault, data } = open([buy(10, 100, '2026-01-05'), transfer, sharesOut(1, '2026-02-06')])
+    data.confirmSharesLeft(transfer.id)
+    expect(data.answeredTransfers.map((t) => [t.transactionId, t.answer])).toEqual([[transfer.id, 'left-account']])
+
+    data.answerSameShares(transfer.id, null)
+
+    expect(quantityOf(vault)).toBe(13)
+    expect(data.transferChecks.map((c) => c.kind)).toEqual(['left-account'])
+    expect(data.answeredTransfers).toEqual([])
+  })
+
+  it('moves cash the right way when the user makes a transfer of a row that an older build saved as a Buy', () => {
+    const row = buy(0, -500, '2026-02-05', { symbol: '', quantity: null })
+    const { vault, data } = open([deposit(2000, '2026-01-05'), row])
+    const cash = () => (vault.payload!.assets[0] as Account).cashBalance
+    expect(cash()).toBe(2500)
+
+    data.updateTransaction(row.id, { type: TransactionType.TRANSFER_OUT, price: -500 })
+
+    expect(cash()).toBe(1500)
+    expect(data.insertMany([{ ...row, type: TransactionType.TRANSFER_OUT, price: 500 }])).toBe(0)
+  })
+
+  it('lists the year of a typed purchase date, and not the year before', () => {
+    const transfer = sharesIn(10, '2026-02-05')
+    const { data } = open([transfer])
+    data.setTransferCost(transfer.id, 900, '2024-01-01')
+
+    expect(data.availableTaxYears).toEqual([2024])
   })
 
   it('saves a typed cost and purchase date, and takes them away again', () => {

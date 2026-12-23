@@ -102,7 +102,13 @@ export const useVaultStore = defineStore('vault', () => {
       _cryptoKey.value = key
       _sessionSalt.value = salt
       const { payload: upgradedPayload, migrated } = normalizePayload(decryptedPayload)
-      if (migrated) upgradeStockRecords(upgradedPayload)
+      if (migrated) {
+        try {
+          upgradeStockRecords(upgradedPayload)
+        } catch {
+          // The file opens with the records it had: a record that the ledger cannot read must not lock the user out.
+        }
+      }
       payload.value = upgradedPayload
       isDirty.value = migrated
       status.value = VaultStatus.UNLOCKED

@@ -315,6 +315,8 @@ function updatePositionPrices(
         }
       } else {
         const prices = payload.priceHistory[position.symbol] ?? []
+        // Only a close from the same day or later replaces the price and the day change that the Position has.
+        if (position.pricedOn && !((prices.at(-1)?.date ?? '') >= position.pricedOn)) continue
 
         if (prices.length === 0) {
           currentPrice = position.currentPrice || position.avgCost || 0

@@ -147,10 +147,9 @@ function sameDayRank(tx: Transaction): number {
   }
 }
 
+/** Records that are equal in all 3 keep the order of the file they came from. */
 function transactionOrder(a: Transaction, b: Transaction): number {
-  return (
-    dayOf(a).localeCompare(dayOf(b)) || sameDayRank(a) - sameDayRank(b) || (a.importedAt ?? '').localeCompare(b.importedAt ?? '') || a.id.localeCompare(b.id)
-  )
+  return dayOf(a).localeCompare(dayOf(b)) || sameDayRank(a) - sameDayRank(b) || (a.importedAt ?? '').localeCompare(b.importedAt ?? '')
 }
 
 function openLot(tx: Transaction, quantity: number): Lot {
@@ -195,7 +194,7 @@ function indexBills(transactions: readonly Transaction[]): Map<string, string | 
   const matured = new Map<string, string>()
   for (const tx of transactions) {
     if (!isTreasuryBill(tx.description)) continue
-    const symbol = tx.symbol.toUpperCase()
+    const symbol = (tx.symbol ?? '').toUpperCase()
     bills.set(symbol, billDueDate(tx.description) ?? bills.get(symbol) ?? null)
     if (isMaturedBill(tx.description)) matured.set(symbol, dayOf(tx))
   }

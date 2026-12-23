@@ -32,8 +32,10 @@ function answerYes(check: TransferCheck): void {
   else dataStore.answerSameShares(check.transactionId, true)
 }
 
-function outcome(record: AnsweredTransfer): string {
-  return record.sameShares ? 'the same shares, counted once' : 'counted as new shares'
+const OUTCOMES: Record<AnsweredTransfer['answer'], string> = {
+  'same-shares': 'the same shares, counted once',
+  'new-shares': 'counted as new shares',
+  'left-account': 'left the account',
 }
 </script>
 
@@ -84,7 +86,7 @@ function outcome(record: AnsweredTransfer): string {
         <li v-for="record in dataStore.answeredTransfers" :key="record.transactionId" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <p class="min-w-0 text-(--ui-text)">
             <span class="text-(--ui-text-muted)">{{ ui.formatDate(record.date) }}</span>
-            {{ shares(record) }} in {{ accountName(record) }}: {{ outcome(record) }}.
+            {{ shares(record) }} in {{ accountName(record) }}: {{ OUTCOMES[record.answer] }}.
           </p>
           <UButton
             label="Change answer"

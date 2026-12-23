@@ -57,6 +57,17 @@ describe('incomeCharts', () => {
     expect(dividends.years.map((entry) => entry.parts)).toEqual([[30], [40]])
   })
 
+  it('has a legend that names the only account with interest, unless the filter or the vault has just that account', () => {
+    const records = [paid('a1', 2026, 30), paid('a2', 2026, 40), paid('a2', 2026, 5, Interest)]
+    const { byType, interest } = incomeCharts(records, accounts(2))
+    expect(series(interest)).toEqual([['Account 2', GREEN]])
+    expect([byType.hasLegend, interest.hasLegend]).toEqual([true, true])
+
+    const selected = incomeCharts(records, accounts(2), 'a2')
+    expect([selected.byType, selected.dividends, selected.interest].map((chart) => chart.hasLegend)).toEqual([true, false, false])
+    expect(incomeCharts([paid('a1', 2026, 5, Interest)], accounts(1)).interest.hasLegend).toBe(false)
+  })
+
   it('gives 5 of 13 accounts a color, in a fixed order, and adds up the others', () => {
     const records = range(1, 13).map((n) => paid(`a${n}`, 2026, n * 10))
     const { byType, dividends } = incomeCharts(records, accounts(13))

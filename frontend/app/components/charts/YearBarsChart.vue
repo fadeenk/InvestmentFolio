@@ -132,7 +132,7 @@ function onKey(event: KeyboardEvent): void {
         </div>
       </div>
     </div>
-    <ul v-if="data.series.length > 1" class="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-(--ui-text-muted)" data-testid="year-bars-legend">
+    <ul v-if="data.hasLegend" class="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-(--ui-text-muted)" data-testid="year-bars-legend">
       <li v-for="(line, i) in data.series" :key="i" class="flex min-w-0 items-center gap-1.5">
         <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: line.color }" aria-hidden="true" />
         <span class="truncate">{{ line.label }}</span>

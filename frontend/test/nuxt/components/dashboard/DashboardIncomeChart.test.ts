@@ -7,6 +7,7 @@ import type { YearBars } from '~/utils/yearBars'
 const HOSTILE = '<img src=x onerror="window.hacked = true">'
 
 const data: YearBars = {
+  hasLegend: true,
   series: [
     { label: HOSTILE, color: 'red' },
     { label: '2 other accounts', color: 'gray' },
@@ -50,8 +51,11 @@ describe('DashboardIncomeChart', () => {
     expect(box().exists()).toBe(false)
   })
 
-  it('has no legend for one series', () => {
-    wrapper = open({ series: data.series.slice(0, 1), years: data.years.map((year) => ({ ...year, parts: [year.total] })) })
+  it('shows the legend of one series only when the data asks for it', async () => {
+    const single = { ...data, series: data.series.slice(0, 1), years: data.years.map((year) => ({ ...year, parts: [year.total] })) }
+    wrapper = open(single)
+    expect(wrapper.findAll('[data-testid="year-bars-legend"] li').map((line) => line.text())).toEqual([HOSTILE])
+    await wrapper.setProps({ data: { ...single, hasLegend: false } })
     expect(wrapper.find('[data-testid="year-bars-legend"]').exists()).toBe(false)
   })
 
@@ -83,10 +87,10 @@ describe('DashboardIncomeChart', () => {
   })
 
   it('says so when it has no data', () => {
-    wrapper = open({ series: [], years: [] })
+    wrapper = open({ hasLegend: false, series: [], years: [] })
     expect(wrapper.text()).toContain('No data available')
     wrapper.unmount()
-    wrapper = open({ series: [], years: [{ year: 2026, total: 0, parts: [], box: [[]] }] })
+    wrapper = open({ hasLegend: false, series: [], years: [{ year: 2026, total: 0, parts: [], box: [[]] }] })
     expect(wrapper.text()).toContain('No data available')
     expect(wrapper.find('svg').exists()).toBe(false)
   })

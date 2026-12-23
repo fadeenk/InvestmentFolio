@@ -5,6 +5,7 @@ import type { YearBars } from '~/utils/yearBars'
 /** One bar for each total, in 2 parts, up to 2026. */
 function chart(totals: number[]): YearBars {
   return {
+    hasLegend: true,
     series: [
       { label: 'Lower', color: 'red' },
       { label: 'Upper', color: 'blue' },

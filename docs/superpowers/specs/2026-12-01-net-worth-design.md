@@ -982,9 +982,9 @@ Decision from Fadee (2026-12-23): one chart had a series for each account and ea
 - The 3 charts have the same years, from the first to the last year with income. A year with no income in between keeps its place.
 - Every year stays on the chart. With less space the bars get thinner. The totals above the bars show only when all of them fit, and year labels that would touch are left out. The last year always has its label. A bar has no numbers in it.
 - A chart by account gives 5 accounts a color: those with the highest amount in any one year of that chart. A new, large account thus has a color in its first year. The others are one gray part, "N other accounts".
-- The colors are `--chart-0`, `1`, `2`, `4`, `3`, from the bottom of a bar to its top. Neighbors in this order stay apart for a color-blind reader in both themes. The order 0 to 4 does not pass in the light theme.
+- The colors are `--chart-0`, `1`, `2`, `4`, `3`, from the bottom of a bar to its top. Neighbors in this order stay apart for a color-blind reader in both themes. The order 0 to 4 does not pass in the light theme. When an account has no income in a year, 2 other colors can touch in that bar. The gap of 2 px keeps those parts apart.
 - An account with a color in both charts has the same color in both. One color can stand for one account in the dividends chart and for another in the interest chart, because there are only 5.
-- A selected account keeps the color that it has beside the others. A chart with one account has no legend.
+- A selected account keeps the color that it has beside the others. A chart by account has no legend when one account is selected, or when the page has only one. When only one of several accounts has income, the legend names it.
 - The legend is below the chart and takes no space from the bars.
 - A part of a bar that is thinner than half a pixel is not drawn. The box of the year has its amount.
 

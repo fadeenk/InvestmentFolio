@@ -76,6 +76,7 @@ function chartByType(accounts: readonly AccountIncome[], years: readonly number[
     { label: 'Interest', color: 'var(--chart-1)' },
   ]
   return {
+    hasLegend: true,
     series,
     years: years.map((year) => {
       const parts = (['dividends', 'interest'] as const).map((kind) => sum(accounts.map((account) => amountIn(account, kind, year))))
@@ -104,6 +105,7 @@ function chartByAccount(accounts: readonly AccountIncome[], years: readonly numb
   if (others.length > 0) parts.push({ label: plural(others.length, 'other account'), color: OTHERS_COLOR, accounts: others })
 
   return {
+    hasLegend: accounts.length > 1,
     series: parts.map(({ label, color }) => ({ label, color })),
     years: years.map((year) => {
       const amounts = parts.map((part) => sum(part.accounts.map((account) => amountIn(account, kind, year))))

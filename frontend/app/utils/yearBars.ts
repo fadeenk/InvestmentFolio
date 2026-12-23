@@ -19,6 +19,8 @@ export interface BarYear {
 }
 
 export interface YearBars {
+  /** False when the page already names the only account of the chart. */
+  hasLegend: boolean
   /** From the bottom of a bar to its top. */
   series: { label: string; color: string }[]
   years: BarYear[]

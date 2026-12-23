@@ -435,7 +435,9 @@ export function computeStockLedger(payload: VaultPayload, today: string = todayI
     if (!symbol) continue
     const key = `${tx.accountId}::${symbol}`
     const holding = holdings.get(key) ?? { accountId: tx.accountId, symbol, assetType: tx.assetType, lots: [] }
-    holding.assetType = cashEquivalents.has(symbol) ? AssetType.CashEquivalent : tx.assetType
+    const shares = sharesDelta(tx)
+    if (cashEquivalents.has(symbol)) holding.assetType = AssetType.CashEquivalent
+    else if (shares !== 0) holding.assetType = tx.assetType
     holdings.set(key, holding)
 
     if (isSecurityTransfer(tx)) {
@@ -443,7 +445,6 @@ export function computeStockLedger(payload: VaultPayload, today: string = todayI
       if (check) checks.push(check)
     }
 
-    const shares = sharesDelta(tx)
     if (shares > 0) holding.lots.push(openLot(tx, shares))
     if (shares >= 0) continue
 

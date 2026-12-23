@@ -42,6 +42,10 @@ export function deposit(amount: number, date: string, partial: Partial<Transacti
   return stockTx({ type: TransactionType.DEPOSIT, symbol: '', price: amount, date, ...partial })
 }
 
+export function dividend(amount: number, date: string, partial: Partial<Transaction> = {}): Transaction {
+  return stockTx({ type: TransactionType.Dividend, price: amount, date, ...partial })
+}
+
 const BILL = { symbol: '912797ZZ9', assetType: AssetType.CashEquivalent }
 
 /** A T-bill purchase. `price` is per $1 of face value. */

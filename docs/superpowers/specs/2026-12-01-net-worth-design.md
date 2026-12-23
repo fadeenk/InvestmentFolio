@@ -765,6 +765,9 @@ A Schwab "Security Transfer" row holds no cost. Its rules:
 
 - Identical rows count. When a file holds a row 2 times and the account has it 1 time, the import adds 1. A repeat import adds nothing. Records typed by hand are not compared.
 - A security transfer matches a saved one by date, symbol and signed quantity, so an answer or a typed cost changes nothing. A `Buy` that an older build saved for a cash-only row matches its new form.
+- **Schwab charges**: a `Foreign Tax Paid` or `ADR Mgmt Fee` row takes its amount out of the cash of the account, as a `WITHDRAWAL`. A positive amount is a refund and becomes a `DEPOSIT`. The row keeps its symbol, and it changes no share, lot or Position. The dividend of that day keeps its full amount, so the income totals do not change.
+- The description of a charge starts with the action of the row: `Foreign Tax Paid: SAMPLE HLDGS CORP F`. The Transactions page shows it. A charge row with no amount is an error with its row number.
+- The import refuses each action that the app does not know, and names it. A new action needs its own rule.
 
 ### 20.5 T-bills
 

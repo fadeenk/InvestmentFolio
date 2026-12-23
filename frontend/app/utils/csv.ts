@@ -94,6 +94,7 @@ export const CSV_SCHEMAS_BY_BANK: Record<Exclude<Bank, Bank.VESTWELL>, CsvSchema
         notes: row.notes || null,
       }
       if (row.action === 'Security Transfer') return { ...base, ...readSecurityTransfer(row, base.symbol) }
+      if (SCHWAB_CHARGES.has(row.action ?? '')) return { ...base, ...readCharge(row) }
 
       const quantity = row.action === 'Full Redemption' ? toOptionalNumber(row.quantity)! * -1 : toOptionalNumber(row.quantity)
       return {
@@ -116,6 +117,22 @@ const OPTUM_CASH_CONTAINER = /^(CASH|CASH_RECEIPT|CONTRIBUTION|CONTRIBUTIONS|DIS
 /** True when the text holds a digit other than 0. */
 function isNonZero(value: string | undefined): boolean {
   return /[1-9]/.test(value ?? '')
+}
+
+/** Schwab actions that take money out of the account for a security and move no shares. */
+const SCHWAB_CHARGES: ReadonlySet<string> = new Set(['Foreign Tax Paid', 'ADR Mgmt Fee'])
+
+/** A charge moves cash only. A positive amount is a refund. The description names the charge, because the type does not. */
+function readCharge(row: CsvRow): { rawType: TransactionType; description: string; quantity: null; price: number; fees: number } {
+  const amount = toOptionalNumber(row.amount)
+  if (!amount) throw new Error(`The ${row.action} row of ${row.date} has no amount`)
+  return {
+    rawType: amount < 0 ? TransactionType.WITHDRAWAL : TransactionType.DEPOSIT,
+    description: [row.action, row.description].filter(Boolean).join(': '),
+    quantity: null,
+    price: Math.abs(amount),
+    fees: 0,
+  }
 }
 
 /** A "Security Transfer" row with a quantity moves shares, with no cost. With only an amount it moves cash. The sign gives the direction. */

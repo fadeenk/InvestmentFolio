@@ -90,6 +90,25 @@ describe('readFundData', () => {
     expect(read.failed).toEqual([])
   })
 
+  it('asks once more for only the funds that got no answer', async () => {
+    const other = profile({ symbol: 'OTHR' })
+    const read = async (busy: number) => {
+      const log: string[][] = []
+      const answer = fakeFetch([SPXX, other], log)
+      const fetchImpl = (async (input: RequestInfo | URL) => {
+        const res = await answer(input)
+        if (busy-- <= 0) return res
+        const body = (await res.json()) as { profiles: Record<string, unknown> }
+        const { OTHR: _busy, ...profiles } = body.profiles
+        return new Response(JSON.stringify({ ...body, profiles, failed: { OTHR: 'Yahoo request failed: 429' } }))
+      }) as typeof fetch
+      const result = await readFundData(file([position('brk', 'SPXX', 500), position('brk', 'OTHR', 500)]), { base, fetchImpl })
+      return { log, read: Object.keys(result.profiles).sort(), failed: result.failed }
+    }
+    expect(await read(1)).toEqual({ log: [['SPXX', 'OTHR'], ['OTHR']], read: ['OTHR', 'SPXX'], failed: [] })
+    expect(await read(2)).toEqual({ log: [['SPXX', 'OTHR'], ['OTHR']], read: ['SPXX'], failed: ['OTHR'] })
+  })
+
   it('names every symbol that is left when the service is down, after two requests', async () => {
     const symbols = Array.from({ length: 35 }, (_, i) => `F${String(i + 1).padStart(2, '0')}`)
     const log: string[][] = []

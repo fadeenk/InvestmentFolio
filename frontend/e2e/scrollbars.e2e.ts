@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { todayISO } from '../app/utils/netWorth'
+import { routeWorker } from './disk'
 import { heavyVault } from './heavyVault'
 import { goInApp, openVault, vaultFile } from './vault'
 
@@ -79,7 +81,13 @@ for (const viewport of [
 ]) {
   test(`a vault with many accounts and positions scrolls in one place only (${viewport.width}x${viewport.height})`, async ({ page }) => {
     await page.setViewportSize(viewport)
-    await openVault(page, await vaultFile(heavyVault()))
+    // The balance charts and their legends show only after a Sync.
+    const vault = heavyVault()
+    const symbols = vault.positions!.map((position) => position.symbol)
+    const history = Object.fromEntries([...symbols, 'GC=F', 'SI=F'].map((symbol) => [symbol, [{ date: todayISO(), close: 120 }]]))
+    await routeWorker(page, { history, fund: { missing: symbols } }, [])
+    await openVault(page, await vaultFile(vault))
+    await expect(page.getByTestId('sync-status')).toContainText('Up to date,')
 
     for (const { label, path, long } of pages) {
       if (!page.url().endsWith(path)) await goInApp(page, label, path)

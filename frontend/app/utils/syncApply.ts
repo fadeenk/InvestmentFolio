@@ -34,16 +34,18 @@ export interface SyncOutcome {
   transfersLinked: number
 }
 
-/** The saved closes with the fresh ones in them. It is the same list when nothing differs. */
+/** The saved closes with the fresh ones in them, both sorted by date. It is the same list when nothing differs. */
 export function mergeCloses(saved: PricePoint[], fresh: readonly PricePoint[], whole: boolean): PricePoint[] {
-  const savedByDate = new Map(saved.map((point) => [point.date, point.close]))
-  if (!whole || saved.length === fresh.length) {
-    if (fresh.every((point) => savedByDate.get(point.date) === point.close)) return saved
-  }
-  if (whole) return [...fresh]
-  const merged = new Map(savedByDate)
+  const first = fresh[0]?.date
+  if (first === undefined) return saved
+  // Most of a long history is older than what was read, and stays as it is.
+  const start = whole ? 0 : saved.findLastIndex((point) => point.date < first) + 1
+  const merged = new Map(whole ? [] : saved.slice(start).map((point) => [point.date, point.close]))
   for (const point of fresh) merged.set(point.date, point.close)
-  return [...merged].map(([date, close]) => ({ date, close })).sort((a, b) => a.date.localeCompare(b.date))
+  const isSame = start + merged.size === saved.length && saved.slice(start).every((point) => merged.get(point.date) === point.close)
+  if (isSame) return saved
+  const tail = [...merged].map(([date, close]) => ({ date, close })).sort((a, b) => (a.date < b.date ? -1 : 1))
+  return [...saved.slice(0, start), ...tail]
 }
 
 /** Copies every list and record that a Sync changes in place. */

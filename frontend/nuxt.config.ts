@@ -5,7 +5,8 @@ export default defineNuxtConfig({
   components: [{ path: '~/components', pathPrefix: false }],
 
   devtools: {
-    enabled: true,
+    // Off in the browser tests: with a large file, the devtools copy the whole store at each change.
+    enabled: process.env.E2E !== '1',
   },
 
   css: ['~/assets/css/main.css'],
@@ -81,7 +82,8 @@ export default defineNuxtConfig({
   },
   vite: {
     optimizeDeps: {
-      include: ['@vue/devtools-core', '@vue/devtools-kit'],
+      // A dependency that the dev server finds late makes it reload the page, and a reload locks the open file.
+      include: ['@vue/devtools-core', '@vue/devtools-kit', '@tanstack/table-core', 'errx', 'vue3-apexcharts'],
     },
   },
 })

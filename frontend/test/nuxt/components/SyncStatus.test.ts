@@ -112,8 +112,9 @@ describe('SyncStatus', () => {
     expect(text()).toBe('Offline. Values from 2026-06-09, 8:05 AM')
   })
 
-  it('says "Offline" with the time of the last prices in a file with no full Sync', () => {
-    expect(show({ isOnline: false }, { lastSyncedAt: at(8, 8, 5) }).text()).toBe('Offline. Values from 2026-06-08, 8:05 AM')
+  it('says "Offline" with the day of the newest price in a file with no full Sync', () => {
+    const priceHistory = { ABCD: [{ date: '2026-06-05', close: 10 }], EFGH: [{ date: '2026-06-08', close: 10 }] }
+    expect(show({ isOnline: false }, { priceHistory }).text()).toBe('Offline. Values from 2026-06-08')
     wrapper!.unmount()
     expect(show({ isOnline: false }).text()).toBe('Offline')
   })
@@ -144,7 +145,7 @@ describe('SyncStatus', () => {
     expect(panel()).toContain('Coins1 price read')
     expect(panel()).toContain('Yahoo does not list OBSCURE')
     expect(panel()).toContain('Fund dataLess than 30 days old')
-    expect(panel()).toContain('SAMPLE 2050 FUNDPrice from your file, 2026-05-31')
+    expect(panel()).toContain('SAMPLE 2050 FUND Price from your file, 2026-05-31')
   })
 
   it('gives the reason of each failure, and says that the saved values stay', () => {

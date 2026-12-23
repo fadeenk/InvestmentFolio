@@ -1,6 +1,7 @@
 // The words of the Sync status in the top strip and its panel.
 
 import type { SyncSource, SyncView } from '@/stores/sync.store'
+import type { VaultPayload } from '@/types/vault'
 import { todayISO } from '@/utils/netWorth'
 
 /** More symbols than this are counted, not named. */
@@ -11,8 +12,8 @@ export interface SyncTextInput {
   sources: readonly SyncSource[]
   lastError: string | null
   lastFullSyncAt: string | null
-  /** The time of the newest prices, also of a Sync that was not full. */
-  lastSyncedAt: string | null
+  /** The day of the newest saved price, for a file that had no full Sync yet. */
+  newestPriceDay: string | null
   now: Date
   formatDate: (value: string) => string
 }
@@ -27,6 +28,16 @@ export function syncTime(iso: string, now: Date, formatDate: (value: string) => 
   const clock = time.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   const day = todayISO(time)
   return day === todayISO(now) ? clock : `${formatDate(day)}, ${clock}`
+}
+
+/** The histories are sorted by date. */
+export function newestPriceDay(priceHistory: VaultPayload['priceHistory']): string | null {
+  let newest: string | null = null
+  for (const points of Object.values(priceHistory)) {
+    const day = points.at(-1)?.date
+    if (day && (newest === null || day > newest)) newest = day
+  }
+  return newest
 }
 
 function isPartlyRead(source: SyncSource): boolean {
@@ -50,8 +61,8 @@ export function syncHeadline(input: SyncTextInput): string {
       return reading.length > 0 ? `Updating: ${reading.join(', ')}` : 'Updating'
     }
     case 'offline': {
-      const values = lastFullSyncAt ?? input.lastSyncedAt
-      return values ? `Offline. Values from ${time(values)}` : 'Offline'
+      if (lastFullSyncAt) return `Offline. Values from ${time(lastFullSyncAt)}`
+      return input.newestPriceDay ? `Offline. Values from ${formatDate(input.newestPriceDay)}` : 'Offline'
     }
     case 'failed': {
       if (input.lastError !== null) return 'The Sync failed. Nothing changed.'

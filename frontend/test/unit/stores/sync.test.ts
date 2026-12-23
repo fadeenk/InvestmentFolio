@@ -298,6 +298,15 @@ describe('a source that fails', () => {
     expect(sync.sources.map((source) => source.label)).toEqual(['Stocks and funds', 'Fund data'])
   })
 
+  it('changes nothing when no source answers at all', async () => {
+    const { vault, sync, run } = open([deposit(2000, YESTERDAY), buy(10, 100, YESTERDAY)])
+    const before = JSON.stringify(vault.payload)
+    await run({ historyStatus: 500, fund: { status: 500 } })
+    expect(sync.failedSources.map((s) => s.id)).toEqual(['stocks', 'funds'])
+    expect(JSON.stringify(vault.payload)).toBe(before)
+    expect(vault.hasUnsavedChanges).toBe(false)
+  })
+
   it('names every source when the Worker has no address', async () => {
     const { sync, run } = open()
     setWorkerUrl(null)

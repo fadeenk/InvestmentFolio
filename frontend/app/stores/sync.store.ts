@@ -115,6 +115,11 @@ function settle(source: SyncSource): void {
   source.state = source.error !== null || source.failed.length > 0 ? 'failed' : 'done'
 }
 
+/** Let the page handle a click between two long steps. */
+function letPageAnswer(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve))
+}
+
 function isBrowserOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
@@ -322,11 +327,11 @@ export const useSyncStore = defineStore('sync', () => {
       await Promise.all([rest, readPrices(incoming)])
       // The user can add a holding during the reads.
       await readPrices(incoming)
+      await letPageAnswer()
       if (isStopped()) return
 
       phase.value = 'saving'
       const now = new Date().toISOString()
-      const outcome = applySync(file, { prices, connections: reads, profiles }, now, todayISO())
 
       // What this Sync did not ask for keeps its earlier failure.
       failures = {
@@ -335,21 +340,29 @@ export const useSyncStore = defineStore('sync', () => {
         funds: isEmpty(scope.funds) ? failures.funds : new Set(failedFunds),
       }
       if (scope === EVERYTHING) fullAt = sources.value.length > 0 ? now : null
-      const isFull = fullAt !== null && failures.records.size + failures.prices.size + failures.funds.size === 0
+      const hasFailure = failures.records.size + failures.prices.size + failures.funds.size > 0
+      const isFull = fullAt !== null && !hasFailure
 
-      const write = (p: VaultPayload): void => {
-        Object.assign(p, outcome.next)
-        if (isFull && fullAt) p.lastFullSyncAt = fullAt
+      // With no answer from any source, the open data stays exactly as it is.
+      const isAnswered = !hasFailure || prices.size + reads.length + Object.keys(profiles).length > 0
+      const outcome = isAnswered ? applySync(file, { prices, connections: reads, profiles }, now, todayISO()) : null
+      if (outcome) {
+        const write = (p: VaultPayload): void => {
+          Object.assign(p, outcome.next)
+          if (isFull && fullAt) p.lastFullSyncAt = fullAt
+        }
+        if (outcome.isChanged) vault.mutatePayload(write)
+        else vault.mutatePayloadSilent(write)
       }
-      if (outcome.isChanged) vault.mutatePayload(write)
-      else vault.mutatePayloadSilent(write)
 
       // A failed source that is not needed any more has nothing left to read.
       for (const source of sources.value) if (source.state === 'reading') settle(source)
-      for (const [id, source] of connectionSources) source.newRecords = outcome.results.get(id)?.added ?? null
-      keepExchangeResult(outcome.results, errors, outcome.transfersLinked, file)
+      for (const [id, source] of connectionSources) source.newRecords = outcome?.results.get(id)?.added ?? null
+      keepExchangeResult(outcome?.results ?? new Map(), errors, outcome?.transfersLinked ?? 0, file)
 
-      if (outcome.isChanged && vault.fileHandle) {
+      await letPageAnswer()
+      if (isStopped()) return
+      if (outcome?.isChanged && vault.fileHandle) {
         // No click is near, so a file that the browser will not write stays marked as changed: no download, and the handle stays.
         await vault.saveVault({ background: true }).catch(() => {})
       }

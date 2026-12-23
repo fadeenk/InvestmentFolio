@@ -123,18 +123,18 @@ function periodsBySymbol(transactions: readonly Transaction[], delta: (tx: Trans
 /** The day after which closes are missing in a period, or null when it has no hole. The days since the last close are no hole while it is held. */
 function holeStart(period: Period, closes: readonly PricePoint[], today: string): string | null {
   const end = period.to ?? today
+  let before: string | null = null
   let last = period.from
-  let isCovered = false
   for (const { date } of closes) {
     if (date > end) break
     if (date <= period.from) {
-      isCovered = daysBetween(date, period.from) <= MAX_HOLE_DAYS
+      before = date
       continue
     }
     if (daysBetween(last, date) > MAX_HOLE_DAYS) return last
     last = date
-    isCovered = true
   }
+  const isCovered = last !== period.from || (before !== null && daysBetween(before, period.from) <= MAX_HOLE_DAYS)
   if (!isCovered) return period.from
   return period.to !== null && daysBetween(last, end) > MAX_HOLE_DAYS ? last : null
 }

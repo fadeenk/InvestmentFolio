@@ -4,7 +4,7 @@ import { useSyncStore } from '~/stores/sync.store'
 import type { SyncView } from '~/stores/sync.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
-import { sourceLines, syncHeadline, syncTime } from '~/utils/syncText'
+import { newestPriceDay, sourceLines, syncHeadline, syncTime } from '~/utils/syncText'
 
 const sync = useSyncStore()
 const vault = useVaultStore()
@@ -22,7 +22,7 @@ const headline = computed(() =>
     sources: sync.sources,
     lastError: sync.lastError,
     lastFullSyncAt: sync.lastFullSyncAt,
-    lastSyncedAt: vault.payload?.lastSyncedAt ?? null,
+    newestPriceDay: newestPriceDay(vault.payload?.priceHistory ?? {}),
     now: now.value,
     formatDate: ui.formatDate,
   }),

@@ -46,18 +46,26 @@ function isFundResponse(value: unknown): value is FundResponse {
   return typeof v.profiles === 'object' && v.profiles !== null && Array.isArray(v.notFound) && typeof v.failed === 'object' && v.failed !== null
 }
 
-/** The answer for one batch, or null when two requests brought none. */
+/** The answer for one batch, or null when two requests brought none. The second request asks only for what is missing. */
 async function readBatch(symbols: readonly string[], { base, fetchImpl }: FundReadOptions): Promise<FundResponse | null> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const answer: FundResponse = { profiles: {}, notFound: [], failed: {} }
+  let isAnswered = false
+  let open = symbols
+  for (let attempt = 0; attempt < 2 && open.length > 0; attempt++) {
     try {
-      const res = await fetchImpl(`${base}/api/market/fund?symbols=${symbols.map(encodeURIComponent).join(',')}`)
+      const res = await fetchImpl(`${base}/api/market/fund?symbols=${open.map(encodeURIComponent).join(',')}`)
       const body: unknown = res.ok ? await res.json() : null
-      if (isFundResponse(body)) return body
+      if (!isFundResponse(body)) continue
+      isAnswered = true
+      Object.assign(answer.profiles, body.profiles)
+      answer.notFound.push(...body.notFound)
+      answer.failed = body.failed
+      open = Object.keys(body.failed)
     } catch {
       // The second attempt, or the caller, deals with it.
     }
   }
-  return null
+  return isAnswered ? answer : null
 }
 
 /** The symbols whose fund data is missing or older than 30 days, and the ones to read again. */

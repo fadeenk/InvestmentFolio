@@ -127,17 +127,17 @@ const shownRecords = computed(() => (isOpen.value ? props.file.added.slice(0, MA
       <p v-if="file.needStandIn.length > 0" class="text-[var(--color-signal-amber)]">
         No stand-in fund is known for {{ file.needStandIn.join(', ') }}. After the save, set one on the Allocation page.
       </p>
-      <div v-if="file.rowErrors.length > 0" class="text-[var(--color-signal-red)]" data-testid="row-errors">
-        <p>These rows are not imported:</p>
-        <ul>
-          <li v-for="error in file.rowErrors.slice(0, 5)" :key="error" class="break-words">{{ error }}</li>
-          <li v-if="file.rowErrors.length > 5">and {{ file.rowErrors.length - 5 }} more</li>
-        </ul>
-      </div>
-      <p v-if="file.leftOut > 0" class="text-(--ui-text-muted)">
-        {{ plural(file.leftOut, 'row') }} left out. Such a row moves no shares and no money, or it repeats the row of a bill that matured.
-      </p>
     </template>
+    <div v-if="file.rowErrors.length > 0" class="text-[var(--color-signal-red)]" data-testid="row-errors">
+      <p>These rows are not imported:</p>
+      <ul>
+        <li v-for="error in file.rowErrors.slice(0, 5)" :key="error" class="break-words">{{ error }}</li>
+        <li v-if="file.rowErrors.length > 5">and {{ file.rowErrors.length - 5 }} more</li>
+      </ul>
+    </div>
+    <p v-if="!isOut && file.leftOut > 0" class="text-(--ui-text-muted)">
+      {{ plural(file.leftOut, 'row') }} left out. Such a row moves no shares and no money, or it repeats the row of a bill that matured.
+    </p>
 
     <details v-if="!isOut && !isWaiting && file.added.length > 0" @toggle="isOpen = ($event.target as HTMLDetailsElement).open">
       <summary class="w-fit cursor-pointer text-(--ui-text-muted) hover:text-(--ui-text)">Show new records</summary>

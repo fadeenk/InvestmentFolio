@@ -233,7 +233,7 @@ describe('cash records that name a symbol', () => {
     const before = ledger(records)
     const after = ledger([...records, charge('2026-02-05')])
 
-    const undated = (p: VaultPayload) => ({ ...p.positions[0], lastUpdated: null })
+    const undated = (p: VaultPayload) => ({ ...p.positions[0], snapshotAt: null })
     expect(before.positions[0]!.assetType).toBe(AssetType.ETF)
     expect(undated(after)).toEqual(undated(before))
     expect(after.taxLots).toEqual(before.taxLots)

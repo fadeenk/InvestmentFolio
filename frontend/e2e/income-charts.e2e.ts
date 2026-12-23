@@ -146,6 +146,38 @@ test.describe('on a phone', () => {
     await openInvestments(page)
     expect(await wideCards(page)).toEqual([])
     for (const title of TITLES) expect(await collisions(chart(page, title))).toEqual([])
+
+    const cards = await Promise.all(['Account balances', ...TITLES].map(async (title) => (await card(page, title).boundingBox())!))
+    cards.slice(1).forEach((below, i) => {
+      expect(below.x).toBe(cards[i]!.x)
+      expect(below.y).toBeGreaterThanOrEqual(cards[i]!.y + cards[i]!.height)
+    })
+  })
+
+  /** Tap the chart above the bar of the year. */
+  async function tapYear(page: Page, plot: Locator, year: string): Promise<void> {
+    const x = await plot
+      .locator(`[data-year="${year}"] path`)
+      .first()
+      .evaluate((el) => {
+        const { left, width } = el.getBoundingClientRect()
+        return left + width / 2 - el.closest('[role="group"]')!.getBoundingClientRect().left
+      })
+    await plot.tap({ position: { x, y: 120 } })
+    await expect(box(page)).toContainText(year)
+  }
+
+  test('the box of each year is below the bars', async ({ page }) => {
+    await openInvestments(page)
+    for (const title of TITLES) {
+      const plot = chart(page, title)
+      await plot.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+      const { y, height } = (await plot.boundingBox())!
+      for (const year of ['2017', '2021', '2026']) {
+        await tapYear(page, plot, year)
+        await expect.poll(async () => (await box(page).boundingBox())!.y, `${title} ${year}`).toBeGreaterThanOrEqual(y + height)
+      }
+    }
   })
 
   test('a tap opens the box of a year inside the screen, and a tap outside closes it', async ({ page }) => {
@@ -156,15 +188,7 @@ test.describe('on a phone', () => {
       // The chart at the lower edge of the screen leaves the least space for the box.
       await plot.evaluate((el) => el.scrollIntoView({ block: 'end' }))
       for (const year of ['2017', '2021', '2026']) {
-        const x = await plot
-          .locator(`[data-year="${year}"] path`)
-          .first()
-          .evaluate((el) => {
-            const { left, width } = el.getBoundingClientRect()
-            return left + width / 2 - el.closest('[role="group"]')!.getBoundingClientRect().left
-          })
-        await plot.tap({ position: { x, y: 120 } })
-        await expect(box(page)).toContainText(year)
+        await tapYear(page, plot, year)
         await expect
           .poll(async () => {
             const { x: left, y: top, width, height } = (await box(page).boundingBox())!

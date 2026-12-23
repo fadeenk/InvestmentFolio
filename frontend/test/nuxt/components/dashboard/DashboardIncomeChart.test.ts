@@ -67,6 +67,14 @@ describe('DashboardIncomeChart', () => {
     expect(box().exists()).toBe(false)
   })
 
+  it('closes the box when the data changes', async () => {
+    wrapper = open(data)
+    await plot().trigger('keydown', { key: 'End' })
+    expect(box().exists()).toBe(true)
+    await wrapper.setProps({ data: { ...data } })
+    expect(box().exists()).toBe(false)
+  })
+
   it('shows an account name as text, never as HTML', async () => {
     wrapper = open(data)
     await plot().trigger('keydown', { key: 'End' })

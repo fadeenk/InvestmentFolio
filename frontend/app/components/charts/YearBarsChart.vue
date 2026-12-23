@@ -21,13 +21,16 @@ const close = () => (openIndex.value = -1)
 watch(() => props.data, close)
 onClickOutside(plot, close)
 
+/** A narrower chart has the box of every year below the bars. Beside its year, the box would cover most of the other years. */
+const isNarrow = computed(() => width.value < 2 * (BOX_WIDTH + GAP))
+
 /** Beside the year when there is space, or else below the bars, so the box does not cover the year that it is about. */
 const place = computed(() => {
   if (!openYear.value) return { left: 0, top: 0 }
   const { left, center } = openYear.value
   const right = left + layout.value.slot
-  if (left - GAP - BOX_WIDTH >= 0) return { left: left - GAP - BOX_WIDTH, top: GAP }
-  if (right + GAP + BOX_WIDTH <= width.value) return { left: right + GAP, top: GAP }
+  if (!isNarrow.value && left - GAP - BOX_WIDTH >= 0) return { left: left - GAP - BOX_WIDTH, top: GAP }
+  if (!isNarrow.value && right + GAP + BOX_WIDTH <= width.value) return { left: right + GAP, top: GAP }
   return { left: Math.max(0, Math.min(center - BOX_WIDTH / 2, width.value - BOX_WIDTH)), top: CHART_HEIGHT }
 })
 

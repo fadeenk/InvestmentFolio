@@ -249,6 +249,24 @@ describe('one Save', () => {
     expect(vault.payload!.transactions).toHaveLength(1)
   })
 
+  it('lists the left-out rows of a Vestwell file that has no account too', async () => {
+    const { vault } = open()
+    vault.mutatePayload((p) => p.assets.push(stockAccount('trad', { bank: Bank.VESTWELL, type: AccountType.TRADITIONAL401K })))
+    const w = show()
+    const row = (type: string, source: string) => `${type},,,$100.00,0,,03/05/2026,03/05/2026,2026,${source}`
+    await drop(csvFile('trad.csv', vestwell(row('Employee Contribution', 'Salary Deferral'))))
+    await drop(csvFile('roth.csv', vestwell(row('Employee Contribution', 'Employee Roth'), row('Sample Kind', 'Salary Deferral'))))
+
+    const roth = w.findAll(id('file-row'))[1]!
+    expect(roth.text()).toContain('Not saved')
+    expect(roth.find(id('row-errors')).text()).toContain('Row 2: Transaction Type "Sample Kind"')
+
+    await save(w)
+    const result = w.findAll(id('result-file'))[1]!.text()
+    expect(result).toContain('roth.csv: not saved.')
+    expect(result).toContain('Not imported: Row 2: Transaction Type "Sample Kind"')
+  })
+
   it('names the file that cannot go in when it is the only one', async () => {
     open()
     const w = show()

@@ -2,13 +2,12 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useVaultStore } from './vault.store'
 import { getWorkerBaseUrl } from '@/utils/worker'
-import { AssetKind, AssetType, ValuationMode } from '@/types/enums'
+import { AssetType } from '@/types/enums'
 import { SyncStatus } from '@/types/vault'
-import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
+import { cryptoAccountIds } from '@/utils/accounts'
 import { todayISO } from '@/utils/netWorth'
-import { positionCost, positionGain } from '@/utils/positionCost'
-import { refreshLotValues, sharesDelta, transactionCashDelta } from '@/utils/stockLedger'
-import type { BalancePoint, Position, PricePoint, VaultPayload } from '@/types/vault'
+import { applyLivePrices, generateBalanceHistories } from '@/utils/stockBalances'
+import type { Position, PricePoint, VaultPayload } from '@/types/vault'
 
 function getSymbolEarliestTxDate(symbol: string, transactions: VaultPayload['transactions']): string | null {
   const upper = symbol.toUpperCase()
@@ -79,8 +78,6 @@ export const useMarketStore = defineStore('market', () => {
       }
 
       const allSymbols = Array.from(symbolToAssetType.keys())
-      const cashEqSymbols = new Set(allSymbols.filter((s) => symbolToAssetType.get(s) === AssetType.CashEquivalent))
-
       const symbolsToFetch = allSymbols.filter((s) => symbolToAssetType.get(s) !== AssetType.CashEquivalent)
 
       const uniqueSymbolsToFetch = [...new Set(symbolsToFetch)]
@@ -149,12 +146,9 @@ export const useMarketStore = defineStore('market', () => {
       })
 
       vaultStore.mutatePayload((p) => {
-        generateBalanceHistories(p, symbolToAssetType)
-      })
-
-      vaultStore.mutatePayload((p) => {
-        updatePositionPrices(p, cashEqSymbols, quotes, cryptoAccountIds(p))
-        refreshLotValues(p)
+        const live = new Map(Object.entries(quotes).flatMap(([symbol, q]) => (q?.price > 0 ? [[symbol, { ...q, date: todayISO() }] as const] : [])))
+        applyLivePrices(p, live)
+        generateBalanceHistories(p)
       })
 
       if (vaultStore.fileHandle) {
@@ -189,173 +183,6 @@ function latestByAccountSymbol(positions: Position[]): Position[] {
   return Array.from(seen.values())
 }
 
-function getCloseForSymbol(symbol: string, date: string, priceHistory: VaultPayload['priceHistory'], symbolToAssetType: Map<string, AssetType>): number {
-  if (symbolToAssetType.get(symbol) === AssetType.CashEquivalent) return 1
-  const prices = priceHistory[symbol] ?? []
-  const point = prices.find((p) => p.date === date)
-  if (typeof point?.close === 'number') return point.close
-  for (let i = prices.length - 1; i >= 0; i--) {
-    const close = prices[i]!.close
-    if (prices[i]!.date < date && typeof close === 'number') {
-      return close
-    }
-  }
-  return 0
-}
-
-export function generateBalanceHistories(payload: VaultPayload, symbolToAssetType: Map<string, AssetType>): void {
-  const allTxs = [...payload.transactions].sort((a, b) => a.date.localeCompare(b.date))
-
-  const txByAccount = new Map<string, typeof allTxs>()
-  for (const tx of allTxs) {
-    const list = txByAccount.get(tx.accountId) ?? []
-    list.push(tx)
-    txByAccount.set(tx.accountId, list)
-  }
-
-  const startDate = new Date('2026-06-01')
-  const endDate = new Date()
-
-  // A typed account keeps the value the user typed: its balance does not come from transactions and prices.
-  // Crypto accounts are valued by the crypto ledger, from coin prices.
-  for (const account of accountsOf(payload).filter((a) => a.valuationMode !== ValuationMode.Typed && a.kind !== AssetKind.Crypto)) {
-    const accountTxs = txByAccount.get(account.id) ?? []
-    const history: BalancePoint[] = []
-
-    let runningCash = 0
-    const heldQty = new Map<string, number>()
-    let txIndex = 0
-
-    const cursor = new Date(startDate.getTime())
-    while (cursor <= endDate) {
-      const dateStr = cursor.toISOString().slice(0, 10)
-      const dayOfWeek = cursor.getUTCDay()
-
-      if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-        while (txIndex < accountTxs.length) {
-          const tx = accountTxs[txIndex]!
-          if (tx.date > dateStr) break
-          runningCash += transactionCashDelta(tx)
-
-          const symbol = tx.symbol?.toUpperCase() ?? ''
-          const shares = sharesDelta(tx)
-          if (symbol && shares !== 0) heldQty.set(symbol, (heldQty.get(symbol) ?? 0) + shares)
-
-          txIndex++
-        }
-
-        let marketValue = 0
-        for (const [symbol, qty] of heldQty) {
-          if (qty <= 0) continue
-          const close = getCloseForSymbol(symbol, dateStr, payload.priceHistory, symbolToAssetType)
-          marketValue += qty * close
-        }
-
-        history.push({
-          date: dateStr,
-          balance: roundCurrency(runningCash + marketValue),
-        })
-      }
-
-      cursor.setUTCDate(cursor.getUTCDate() + 1)
-    }
-
-    account.balanceHistory = history
-    account.cashBalance = roundCurrency(runningCash)
-    if (history.length > 0) {
-      account.currentBalance = history[history.length - 1]!.balance
-    }
-  }
-}
-
-function updatePositionPrices(
-  payload: VaultPayload,
-  cashEqSymbols: Set<string>,
-  quotes?: Record<string, { price: number; previousClose: number }>,
-  skipAccountIds: ReadonlySet<string> = new Set(),
-): void {
-  const latestIdx = new Map<string, number>()
-  for (let i = payload.positions.length - 1; i >= 0; i--) {
-    const p = payload.positions[i]!
-    if (skipAccountIds.has(p.accountId)) continue
-    const key = `${p.accountId}::${p.symbol}`
-    if (!latestIdx.has(key)) latestIdx.set(key, i)
-  }
-
-  const now = new Date().toISOString()
-
-  for (const [, idx] of latestIdx) {
-    const position = payload.positions[idx]!
-
-    let currentPrice: number
-    let previousClose: number
-    let pricedOn = position.pricedOn
-
-    if (cashEqSymbols.has(position.symbol)) {
-      currentPrice = 1
-      previousClose = 1
-    } else {
-      const quote = quotes?.[position.symbol]
-
-      if (quote && quote.price > 0) {
-        currentPrice = quote.price
-        pricedOn = todayISO()
-        if (quote.previousClose > 0) {
-          previousClose = quote.previousClose
-        } else {
-          // Invalid/missing previousClose from Yahoo (0, NaN, negative):
-          // fall back to price history so day G/L is 0 instead of market value.
-          const prices = payload.priceHistory[position.symbol] ?? []
-          if (prices.length > 1) {
-            const prev = prices[prices.length - 2]
-            previousClose = prev && typeof prev.close === 'number' && prev.close > 0 ? prev.close : currentPrice
-          } else {
-            previousClose = currentPrice
-          }
-        }
-      } else {
-        const prices = payload.priceHistory[position.symbol] ?? []
-        // Only a close from the same day or later replaces the price and the day change that the Position has.
-        if (position.pricedOn && !((prices.at(-1)?.date ?? '') >= position.pricedOn)) continue
-
-        if (prices.length === 0) {
-          currentPrice = position.currentPrice || position.avgCost || 0
-          previousClose = currentPrice
-        } else {
-          const latest = prices[prices.length - 1]!
-          const prev = prices.length > 1 ? prices[prices.length - 2] : undefined
-
-          const price = typeof latest.close === 'number' ? latest.close : 0
-          if (price > 0) {
-            currentPrice = price
-            pricedOn = latest.date
-            previousClose = prev && typeof prev.close === 'number' && prev.close > 0 ? prev.close : currentPrice
-          } else {
-            currentPrice = position.currentPrice || position.avgCost || 0
-            previousClose = currentPrice
-          }
-        }
-      }
-    }
-
-    const marketValue = position.quantity * currentPrice
-    const costBasis = positionCost(position)
-    const unrealizedGainLoss = positionGain(position, currentPrice)
-    const unrealizedGainLossPct = costBasis > 0 ? (unrealizedGainLoss / costBasis) * 100 : 0
-    const dayGainLoss = (currentPrice - previousClose) * position.quantity
-    const dayGainLossPct = previousClose > 0 ? ((currentPrice - previousClose) / previousClose) * 100 : 0
-
-    position.currentPrice = roundCurrency(currentPrice)
-    if (pricedOn) position.pricedOn = pricedOn
-    position.marketValue = roundCurrency(marketValue)
-    position.unrealizedGainLoss = roundCurrency(unrealizedGainLoss)
-    position.unrealizedGainLossPct = roundCurrency(unrealizedGainLossPct)
-    position.dayGainLoss = roundCurrency(dayGainLoss)
-    position.dayGainLossPct = roundCurrency(dayGainLossPct)
-    position.snapshotAt = now
-  }
-}
-
 function mergeCachedWithFresh(cached: PricePoint[], fresh: Map<string, PricePoint>): PricePoint[] {
   const merged = new Map<string, PricePoint>()
   for (const point of cached) {
@@ -374,9 +201,4 @@ function isCacheFresh(latestDate: string | null): boolean {
   const diffMs = now.getTime() - latest.getTime()
   const diffDays = diffMs / (1000 * 60 * 60 * 24)
   return diffDays <= 1.5
-}
-
-function roundCurrency(value: number): number {
-  // Adding 0 turns a rounded -0 into 0, so a balance that nets to nothing does not show as "-$0.00".
-  return Math.round(value * 100) / 100 + 0
 }

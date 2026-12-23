@@ -1,14 +1,14 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDataStore } from '~/stores/data.store'
-import { generateBalanceHistories, useMarketStore } from '~/stores/market.store'
+import { useMarketStore } from '~/stores/market.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { ImportSource, TransactionType } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
-import type { Account, Transaction } from '~/types/vault'
+import type { Transaction } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { todayISO } from '~/utils/netWorth'
-import { billBuy, buy, deposit, sharesIn, sharesOut, stockPayload } from '../../helpers/stock'
+import { billBuy, buy, sharesIn, stockPayload } from '../../helpers/stock'
 
 type WorkerGlobal = typeof globalThis & { __FOLIO_WORKER_URL__?: string }
 
@@ -114,19 +114,5 @@ describe('a market refresh', () => {
 
     expect(vault.payload!.positions[0]).toMatchObject({ marketValue: 4400, unrealizedGainLoss: 100, unrealizedGainLossPct: 10 })
     expect(useDataStore().portfolioSummary).toMatchObject({ totalMarketValue: 4400, totalCostBasis: 1000, totalUnrealizedGainLoss: 100 })
-  })
-})
-
-describe('the balance history', () => {
-  const lastBalance = (transactions: Transaction[]) => {
-    const payload = stockPayload(transactions, { priceHistory: { ABCD: [{ date: '2026-06-01', close: 10 }] } })
-    generateBalanceHistories(payload, new Map())
-    return (payload.assets[0] as Account).balanceHistory!.at(-1)!.balance
-  }
-
-  it('counts shares that moved in and out, and no shares that were already counted', () => {
-    expect(lastBalance([deposit(50, '2026-01-01'), sharesIn(30, '2026-01-02')])).toBe(350)
-    expect(lastBalance([sharesIn(30, '2026-01-02'), sharesOut(10, '2026-01-03')])).toBe(200)
-    expect(lastBalance([buy(30, 0, '2026-01-01'), sharesIn(30, '2026-01-02', { sameShares: true })])).toBe(300)
   })
 })

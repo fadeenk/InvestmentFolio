@@ -21,23 +21,14 @@ import { randomUUID } from '@/utils/crypto'
 import { newRows } from '@/utils/importMatch'
 import type { NewTransaction } from '@/utils/importMatch'
 import { isSyncLocked, recalculateDerivedDataFromTransactions } from '@/utils/ledger'
-import { generateBalanceHistories, useMarketStore } from '@/stores/market.store'
+import { useMarketStore } from '@/stores/market.store'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { defaultInvestable, defaultValuationMode, isAccountAsset, kindForAccountType } from '@/utils/assetKinds'
 import { localDate, todayISO } from '@/utils/netWorth'
 import { positionCost } from '@/utils/positionCost'
+import { generateBalanceHistories } from '@/utils/stockBalances'
 import { computeStockLedger, isSecurityTransfer } from '@/utils/stockLedger'
 import type { TransferCheck } from '@/utils/stockLedger'
-
-function buildSymbolToAssetType(payload: VaultPayload): Map<string, AssetType> {
-  const map = new Map<string, AssetType>()
-  for (const pos of payload.positions) {
-    if (!map.has(pos.symbol)) {
-      map.set(pos.symbol, pos.assetType)
-    }
-  }
-  return map
-}
 
 interface TransactionFilters {
   accountIds: string[]
@@ -237,7 +228,7 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.mutatePayload((p) => {
       p.transactions.push(...toInsert)
       recalculateDerivedDataFromTransactions(p)
-      generateBalanceHistories(p, buildSymbolToAssetType(p))
+      generateBalanceHistories(p)
     })
     return toInsert.length
   }
@@ -256,7 +247,7 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.mutatePayload((p) => {
       p.transactions.push(tx)
       recalculateDerivedDataFromTransactions(p)
-      generateBalanceHistories(p, buildSymbolToAssetType(p))
+      generateBalanceHistories(p)
     })
     return id
   }
@@ -274,7 +265,7 @@ export const useDataStore = defineStore('data', () => {
       // An older build saved a cash-only transfer as a Buy at its signed amount. The type of a transfer gives its direction.
       if (isNowTransfer && !tx.quantity) tx.price = Math.abs(tx.price)
       recalculateDerivedDataFromTransactions(p)
-      generateBalanceHistories(p, buildSymbolToAssetType(p))
+      generateBalanceHistories(p)
     })
   }
 
@@ -286,7 +277,7 @@ export const useDataStore = defineStore('data', () => {
       if (target && isSyncLocked(target)) throw new Error('Cannot delete API-synced transactions')
       p.transactions.splice(idx, 1)
       recalculateDerivedDataFromTransactions(p)
-      generateBalanceHistories(p, buildSymbolToAssetType(p))
+      generateBalanceHistories(p)
     })
   }
 
@@ -317,7 +308,7 @@ export const useDataStore = defineStore('data', () => {
       if (!tx?.securityTransfer || !isSecurityTransfer(tx)) throw new Error(`Security transfer ${id} not found`)
       change(tx, tx.securityTransfer)
       recalculateDerivedDataFromTransactions(p)
-      generateBalanceHistories(p, buildSymbolToAssetType(p))
+      generateBalanceHistories(p)
     })
   }
 
@@ -512,7 +503,7 @@ export const useDataStore = defineStore('data', () => {
   async function rebuildLedger(): Promise<void> {
     vaultStore.mutatePayload((p) => {
       recalculateDerivedDataFromTransactions(p)
-      generateBalanceHistories(p, buildSymbolToAssetType(p))
+      generateBalanceHistories(p)
     })
     const marketStore = useMarketStore()
     await marketStore.refreshMarketData()

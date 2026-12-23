@@ -17,11 +17,9 @@ import { coinsDelta } from '@/utils/cryptoLedger'
 import { YAHOO_DAY_WINDOW, yahooSymbolFor } from '@/utils/cryptoPrices'
 import { METAL_LABELS, METAL_SYMBOLS, heldMetals } from '@/utils/metals'
 import { addDays, daysBetween, localDate, todayISO } from '@/utils/netWorth'
+import { BALANCE_HISTORY_START, cashEquivalentSymbols } from '@/utils/stockBalances'
 import { sharesDelta } from '@/utils/stockLedger'
 import { hasNoPublicTicker } from '@/utils/vestwell'
-
-/** The first day of the balance history of the stock accounts. No stock needs an older close. */
-export const BALANCE_HISTORY_START = '2026-06-01'
 
 /** More days than this between two closes is a hole. A weekend with a holiday on each side is shorter. */
 const MAX_HOLE_DAYS = 7
@@ -161,8 +159,7 @@ function overlapStart(closes: readonly PricePoint[], today: string): string | nu
 function planStocks(p: VaultPayload, cryptoIds: ReadonlySet<string>, today: string): PricePlan {
   const records = p.transactions.filter((tx) => !cryptoIds.has(tx.accountId))
   const periods = periodsBySymbol(records, sharesDelta, SHARE_DUST)
-  const cashEquivalents = new Set<string>()
-  for (const tx of records) if (tx.assetType === AssetType.CashEquivalent && tx.symbol) cashEquivalents.add(tx.symbol.toUpperCase())
+  const cashEquivalents = cashEquivalentSymbols(records)
 
   for (const position of p.positions) {
     if (cryptoIds.has(position.accountId) || position.quantity <= SHARE_DUST) continue

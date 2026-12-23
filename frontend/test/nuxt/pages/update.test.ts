@@ -7,12 +7,12 @@ import { useImportStore } from '~/stores/import.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
-import { AssetKind, Bank } from '~/types/enums'
+import { AccountType, AssetKind, Bank } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
 import type { VaultPayload } from '~/types/vault'
 import { accountsOf } from '~/utils/accounts'
 import * as importApply from '~/utils/importApply'
-import { FUND, csvFile, optum, optumBuy, schwab } from '../../helpers/bankFiles'
+import { FUND, csvFile, optum, optumBuy, schwab, vestwell } from '../../helpers/bankFiles'
 import { deposit, stockAccount, stockPayload } from '../../helpers/stock'
 
 const stubs = {
@@ -225,6 +225,28 @@ describe('one Save', () => {
     expect(vault.payload!.transactions).toHaveLength(1)
     expect(w.findAll(id('result-file'))[1]!.text()).toContain('contacts.csv: not saved.')
     expect(imports.files).toEqual([])
+  })
+
+  it('lists the rows of a Vestwell file that are left out, before and after the save', async () => {
+    const { vault } = open()
+    vault.mutatePayload((p) => p.assets.push(stockAccount('trad', { bank: Bank.VESTWELL, type: AccountType.TRADITIONAL401K })))
+    const w = show()
+    const contribution = 'Employee Contribution,,,$100.00,0,,03/05/2026,03/05/2026,2026,Salary Deferral'
+    const unknown = Array.from({ length: 7 }, (_, i) => `Sample Kind ${i + 1},,,$5.00,0,,03/05/2026,03/05/2026,2026,Salary Deferral`)
+    await drop(csvFile('report.csv', vestwell(contribution, ...unknown)))
+
+    const listed = w.find(id('row-errors')).text()
+    expect(listed).toContain('These rows are not imported:')
+    expect(listed).toContain('Row 2: Transaction Type "Sample Kind 1"')
+    expect(listed).toContain('Row 6: Transaction Type "Sample Kind 5"')
+    expect(listed).toContain('and 2 more')
+
+    await save(w)
+    const result = w.find(id('result-file')).text()
+    expect(result).toContain('1 new record, 7 rows with an error')
+    expect(result).toContain('Not imported: Row 2: Transaction Type "Sample Kind 1"')
+    expect(result).toContain('and 2 more')
+    expect(vault.payload!.transactions).toHaveLength(1)
   })
 
   it('names the file that cannot go in when it is the only one', async () => {

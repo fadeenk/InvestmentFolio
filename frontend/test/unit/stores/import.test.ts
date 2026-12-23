@@ -329,6 +329,8 @@ describe('a Vestwell file', () => {
     'Asset Fee,,,-$1.00,0,,12/06/2026,12/06/2026,2026,Salary Deferral',
     'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$1.00,-0.020,$50.00,12/06/2026,12/06/2026,2026,Salary Deferral',
   )
+  /** A kind of row that the importer does not know. */
+  const MATCH = 'Employer Match,,,$5.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
   const accounts = () => [
     stockAccount('acc-1', { bank: Bank.VESTWELL, type: AccountType.TRADITIONAL401K }),
     stockAccount('acc-2', { bank: Bank.VESTWELL, type: AccountType.Roth401K }),
@@ -427,6 +429,23 @@ describe('a Vestwell file', () => {
     expect(await saveFile(report)).toMatchObject({ added: [], inApp: 6 })
   })
 
+  it('leaves out a row of an unknown kind, and adds only that row once the importer knows its kind', async () => {
+    const [header, first, ...rest] = FILE.split('\n')
+    const withMatch = (kind: string) => [header, first, MATCH.replace('Employer Match', kind), ...rest].join('\n')
+
+    const file = await saveFile(withMatch('Employer Match'))
+    expect(file).toMatchObject({ state: 'ready', added: { length: 6 } })
+    expect(file.rowErrors).toEqual(['Row 2: Transaction Type "Employer Match" is not one this importer knows.'])
+    expect(vault.payload!.transactions).toHaveLength(6)
+    expect(vault.payload!.lastSyncSummary?.errors).toEqual([expect.stringContaining('Row 2: Transaction Type "Employer Match"')])
+    expect(accountsOf(vault.payload).map((a) => a.cashBalance)).toEqual([0, 0])
+
+    const later = await saveFile(withMatch('Employee Contribution'))
+    expect(later).toMatchObject({ added: { length: 1 }, inApp: 6, rowErrors: [] })
+    expect(later.added[0]).toMatchObject({ accountId: 'acc-1', type: TransactionType.DEPOSIT, price: 5 })
+    expect(accountsOf(vault.payload).map((a) => a.cashBalance)).toEqual([5, 0])
+  })
+
   it('keeps two identical rows of one file', async () => {
     const row = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
     expect((await saveFile(vestwell(row, row))).added).toHaveLength(2)
@@ -434,7 +453,7 @@ describe('a Vestwell file', () => {
 
   it.each([
     ['a missing column', FILE.replace('Funding Source', 'Source'), 'Funding source'],
-    ['one bad row', `${FILE}\nEmployer Match,,,$5.00,0,,12/07/2026,12/07/2026,2026,Salary Deferral`, 'Row 7'],
+    ['no row that it can read', vestwell(MATCH), 'Row 1'],
   ])('adds nothing with %s, and says why', async (_name, text, reason) => {
     const before = JSON.stringify(vault.payload!.transactions)
     const file = await saveFile(text)

@@ -61,7 +61,7 @@ describe('readBankFile', () => {
     expect(file.kind).toBe('vestwell')
   })
 
-  it('rejects a Vestwell file with a bad row, with the reason', async () => {
+  it('rejects a Vestwell file with no row that it can read, with the reason', async () => {
     const file = await read(vestwell('Employer Match,,,$5.00,0,,12/07/2026,12/07/2026,2026,Salary Deferral'))
     if (file.kind !== 'rejected') throw new Error('expected a rejected file')
     expect(file.bank).toBe(Bank.VESTWELL)

@@ -35,6 +35,8 @@ const csv = (...rows: string[]): string => [HEADER, ...rows].join('\n')
 const CONTRIBUTION = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
 const BUY = 'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$100.00,2.000,$50.00,12/05/2026,12/05/2026,2026,Salary Deferral'
 
+/** A kind of row that the importer does not know. */
+const MATCH = 'Employer Match,,,$5.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
 const DIVIDEND = 'Dividend,SMPLX,Sample Emerging Markets Idx,$1.12,0,,12/11/2026,12/11/2026,2026,Salary Deferral'
 const REINVESTMENT = 'Dividend Reinvestment,SMPLX,Sample Emerging Markets Idx,-$1.12,0.075,$15.00,12/11/2026,12/14/2026,2026,Salary Deferral'
 
@@ -44,14 +46,21 @@ function readAndPlace(text: string, accounts: readonly Account[]) {
   if (!read.ok) return read
   const placed = placeVestwellRows(read.file.rows, accounts)
   if (!placed.ok) return placed
-  const { prices, proxies, unmapped } = read.file
-  return { ok: true as const, value: { transactions: placed.transactions, prices, proxies, unmapped } }
+  const { prices, proxies, unmapped, rowErrors } = read.file
+  return { ok: true as const, value: { transactions: placed.transactions, prices, proxies, unmapped, rowErrors } }
 }
 
 function errorsOf(text: string, accounts: readonly Account[] = ACCOUNTS): string[] {
   const result = readAndPlace(text, accounts)
   if (result.ok) throw new Error('expected the file to be rejected')
   return result.errors
+}
+
+/** What goes in from a file with rows that are left out. */
+function readPart(text: string, accounts: readonly Account[] = ACCOUNTS) {
+  const result = readAndPlace(text, accounts)
+  if (!result.ok) throw new Error(result.errors.join(' '))
+  return result.value
 }
 
 describe('a Vestwell file', () => {
@@ -241,17 +250,12 @@ describe('a Vestwell file', () => {
       expect(errorsOf(HEADER)[0]).toContain('no data rows')
     })
 
-    it('when a transaction type is unknown, even if every other row is good', () => {
-      const errors = errorsOf(csv(CONTRIBUTION, BUY, 'Employer Match,,,$5.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'))
-      expect(errors).toHaveLength(1)
-      expect(errors[0]).toContain('Row 3')
-      expect(errors[0]).toContain('Employer Match')
-    })
-
-    it('when a funding source is unknown', () => {
-      const errors = errorsOf(csv(CONTRIBUTION, CONTRIBUTION.replace('Salary Deferral', 'Employer Match')))
-      expect(errors[0]).toContain('Row 2')
-      expect(errors[0]).toContain('Employer Match')
+    it('when no row can be read, and says how many errors it does not list', () => {
+      const bad = 'Mystery,,,$1.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
+      expect(errorsOf(csv(bad))).toEqual([expect.stringContaining('Row 1: Transaction Type "Mystery"')])
+      const errors = errorsOf(csv(...Array.from({ length: 30 }, () => bad)))
+      expect(errors).toHaveLength(11)
+      expect(errors.at(-1)).toBe('20 more rows have errors.')
     })
 
     it('when the vault has no account for a funding source in the file', () => {
@@ -273,6 +277,44 @@ describe('a Vestwell file', () => {
       ])
       if (!result.ok) throw new Error(result.errors.join(' '))
       expect(result.value.transactions[0]!.accountId).toBe('trad')
+    })
+  })
+
+  describe('leaves out a row that it cannot read, and takes the others', () => {
+    it('with a transaction type that it does not know', () => {
+      const { transactions, rowErrors } = readPart(csv(CONTRIBUTION, MATCH, BUY))
+      expect(transactions.map((tx) => tx.type)).toEqual([TransactionType.DEPOSIT, TransactionType.Buy])
+      expect(rowErrors).toEqual(['Row 2: Transaction Type "Employer Match" is not one this importer knows.'])
+    })
+
+    it('with a funding source that it does not know', () => {
+      const { transactions, rowErrors } = readPart(csv(CONTRIBUTION, CONTRIBUTION.replace('Salary Deferral', 'Employer Money')))
+      expect(transactions).toHaveLength(1)
+      expect(rowErrors).toEqual(['Row 2: Funding Source "Employer Money" is not Salary Deferral or Employee Roth.'])
+    })
+
+    it('and keeps a reason for each of 30 rows', () => {
+      const { rowErrors } = readPart(csv(CONTRIBUTION, ...Array.from({ length: 30 }, () => MATCH)))
+      expect(rowErrors).toHaveLength(30)
+      expect(rowErrors.at(-1)).toMatch(/^Row 31: /)
+    })
+
+    it('and takes no price and no stand-in from it', () => {
+      const { prices, proxies, unmapped } = readPart(
+        csv(CONTRIBUTION, BUY.replace('-$100.00', '$100.00'), BUY.replace('97184W251', '12345A678').replace('$50.00', '$500.00')),
+      )
+      expect({ prices, proxies, unmapped }).toEqual({ prices: {}, proxies: {}, unmapped: [] })
+    })
+
+    it('and needs no account for the funding source of a row that is left out', () => {
+      const { transactions, rowErrors } = readPart(csv(CONTRIBUTION, MATCH.replace('Salary Deferral', 'Employee Roth')), [TRAD])
+      expect(transactions.map((tx) => tx.accountId)).toEqual(['trad'])
+      expect(rowErrors).toHaveLength(1)
+    })
+
+    it('and gives the other rows the ids that they have without it', () => {
+      const ids = (text: string) => readPart(text).transactions.map((tx) => tx.externalId)
+      expect(ids(csv(CONTRIBUTION, MATCH, CONTRIBUTION, BUY))).toEqual(ids(csv(CONTRIBUTION, CONTRIBUTION, BUY)))
     })
 
     it.each([
@@ -306,25 +348,20 @@ describe('a Vestwell file', () => {
       ['an asset fee with positive dollars', 'Asset Fee,,,$1.50,0,,12/05/2026,12/05/2026,2026,Salary Deferral', 'Dollars'],
       ['an asset fee with units', 'Asset Fee,,,-$1.50,3,,12/05/2026,12/05/2026,2026,Salary Deferral', 'Units'],
     ])('on %s', (_label, row, field) => {
-      const errors = errorsOf(csv(CONTRIBUTION, row))
-      expect(errors).toHaveLength(1)
-      expect(errors[0]).toContain('Row 2')
-      expect(errors[0]).toContain(field)
+      const { transactions, rowErrors } = readPart(csv(CONTRIBUTION, row))
+      expect(transactions).toHaveLength(1)
+      expect(rowErrors).toHaveLength(1)
+      expect(rowErrors[0]).toContain('Row 2')
+      expect(rowErrors[0]).toContain(field)
     })
 
-    it('with two prices for one fund on one day', () => {
-      const errors = errorsOf(
+    it('with a second price for one fund on one day', () => {
+      const { transactions, prices, rowErrors } = readPart(
         csv(BUY, 'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$110.00,2.000,$55.00,12/05/2026,12/05/2026,2026,Employee Roth'),
       )
-      expect(errors[0]).toContain('97184W251')
-      expect(errors[0]).toContain('12/05/2026')
-    })
-
-    it('and reports every bad row, up to a limit', () => {
-      const bad = 'Mystery,,,$1.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
-      const errors = errorsOf(csv(...Array.from({ length: 30 }, () => bad)))
-      expect(errors.length).toBeLessThan(30)
-      expect(errors.at(-1)).toMatch(/more/)
+      expect(transactions).toHaveLength(1)
+      expect(prices['97184W251']).toEqual([{ date: '2026-12-05', close: 50 }])
+      expect(rowErrors).toEqual(['Row 2: 97184W251 has two unit prices on 12/05/2026.'])
     })
   })
 })

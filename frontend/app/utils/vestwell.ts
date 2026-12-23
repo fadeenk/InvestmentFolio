@@ -3,8 +3,9 @@
 //
 // Reads a Vestwell "Download Report" transaction CSV. One file holds the
 // Traditional and the Roth 401(k) of one plan; the Funding Source column says
-// which. The read is all or nothing: a missing column, an unknown type or
-// funding source, or one bad row rejects the file and nothing is imported.
+// which. A row that cannot be read is left out with its reason, and it adds no
+// record, price or stand-in. A missing column, or no row that can be read,
+// rejects the file.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AccountType, AssetType, Bank, ImportSource, TransactionType } from '@/types/enums'
@@ -52,6 +53,8 @@ export type VestwellRow = Omit<NewTransaction, 'accountId'> & { sourceKey: strin
 
 export interface VestwellFile {
   rows: VestwellRow[]
+  /** The rows that are left out: the number and the reason of each. */
+  rowErrors: string[]
   /** Unit prices of the funds that have no public ticker (symbol → daily points, oldest first). */
   prices: Record<string, PricePoint[]>
   /** Public stand-in for each fund of the file that has no public ticker (symbol → ticker). */
@@ -140,7 +143,7 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
   const missing = VESTWELL_COLUMNS.filter((column) => !(column.toLowerCase() in present))
   if (missing.length > 0) return reject([`Missing required column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Nothing was imported.`])
 
-  const errors: string[] = []
+  const rowErrors: string[] = []
   const drafts: VestwellRow[] = []
   const seenIds = new Map<string, number>()
   const prices = new Map<string, Map<string, number>>()
@@ -254,19 +257,19 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
 
       drafts.push({ ...draft, externalId: `${base}|${n}`, sourceKey })
     } catch (err) {
-      errors.push(`${at}: ${err instanceof Error ? err.message : 'could not be read'}.`)
+      rowErrors.push(`${at}: ${err instanceof Error ? err.message : 'could not be read'}.`)
     }
   })
 
-  if (errors.length === 0) {
-    const priceSeries: Record<string, PricePoint[]> = {}
-    for (const [symbol, byDay] of prices) {
-      priceSeries[symbol] = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, close]) => ({ date, close }))
-    }
-    return { ok: true, file: { rows: drafts, prices: priceSeries, proxies, unmapped: [...unmapped] } }
+  if (drafts.length === 0) {
+    const shown = rowErrors.slice(0, MAX_REPORTED_ERRORS)
+    if (rowErrors.length > shown.length) shown.push(`${rowErrors.length - shown.length} more rows have errors.`)
+    return reject(shown)
   }
 
-  const shown = errors.slice(0, MAX_REPORTED_ERRORS)
-  if (errors.length > shown.length) shown.push(`${errors.length - shown.length} more rows have errors.`)
-  return reject(shown)
+  const priceSeries: Record<string, PricePoint[]> = {}
+  for (const [symbol, byDay] of prices) {
+    priceSeries[symbol] = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, close]) => ({ date, close }))
+  }
+  return { ok: true, file: { rows: drafts, rowErrors, prices: priceSeries, proxies, unmapped: [...unmapped] } }
 }

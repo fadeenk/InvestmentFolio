@@ -62,7 +62,7 @@ CI order (also the preferred local order): `lint -> format -> typecheck -> test`
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`): on PR to main/develop, push to develop. Lint -> format check -> typecheck -> test.
-- **Frontend Deploy**: static generate via `npm --workspace=frontend run generate`, push `.output/public` to `gh-pages`.
+- **Frontend Deploy**: `npm --workspace=frontend run build`, push `.output/public` to `gh-pages`. Check a production build with this command: `nuxt generate` makes a different one (icons that are not in the bundle come from the internet).
 - **Worker Deploy**: `wrangler deploy` via GitHub Action.
 - `NUXT_PUBLIC_WORKER_URL` env var needed at frontend build time (set as GitHub `vars.WORKER_URL`).
 
@@ -73,5 +73,6 @@ For detailed documentation of available UI components refernce [NuxtUI Documenta
 ## Gotchas
 
 - The frontend `tsconfig.json` uses project references to `.nuxt/` generated configs -- these are created by `nuxt prepare` (runs automatically via `postinstall`).
+- The live site is static files with no server. `nuxt dev` and `nuxt preview` answer `/api/_nuxt_icon/`, so an icon that is missing from the client bundle shows only on the live site; `frontend/e2e/icons.e2e.ts` blocks that route.
 - Run `wrangler types` after changing `worker/wrangler.jsonc` bindings.
 - Run `npm test` yourself before you report a change done, and report the result.

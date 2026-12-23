@@ -62,8 +62,9 @@ export default defineNuxtConfig({
   },
 
   icon: {
+    // The live site has no server to ask for an icon. The default scan reads no .ts files.
     clientBundle: {
-      scan: true,
+      scan: { globInclude: ['app/**/*.{vue,ts}'] },
     },
   },
 

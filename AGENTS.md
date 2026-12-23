@@ -62,7 +62,7 @@ CI order (also the preferred local order): `lint -> format -> typecheck -> test`
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`): on PR to main/develop, push to develop. Lint -> format check -> typecheck -> test.
-- **Frontend Deploy**: `npm --workspace=frontend run build`, push `.output/public` to `gh-pages`. Check a production build with this command: `nuxt generate` makes a different one (icons that are not in the bundle come from the internet).
+- **Frontend Deploy**: `npm --workspace=frontend run build`, push `.output/public` to `gh-pages`. Use the same command to check a production build. `nuxt generate` makes a different build: icons that are not in the bundle come from the internet.
 - **Worker Deploy**: `wrangler deploy` via GitHub Action.
 - `NUXT_PUBLIC_WORKER_URL` env var needed at frontend build time (set as GitHub `vars.WORKER_URL`).
 

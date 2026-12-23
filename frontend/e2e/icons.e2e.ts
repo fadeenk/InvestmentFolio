@@ -44,6 +44,8 @@ for (const [device, width] of [
       }
       await page.waitForURL(`**${to}`)
       await expect(menu.locator('.iconify').first()).toBeVisible()
+      // The old page stays for a moment after the address changes.
+      await expect(page.getByRole('heading', { name: label, exact: true, level: 1 })).toBeVisible()
       await expect.poll(() => emptyIcons(page), to).toEqual([])
     }
     expect(asked).toEqual([])

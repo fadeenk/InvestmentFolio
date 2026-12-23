@@ -648,6 +648,30 @@ describe('a Sync for the new symbols of an import', () => {
     expect(historyOf(log, 'WXYZ')).toBe(1)
   })
 
+  describe('on the next open, soon after a full Sync', () => {
+    const soon = { lastFullSyncAt: minutesAgo(5), priceHistory: { ABCD: closes(110) } }
+    const imported = (minutes: number, symbol = 'WXYZ') => buy(2, 40, YESTERDAY, { symbol, importedAt: minutesAgo(minutes) })
+
+    it('starts for a symbol that was imported after that Sync', async () => {
+      const { log, run } = open([buy(10, 100, YESTERDAY), imported(1)], soon)
+      await run(NEW, 'startIfDue')
+      expect(historyOf(log, 'WXYZ')).toBe(1)
+    })
+
+    it('starts for a ticker that the user gave a fund, because the records are older', async () => {
+      const { log, run } = open([buy(10, 100, YESTERDAY), imported(60)], { ...soon, fundTickers: { 'SAMPLE FUND': 'WXYZ' } })
+      await run(NEW, 'startIfDue')
+      expect(historyOf(log, 'WXYZ')).toBe(1)
+    })
+
+    it('does not start for a symbol which that Sync could not read, or a fund with no ticker', async () => {
+      const { sync, log, run } = open([buy(10, 100, YESTERDAY), imported(60), imported(1, 'SAMPLE FUND')], { ...soon, fundTickers: { 'SAMPLE FUND': null } })
+      await run(NEW, 'startIfDue')
+      expect(log).toEqual([])
+      expect(sync.view).toBe('fresh')
+    })
+  })
+
   it('forgets the symbols of a file that was locked', async () => {
     vi.stubGlobal('navigator', { onLine: false })
     const { vault, sync, log } = open(undefined, { syncOnOpen: false })

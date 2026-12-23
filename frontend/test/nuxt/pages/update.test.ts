@@ -9,6 +9,7 @@ import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { AssetKind, Bank } from '~/types/enums'
 import { VaultStatus } from '~/types/vault'
+import type { VaultPayload } from '~/types/vault'
 import { accountsOf } from '~/utils/accounts'
 import * as importApply from '~/utils/importApply'
 import { FUND, csvFile, optum, optumBuy, schwab } from '../../helpers/bankFiles'
@@ -259,6 +260,61 @@ describe('one Save', () => {
     expect(w.findAll(id('result-file')).map((row) => row.text().split(':')[0])).toEqual(['march.csv', 'april.csv'])
     expect(w.find(id('result-net-worth')).text()).toMatch(/\$500,000\.00 → \$520,500\.00/)
     expect(readNewSymbols).toHaveBeenCalledWith(['ABCD'])
+  })
+
+  it('forgets an update that a reload of the file took away', async () => {
+    const { vault, saveVault } = open()
+    const onDisk = JSON.parse(JSON.stringify(vault.payload)) as VaultPayload
+    saveVault.mockRejectedValueOnce(new Error('The file is newer'))
+    const w = show()
+    await drop(csvFile('march.csv', schwab(CASH)))
+    await save(w)
+    expect(button(w).text()).toBe('Save file again')
+
+    vault.payload = onDisk
+    await flushPromises()
+    expect(button(w).text()).toBe('Save update')
+    expect(button(w).attributes('disabled')).toBeDefined()
+    expect(w.find(id('save-error')).exists()).toBe(false)
+    expect(w.find(id('import-result')).exists()).toBe(false)
+
+    await drop(csvFile('april.csv', schwab(CASH)))
+    await save(w)
+    expect(vault.payload!.transactions).toHaveLength(1)
+    expect(w.findAll(id('result-file')).map((row) => row.text().split(':')[0])).toEqual(['april.csv'])
+  })
+
+  it('does not call an update saved when the file was reloaded during the save', async () => {
+    const { vault, saveVault, readNewSymbols } = open()
+    const onDisk = JSON.parse(JSON.stringify(vault.payload)) as VaultPayload
+    saveVault.mockImplementationOnce(async () => {
+      vault.payload = onDisk
+    })
+    const w = show()
+    await drop(csvFile('march.csv', schwab(CASH, BUY)))
+    await button(w).trigger('click')
+    await vi.waitFor(() => expect(saveVault).toHaveBeenCalled())
+    await flushPromises()
+    expect(w.find(id('save-success')).exists()).toBe(false)
+    expect(w.find(id('import-result')).exists()).toBe(false)
+    expect(readNewSymbols).not.toHaveBeenCalled()
+  })
+
+  it('starts to write the update before a click on Lock can come in', async () => {
+    const { vault, saveVault, imports } = open()
+    const commit = imports.commit
+    vi.spyOn(imports, 'commit').mockImplementation((outcome) => {
+      commit(outcome)
+      setTimeout(() => vault.lockVault())
+    })
+    const openAtSave: boolean[] = []
+    saveVault.mockImplementation(async () => void openAtSave.push(vault.payload !== null))
+    const w = show()
+    await drop(csvFile('march.csv', schwab(CASH)))
+    await button(w).trigger('click')
+    await vi.waitFor(() => expect(saveVault).toHaveBeenCalled())
+    expect(openAtSave).toEqual([true])
+    await vi.waitFor(() => expect(vault.payload).toBeNull())
   })
 
   it('changes nothing when the calculation fails', async () => {

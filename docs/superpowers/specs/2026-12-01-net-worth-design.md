@@ -917,6 +917,7 @@ An older file does not change when it opens. The build before this stage opens a
 - The columns decide the format: Vestwell, Schwab, Optum, then the general format. A file with most columns of a format gets a message that names the missing ones. Any other file gets "The app does not know this file".
 - An open account fits when its bank is that of the format. The general format fits the bank Other. A cash account with a typed balance does not fit, because its balance does not follow its records.
 - One account that fits is picked. With more, the row of the file asks: buttons for up to 4 accounts, a menu for more. With none, the row says so.
+- A crypto account has the bank Other too. The rows of a file become coins there, so the row always asks before a file goes into one.
 - A Vestwell file finds its 2 accounts by itself (18.2).
 
 ### 22.3 Before the save
@@ -932,7 +933,7 @@ An older file does not change when it opens. The build before this stage opens a
 An Optum file names a fund and gives no ticker, so a Sync cannot read its price.
 
 - The row of the file asks for the ticker of each new name. "It has no ticker" is an answer too: the fund then keeps its name as symbol, as before. The answer goes into `fundTickers`, so the next file does not ask.
-- A new record gets the ticker as symbol and keeps the fund name as description. Repeat rows are found by the fund name, so a repeat import adds nothing, whatever the ticker is.
+- A new record gets the ticker as symbol and keeps the fund name as description. Repeat rows are found by the fund name, so a repeat import adds nothing, whatever the ticker is. A record whose description the user changed is found by its ticker, unless 2 funds have that ticker.
 - The save moves the saved records of that name in that account to the ticker. The page says how many before the save. Share counts and cash stay the same. What the user set for the holding on Allocation moves too.
 - "Tickers of … Optum funds" lists the saved answers. A change there moves the records of that fund in every Optum account, with the same Save.
 - **Price check.** The page compares the share price in the file with the close of the ticker on that day. More than 5% apart, or a ticker that Yahoo does not list, gives a warning. It does not stop the save, because a fund can have a price that Yahoo does not have. The check sends only the ticker to the Worker, as a Sync does.
@@ -941,13 +942,13 @@ An Optum file names a fund and gives no ticker, so a Sync cannot read its price.
 
 - These stop the save, and the bar names each one: a file that needs an account or a ticker, a changed ticker with no text, a typed value with an error, and a file that is still being read. A file that cannot go in does not stop the save. The bar and the result name it.
 - The files are calculated on a copy with one calculation. The typed values are checked before the first change. Then the copy and the values go in together, and the file is written once. An error in a calculation changes nothing.
-- When the file on disk cannot be written, or is newer (21.6), the update stays in the open file and the button says "Save file again". The next save adds nothing twice.
+- When the file on disk cannot be written, or is newer (21.6), the update stays in the open file and the button says "Save file again". The next save adds nothing twice. "Reload the file" takes the update away, and its result with it.
 - **Net worth in the bar.** With typed values the bar shows the net worth now and after those values, and says that they are the typed values only. For files it shows no number before the save, because their effect can depend on a price that is not read yet.
 
 ### 22.6 After the save
 
 - The page says what each file did, and shows the balance of each touched account and the net worth, before the save and now. "Now" follows the data, so it is right after a Sync too.
-- When a file brought a symbol with no price, a Sync starts. Until it ends, the page names the symbol and says that it counts at cost. An offline device starts that Sync when it comes online.
+- When a file brought a symbol with no price, a Sync starts. Until it ends, the page names the symbol and says that it counts at cost. An offline device starts that Sync when it comes online. When the page was closed first, the next open starts it, also less than 15 minutes after a full Sync.
 
 ### 22.7 Phone menu
 

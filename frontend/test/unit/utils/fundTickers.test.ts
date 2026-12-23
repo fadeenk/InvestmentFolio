@@ -134,6 +134,23 @@ describe('the saved records of a fund', () => {
     expect(symbols.size).toBe(0)
   })
 
+  it('match the rows after the user changed their description', async () => {
+    const edited = saved('3/2/2026', 2, 50, { symbol: 'SMPLX', description: 'my first purchase' })
+    const p = open({ transactions: [edited], fundTickers: { [FUND]: 'SMPLX' } })
+    expect((await plan(p, {}, FILE)).files[0]).toMatchObject({ inApp: 1, moves: [] })
+
+    // Also in the save that changes the ticker.
+    const changed = await plan(p, { [FUND]: 'OTHR' }, FILE)
+    expect(changed.files[0]).toMatchObject({ inApp: 1, moves: [] })
+    expect(changed.changes).toEqual([{ name: FUND, ticker: 'OTHR', count: 1 }])
+  })
+
+  it('do not match the rows of another fund that has the same ticker', async () => {
+    const other = saved('3/2/2026', 2, 50, { symbol: 'SMPLX', description: SECOND_FUND })
+    const p = open({ transactions: [other], fundTickers: { [FUND]: 'SMPLX', [SECOND_FUND]: 'SMPLX' } })
+    expect((await plan(p, {}, FILE)).files[0]).toMatchObject({ inApp: 0 })
+  })
+
   it('match the rows when the user gave them another symbol by hand', async () => {
     const p = open({ transactions: [saved('3/2/2026', 2, 50, { symbol: 'OTHR' })] })
     expect((await plan(p, { [FUND]: null }, FILE)).files[0]).toMatchObject({ inApp: 1 })

@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toRaw } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import type { Ref } from 'vue'
 import { useImportStore } from '~/stores/import.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
@@ -9,7 +9,7 @@ import { accountsOf } from '~/utils/accounts'
 import type { ImportOutcome } from '~/utils/importApply'
 import type { FilePlan, FundMove } from '~/utils/importPlan'
 import { plural, waitText } from '~/utils/importText'
-import { letPageAnswer, letPageDraw } from '~/utils/letPageAnswer'
+import { letPageDraw } from '~/utils/letPageAnswer'
 
 /** What the bank files of a save did. */
 export interface ImportResult {
@@ -66,6 +66,12 @@ export function useUpdateSave(source: UpdateSaveSource) {
   const sync = useSyncStore()
   const saving = ref(false)
   const outcome = shallowRef<SaveOutcome | null>(null)
+  // A reload of the file takes the update of the last save away, so its result goes too.
+  watch(
+    () => vault.payload,
+    () => (outcome.value = null),
+    { flush: 'sync' },
+  )
 
   const readyFiles = computed(() => (imports.plan?.files ?? []).filter((file) => file.state === 'ready'))
   /** What the user has to do first. */
@@ -102,6 +108,8 @@ export function useUpdateSave(source: UpdateSaveSource) {
 
   async function saveUpdate(): Promise<void> {
     if (!canSave.value) return
+    const opened = vault.payload
+    const isOpen = (): boolean => vault.payload === opened
     const earlier = outcome.value
     let kept = earlier?.kind === 'error' ? earlier.kept : null
     saving.value = true
@@ -110,6 +118,7 @@ export function useUpdateSave(source: UpdateSaveSource) {
       if (imports.hasWork) {
         // The calculation of a large file takes a moment, so the button shows it first.
         await letPageDraw()
+        if (!isOpen()) return
         if (isBlocked.value) {
           outcome.value = earlier
           return
@@ -126,11 +135,13 @@ export function useUpdateSave(source: UpdateSaveSource) {
         source.clearInputs()
       }
       kept = { count: (kept?.count ?? 0) + entries.length, change: Math.round(((kept?.change ?? 0) + change) * 100) / 100, imported }
-      if (calculation) await letPageAnswer()
 
       try {
+        // No wait before this: a lock in between would drop the update.
         await vault.saveVault()
+        if (!isOpen()) return
       } catch (err) {
+        if (!isOpen()) return
         const reason = err instanceof Error ? err.message : 'Save failed'
         outcome.value = { kind: 'error', message: `The update is in the open file on screen, but writing the file failed: ${reason}`, kept }
         return

@@ -223,6 +223,40 @@ describe('the ticker of a fund', () => {
   })
 })
 
+describe('the price check of a ticker', () => {
+  const FILE = optum(optumBuy(FUND, '3/2/2026', 2, 50))
+  const NEWER = optum(optumBuy(FUND, '3/9/2026', 1, 80))
+
+  it('is asked again when there was no answer', async () => {
+    const { imports } = open(Bank.OPTUM)
+    const readClose = vi.spyOn(useSyncStore(), 'readClose').mockResolvedValueOnce(null)
+    readClose.mockResolvedValue({ date: '2026-03-02', close: 90 })
+    await imports.addFiles([csvFile('hsa.csv', FILE)])
+    imports.setTicker(FUND, 'SMPLX')
+    await imports.checkTicker(FUND)
+    expect(imports.checks[FUND]!.state).toBe('unknown')
+    await imports.checkTicker(FUND)
+    expect(imports.checks[FUND]!.state).toBe('far')
+  })
+
+  it('is asked again for another share price, and an older answer does not count', async () => {
+    const { imports } = open(Bank.OPTUM)
+    let answerFirst: (value: { date: string; close: number }) => void = () => {}
+    const readClose = vi.spyOn(useSyncStore(), 'readClose').mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+    readClose.mockResolvedValue({ date: '2026-03-09', close: 80 })
+    await imports.addFiles([csvFile('hsa.csv', FILE)])
+    imports.setTicker(FUND, 'SMPLX')
+    const first = imports.checkTicker(FUND)
+    imports.removeFile(imports.files[0]!.id)
+    await imports.addFiles([csvFile('hsa-2.csv', NEWER)])
+    await imports.checkTicker(FUND)
+    expect(readClose).toHaveBeenLastCalledWith('SMPLX', '2026-03-09')
+    answerFirst({ date: '2026-03-02', close: 50 })
+    await first
+    expect(imports.checks[FUND]).toMatchObject({ state: 'match', close: { close: 80 }, filePrice: { price: 80 } })
+  })
+})
+
 describe('the formats', () => {
   it('reads a general file', async () => {
     const { vault, imports } = open(Bank.OTHER)

@@ -10,6 +10,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 import { useVaultStore } from './vault.store'
+import { ImportSource } from '@/types/enums'
 import type { ExchangeConnection, FundProfile, PricePoint, VaultPayload } from '@/types/vault'
 import { wantedSymbols } from '@/utils/allocation'
 import { coinsNeeded, emptyConnectionResult, knownExternalIds, readConnection } from '@/utils/exchangeRecords'
@@ -438,11 +439,23 @@ export const useSyncStore = defineStore('sync', () => {
     return run(EVERYTHING, options)
   }
 
-  /** Start a Sync when the file is opened: the switch is on, the device is online, and the last full Sync is old. */
+  /** An import after the last full Sync brought a symbol that still has no price: the device was offline, or the page was closed. */
+  function hasUnreadImport(p: VaultPayload): boolean {
+    const last = p.lastFullSyncAt ?? ''
+    // The records of a fund can be older than the ticker that the user gave it.
+    const names = new Set(Object.values(p.fundTickers ?? {}))
+    for (const tx of p.transactions) if (tx.importSource === ImportSource.CSV_IMPORT && tx.importedAt > last) names.add((tx.symbol ?? '').toUpperCase())
+    return planPrices(p).needs.some(({ name, symbol }) => names.has(name) && p.fundTickers?.[name] !== null && !p.priceHistory[symbol]?.length)
+  }
+
+  /**
+   * Start a Sync when the file is opened: the switch is on, the device is online, and the last full Sync is old or did not
+   * read an import.
+   */
   async function startIfDue(options: SyncOptions = {}): Promise<void> {
-    const p = vault.payload
-    if (!p) return
-    if (!isDue(p.lastFullSyncAt, Date.now())) {
+    if (!vault.payload) return
+    const p = toRaw(vault.payload)
+    if (!isDue(p.lastFullSyncAt, Date.now()) && !hasUnreadImport(p)) {
       isFresh.value = true
       return
     }

@@ -152,11 +152,14 @@ export const useImportStore = defineStore('import', () => {
       Reflect.deleteProperty(checks.value, name)
       return
     }
-    if (checks.value[name]?.ticker === ticker) return
-    checks.value[name] = { ticker, state: 'reading', filePrice: sample, close: null }
+    const last = checks.value[name]
+    const isSame = last?.ticker === ticker && last.filePrice.date === sample.date && last.filePrice.price === sample.price
+    if (isSame && last.state !== 'unknown') return
+    const asking: PriceCheck = { ticker, state: 'reading', filePrice: sample, close: null }
+    checks.value[name] = asking
     const answer = await syncStore.readClose(ticker, sample.date)
     const check = checks.value[name]
-    if (check?.ticker !== ticker) return
+    if (!check || toRaw(check) !== asking) return
     if (answer === null) check.state = 'unknown'
     else if (answer === 'unlisted') check.state = 'unlisted'
     else Object.assign(check, { close: answer, state: Math.abs(answer.close / sample.price - 1) > MAX_PRICE_GAP ? 'far' : 'match' })

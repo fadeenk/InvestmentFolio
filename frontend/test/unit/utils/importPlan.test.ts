@@ -3,7 +3,7 @@ import { AccountType, AssetKind, Bank, TransactionType, ValuationMode } from '~/
 import type { Account, VaultPayload } from '~/types/vault'
 import { importAccounts, planImport } from '~/utils/importPlan'
 import type { FilePlan } from '~/utils/importPlan'
-import { schwab, staged, vestwell } from '../../helpers/bankFiles'
+import { general, schwab, staged, vestwell } from '../../helpers/bankFiles'
 import { buy, stockAccount, stockPayload } from '../../helpers/stock'
 
 const TODAY = '2026-03-20'
@@ -50,6 +50,15 @@ describe('the account of a file', () => {
     const file = await planOne(p, schwab(ROW))
     expect(file.choices.map((a) => a.id)).toEqual(['a'])
     expect(file.state).toBe('ready')
+  })
+
+  it('asks before a general file goes into a crypto account, because its rows become coins there', async () => {
+    const p = payload([stockAccount('coins', { kind: AssetKind.Crypto, bank: Bank.OTHER })])
+    const text = general('2026-03-02,BUY,BUY,ABCD,2,10,0,20')
+    const open = await planOne(p, text)
+    expect(open).toMatchObject({ state: 'needs-account', accounts: [], added: [] })
+    expect(open.choices.map((a) => a.id)).toEqual(['coins'])
+    expect((await planOne(p, text, 'coins')).added[0]).toMatchObject({ accountId: 'coins' })
   })
 
   it('says that no open account fits', async () => {

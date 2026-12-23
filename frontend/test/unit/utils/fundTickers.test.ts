@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Bank, ImportSource } from '~/types/enums'
 import type { Transaction, VaultPayload } from '~/types/vault'
-import { parseTicker, planImport } from '~/utils/importPlan'
+import { parseTicker, planImport, savedFunds } from '~/utils/importPlan'
 import type { FundTickers, ImportPlan } from '~/utils/importPlan'
 import { FUND, SECOND_FUND, optum, optumBuy, staged } from '../../helpers/bankFiles'
 import { buy, stockAccount, stockPayload } from '../../helpers/stock'
@@ -190,6 +190,22 @@ describe('a change of a saved ticker', () => {
     expect(files[0]).toMatchObject({ state: 'ready', inApp: 1, moves: [] })
     expect(files[0]!.added[0]!.symbol).toBe('SMPLX')
   })
+})
+
+it('lists the saved tickers with their records and the newest share price', () => {
+  const p = open({
+    fundTickers: { [FUND]: 'SMPLX', [SECOND_FUND]: null },
+    transactions: [
+      saved('3/9/2026', 1, 52, { symbol: 'SMPLX' }),
+      saved('3/2/2026', 2, 50, { symbol: 'SMPLX' }),
+      saved('3/2/2026', 2, 50, { accountId: 'other' }),
+    ],
+  })
+  expect(savedFunds(p)).toEqual([
+    { name: FUND, ticker: 'SMPLX', records: 2, sample: { date: '2026-03-09', price: 52 } },
+    { name: SECOND_FUND, ticker: null, records: 0, sample: null },
+  ])
+  expect(savedFunds(open())).toEqual([])
 })
 
 it('drops an answer whose file was taken off the list', async () => {

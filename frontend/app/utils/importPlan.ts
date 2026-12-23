@@ -31,12 +31,27 @@ export interface StagedFile {
   accountId: string | null
 }
 
+/** A share price of a fund, to compare a ticker with. */
+export interface SharePrice {
+  date: string // YYYY-MM-DD
+  price: number
+}
+
 export interface FundQuestion {
   name: string
   /** A ticker that the user can take over, or an empty text. */
   suggestion: string
-  /** The newest share price of the fund in the file. */
-  sample: { date: string; price: number } | null
+  /** The newest one in the file. */
+  sample: SharePrice | null
+}
+
+/** A fund name whose ticker the user gave, or that has none. */
+export interface SavedFund {
+  name: string
+  ticker: string | null
+  records: number
+  /** The newest one in the records. */
+  sample: SharePrice | null
 }
 
 /** Saved records of a fund that get another symbol: the ticker, or the name when it has none. */
@@ -120,6 +135,10 @@ function fundOf(tx: NewTransaction, names: ReadonlySet<string>): string | null {
   return names.has(symbol) ? symbol : null
 }
 
+function optumAccountIds(p: VaultPayload): Set<string> {
+  return new Set(accountsOf(p).flatMap((account) => (account.bank === Bank.OPTUM ? [account.id] : [])))
+}
+
 /** Move the records of a fund that `isOfFund` finds. Records that moved already stay. */
 function moveRecords(
   transactions: readonly Transaction[],
@@ -142,7 +161,7 @@ function moveRecords(
 function planChanges(p: VaultPayload, answers: FundTickers, symbols: Map<string, string>): FundMove[] {
   const saved: FundTickers = p.fundTickers ?? {}
   const names = new Set(Object.keys(saved))
-  const optumIds = new Set(accountsOf(p).flatMap((account) => (account.bank === Bank.OPTUM ? [account.id] : [])))
+  const optumIds = optumAccountIds(p)
   const changes: FundMove[] = []
   for (const [name, old] of Object.entries(saved)) {
     const ticker = answers[name]
@@ -160,9 +179,13 @@ function planChanges(p: VaultPayload, answers: FundTickers, symbols: Map<string,
   return changes
 }
 
-function questionOf(p: VaultPayload, accountIds: ReadonlySet<string>, rows: readonly FileRow[], name: string): FundQuestion {
-  const priced = rows.filter((row) => row.symbol === name && row.quantity && row.price > 0)
+function newestPrice(rows: readonly FileRow[]): SharePrice | null {
+  const priced = rows.filter((row) => row.quantity && row.price > 0)
   const newest = priced.reduce<FileRow | null>((last, row) => (last === null || row.date > last.date ? row : last), null)
+  return newest ? { date: localDate(newest.date, newest.date.slice(0, 10)), price: newest.price } : null
+}
+
+function questionOf(p: VaultPayload, accountIds: ReadonlySet<string>, rows: readonly FileRow[], name: string): FundQuestion {
   const names = new Set([name])
   const renamed = p.transactions.find((tx) => accountIds.has(tx.accountId) && upper(tx.symbol) !== name && fundOf(tx, names) === name)
   // A word is only a ticker by its look, so the user still has to take it over.
@@ -170,7 +193,7 @@ function questionOf(p: VaultPayload, accountIds: ReadonlySet<string>, rows: read
   return {
     name,
     suggestion: suggested && 'ticker' in suggested ? suggested.ticker : '',
-    sample: newest ? { date: localDate(newest.date, newest.date.slice(0, 10)), price: newest.price } : null,
+    sample: newestPrice(rows.filter((row) => row.symbol === name)),
   }
 }
 
@@ -277,6 +300,23 @@ export function planImport(p: VaultPayload, staged: readonly StagedFile[], answe
   })
 
   return { files, changes, symbols, tickers }
+}
+
+/** The funds of the Optum files that went in, for the list where the user changes a ticker. */
+export function savedFunds(p: VaultPayload): SavedFund[] {
+  const tickers = Object.entries(p.fundTickers ?? {})
+  if (tickers.length === 0) return []
+  const names = new Set(tickers.map(([name]) => name))
+  const optumIds = optumAccountIds(p)
+  const byName = new Map<string, Transaction[]>()
+  for (const tx of p.transactions) {
+    const name = optumIds.has(tx.accountId) ? fundOf(tx, names) : null
+    if (name !== null) byName.set(name, [...(byName.get(name) ?? []), tx])
+  }
+  return tickers.map(([name, ticker]) => {
+    const records = byName.get(name) ?? []
+    return { name, ticker, records: records.length, sample: newestPrice(records) }
+  })
 }
 
 /** The accounts that files fill, with the age of their newest record. An account with an exchange connection updates itself. */

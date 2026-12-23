@@ -6,7 +6,7 @@
 // which. A row that cannot be read is left out with its reason, and it adds no
 // record, price or stand-in. A missing column, no data rows, or no row that can
 // be read rejects the file. So does a readable row whose Funding Source does not
-// have exactly one open account (`placeVestwellRows`).
+// have exactly one open Vestwell account of its type (`placeVestwellRows`).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AccountType, AssetType, Bank, ImportSource, TransactionType } from '@/types/enums'

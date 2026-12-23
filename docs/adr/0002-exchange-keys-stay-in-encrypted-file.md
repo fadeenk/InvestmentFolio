@@ -15,3 +15,5 @@ Read-only exchange keys (for example a Coinbase "view" key) are saved only insid
 - A user who loses the passphrase also loses the keys. The user must create new keys.
 - Sync works only while the file is unlocked.
 - The Worker must stay a stateless pass-through: it must not log request headers or bodies.
+
+**Change, 2026-12-22: a Sync can start without a click.** A Sync now also starts when the user opens the file, and one Sync reads the exchange records, the prices and the fund data (design: spec section 21). The keys still stay in the encrypted file, the browser still signs each request, and the Worker still keeps nothing. A switch in Settings stops the start on open.

@@ -145,8 +145,16 @@ Staking, earn, airdrop and mining rewards. Each is income at its USD value that 
 _Avoid_: Dividend (stock income)
 
 **Sync**:
-The action that reads new records from Coinbase and Etherscan with the keys saved in the file. Records already in the file are skipped.
-_Avoid_: Import (an import reads a file the user picks)
+The action that reads new exchange records, prices and fund data. It starts when the user opens the file, or with the Sync button. Records already in the file are skipped.
+_Avoid_: Import (an import reads a file the user picks), refresh, update
+
+**Source**:
+One thing that a Sync reads and that can fail apart from the others: stocks and funds, coins, gold and silver, fund data, or one exchange connection.
+_Avoid_: Provider, feed
+
+**Full Sync**:
+A Sync in which no Source failed.
+_Avoid_: Successful Sync, complete Sync
 
 **Price is old**:
 A coin whose newest price is more than 7 days old. The app keeps that price and shows the label.

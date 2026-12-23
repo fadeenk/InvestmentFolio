@@ -42,7 +42,7 @@ export interface PriceNeed {
   name: string
   /** The first day that the read must hold (YYYY-MM-DD). */
   from: string
-  /** The first day of a hole in the saved closes. Null when the read only adds the newest days. */
+  /** The day after which saved closes are missing. Null when the read only adds the newest days. */
   hole: string | null
   /** False for a holding that was sold: Yahoo may not list it any more. */
   held: boolean

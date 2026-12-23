@@ -253,7 +253,7 @@ export const useVaultStore = defineStore('vault', () => {
       const buffer = buildVaultBuffer(salt, iv, ciphertext)
       if (background && !isOpen()) return
 
-      await _writeBuffer(buffer, handle, stamp, background)
+      await _writeBuffer(buffer, handle, stamp, background ? isOpen : undefined)
 
       if (!isOpen()) return
       isDirty.value = revision !== savedRevision
@@ -367,7 +367,12 @@ export const useVaultStore = defineStore('vault', () => {
     if (!isKnown) throw new VaultFileChangedError()
   }
 
-  async function _writeBuffer(buffer: ArrayBuffer, handle: FileSystemFileHandle | null, stamp: string | null, background = false): Promise<void> {
+  /**
+   * `isStillOpen` marks a save in the background: it writes nothing once the file is locked, asks for no permission and
+   * downloads nothing. A save by hand ends also after a lock, because the user asked for it.
+   */
+  async function _writeBuffer(buffer: ArrayBuffer, handle: FileSystemFileHandle | null, stamp: string | null, isStillOpen?: () => boolean): Promise<void> {
+    const background = isStillOpen !== undefined
     lastSaveDownloaded.value = false
     if (handle) {
       // A refusal ends the handle's use. A missing click (`prompt`) does not: the next click on Save can still ask.
@@ -387,6 +392,7 @@ export const useVaultStore = defineStore('vault', () => {
           )
         }
         await _assertFileIsKnown(handle, stamp)
+        if (isStillOpen && !isStillOpen()) return
         const writable = await handle.createWritable()
         await writable.write(buffer)
         await writable.close()

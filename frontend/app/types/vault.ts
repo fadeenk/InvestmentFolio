@@ -35,7 +35,10 @@ export interface SyncSummary {
   errors: string[]
 }
 
-/** Days with no saved close that Yahoo could not fill. `from` is the first of them, `askedOn` the day of the read (both YYYY-MM-DD). */
+/**
+ * Days with no saved close that Yahoo could not fill (YYYY-MM-DD). They start after `from`, which is the last close before
+ * them or the first day that needs a price. `askedOn` is the day of the read.
+ */
 export interface PriceGap {
   from: string
   askedOn: string

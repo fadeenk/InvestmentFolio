@@ -324,8 +324,10 @@ export const useSyncStore = defineStore('sync', () => {
       rest.catch(() => {})
       await Promise.all([readConnections('coinbase'), readConnections('etherscan')])
 
+      // The user can remove a connection during the reads. Its coins need no price then.
+      const kept = reads.filter((read) => file.exchangeConnections.some((c) => c.id === read.connection.id))
       const incoming = new Map<string, string>()
-      for (const read of reads) {
+      for (const read of kept) {
         for (const [coin, day] of coinsNeeded(read, knownExternalIds(file))) if (day < (incoming.get(coin) ?? '9999')) incoming.set(coin, day)
       }
       await Promise.all([rest, readPrices(incoming)])
@@ -349,8 +351,8 @@ export const useSyncStore = defineStore('sync', () => {
       const isFull = fullAt !== null && !hasFailure
 
       // With no answer from any source, the open data stays exactly as it is.
-      const isAnswered = !hasFailure || prices.size + reads.length + Object.keys(profiles).length > 0
-      const outcome = isAnswered ? applySync(file, { prices, answeredFrom, connections: reads, profiles }, now, todayISO()) : null
+      const isAnswered = !hasFailure || prices.size + kept.length + Object.keys(profiles).length > 0
+      const outcome = isAnswered ? applySync(file, { prices, answeredFrom, connections: kept, profiles }, now, todayISO()) : null
       if (outcome) {
         const write = (p: VaultPayload): void => {
           Object.assign(p, outcome.next)

@@ -75,7 +75,7 @@ describe('a file that changed on disk', () => {
     expect(vault.fileChanged).toBe(true)
   })
 
-  it('is not overwritten when the user locks the file while a save waits for permission', async () => {
+  it('is not overwritten when the user locks the file while a save by hand waits for permission', async () => {
     const { disk, vault } = await opened()
     const downloads = catchDownloads()
     const newer = await vaultBytes(payloadWith('From another computer'), PASS)
@@ -83,7 +83,7 @@ describe('a file that changed on disk', () => {
     rename(vault, 'Edited here')
     disk.whileAsking = async () => vault.lockVault()
 
-    await expect(vault.saveVault({ background: true })).rejects.toThrow('changed on disk')
+    await expect(vault.saveVault()).rejects.toThrow('changed on disk')
 
     expect(disk.bytes).toBe(newer)
     expect(downloads).toEqual([])
@@ -99,7 +99,7 @@ describe('a file that changed on disk', () => {
     rename(vault, 'Edited here')
     disk.whileAsking = async () => void (await vault.reloadFile())
 
-    await expect(vault.saveVault({ background: true })).rejects.toThrow('changed on disk')
+    await expect(vault.saveVault()).rejects.toThrow('changed on disk')
 
     expect(disk.bytes).toBe(newer)
     expect(vault.payload!.owners[0]!.name).toBe('From another computer')
@@ -242,6 +242,17 @@ describe('a save', () => {
     const save = vault.saveVault({ background: true })
     vault.lockVault()
     await save
+
+    expect(disk.writes).toBe(0)
+    expect(vault.status).toBe(VaultStatus.LOCKED)
+  })
+
+  it('writes nothing in the background when the file is locked while it looks up the permission', async () => {
+    const { disk, vault } = await opened()
+    rename(vault, 'From a Sync')
+    disk.whileAsking = async () => vault.lockVault()
+
+    await vault.saveVault({ background: true })
 
     expect(disk.writes).toBe(0)
     expect(vault.status).toBe(VaultStatus.LOCKED)

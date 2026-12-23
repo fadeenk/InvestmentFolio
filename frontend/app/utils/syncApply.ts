@@ -92,6 +92,8 @@ function noteGaps(p: VaultPayload, answeredFrom: ReadonlyMap<string, string>, to
     if (hole === null || from === undefined || from > hole) continue
     // A held symbol with no close at all stays in the plan, so each Sync names it.
     if (held && !p.priceHistory[symbol]?.length) continue
+    const known = gaps[symbol]
+    if (known?.from === hole && known.askedOn === today) continue
     gaps[symbol] = { from: hole, askedOn: today }
     isNew = true
   }

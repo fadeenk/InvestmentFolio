@@ -181,8 +181,19 @@ describe('what a Sync reads', () => {
     expect(vault.isDirty).toBe(true)
 
     log.length = 0
+    vault.isDirty = false
     await run(services)
     expect(log).toEqual(['history BTC-USD 1mo'])
+    expect(vault.isDirty).toBe(false)
+  })
+
+  it('saves a hole once, also when a record with a day in the future keeps it open', async () => {
+    const { vault, run } = open([buy(10, 100, YESTERDAY), sell(10, 120, addDays(TODAY, 20))])
+    await run(STOCK)
+    expect(vault.payload!.priceGaps).toEqual({ ABCD: { from: TODAY, askedOn: TODAY } })
+    vault.isDirty = false
+    await run(STOCK)
+    expect(vault.isDirty).toBe(false)
   })
 
   it('names a held coin that Yahoo does not list in each Sync', async () => {
@@ -336,6 +347,21 @@ describe('a source that fails', () => {
     expect(sync.view).toBe('fresh')
     expect(sync.sources.map((source) => source.label)).toEqual(['Stocks and funds', 'Fund data'])
     expect(isRecent(vault.payload!.lastFullSyncAt)).toBe(true)
+  })
+
+  it('is not a coin that only a removed connection brought', async () => {
+    const { vault, sync, log } = open()
+    const id = addCoinbase()
+    const answer = fakeWorker({ ...ALL, historyStatus: { 'BTC-USD': 502 } }, log)
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('coinbase') && vault.payload!.exchangeConnections.length > 0) useCryptoStore().removeConnection(id)
+      return answer(input, init)
+    }) as typeof fetch
+    await sync.start({ ...FAST, fetchImpl })
+
+    expect(log.some((line) => line.startsWith('coinbase /v2/accounts/'))).toBe(true)
+    expect(log.filter((line) => line.includes('BTC'))).toEqual([])
+    expect(sync.view).toBe('fresh')
   })
 
   it('has only its failed funds read again, not the ones that Yahoo does not list', async () => {

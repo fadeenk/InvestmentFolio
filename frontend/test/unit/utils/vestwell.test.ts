@@ -35,6 +35,9 @@ const csv = (...rows: string[]): string => [HEADER, ...rows].join('\n')
 const CONTRIBUTION = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
 const BUY = 'Investing Saver Contribution,97184W251,BlackRock Equity Index Fund CL AG,-$100.00,2.000,$50.00,12/05/2026,12/05/2026,2026,Salary Deferral'
 
+const DIVIDEND = 'Dividend,SMPLX,Sample Emerging Markets Idx,$1.12,0,,12/11/2026,12/11/2026,2026,Salary Deferral'
+const REINVESTMENT = 'Dividend Reinvestment,SMPLX,Sample Emerging Markets Idx,-$1.12,0.075,$15.00,12/11/2026,12/14/2026,2026,Salary Deferral'
+
 /** Read a file and give its rows their accounts, as an import does. */
 function readAndPlace(text: string, accounts: readonly Account[]) {
   const read = readVestwellCsv(text)
@@ -81,6 +84,44 @@ describe('a Vestwell file', () => {
     expect(new Date(deposit!.date).getFullYear()).toBe(2026)
     expect(new Date(deposit!.date).getMonth()).toBe(11)
     expect(new Date(deposit!.date).getDate()).toBe(5)
+  })
+
+  it('makes a Dividend record of a dividend, and a buy of its reinvestment', () => {
+    const result = readAndPlace(csv(DIVIDEND, DIVIDEND.replace('Salary Deferral', 'Employee Roth'), REINVESTMENT), ACCOUNTS)
+    if (!result.ok) throw new Error(result.errors.join(' '))
+
+    const [trad, roth, buy] = result.value.transactions
+    const dividend = { type: TransactionType.Dividend, symbol: 'SMPLX', description: 'Sample Emerging Markets Idx', quantity: null, price: 1.12, fees: 0 }
+    expect(trad).toMatchObject({ ...dividend, accountId: 'trad', assetType: AssetType.MutualFund, importSource: ImportSource.CSV_IMPORT })
+    expect(roth).toMatchObject({ ...dividend, accountId: 'roth' })
+    expect(buy).toMatchObject({ accountId: 'trad', type: TransactionType.Buy, symbol: 'SMPLX', quantity: 0.075 })
+    expect(buy!.quantity! * buy!.price).toBeCloseTo(1.12, 8)
+    expect(new Set(result.value.transactions.map((tx) => tx.externalId)).size).toBe(3)
+  })
+
+  it('takes a price from the reinvestment of a fund with no public ticker, and none from its dividend', () => {
+    const dividend = DIVIDEND.replace('SMPLX', '97184W269')
+    const alone = readAndPlace(csv(dividend), ACCOUNTS)
+    const both = readAndPlace(csv(dividend, REINVESTMENT.replace('SMPLX', '97184W269')), ACCOUNTS)
+    const noStandIn = readAndPlace(csv(DIVIDEND.replace('SMPLX', '12345A678')), ACCOUNTS)
+    if (!alone.ok || !both.ok || !noStandIn.ok) throw new Error('expected the files to be read')
+    expect(alone.value).toMatchObject({ prices: {}, proxies: { '97184W269': 'EFA' }, unmapped: [] })
+    expect(both.value).toMatchObject({ prices: { '97184W269': [{ date: '2026-12-11', close: 15 }] }, proxies: { '97184W269': 'EFA' } })
+    expect(noStandIn.value).toMatchObject({ prices: {}, proxies: {}, unmapped: ['12345A678'] })
+  })
+
+  it('keeps the ids that saved records have', () => {
+    const fee = 'Asset Fee,,,-$1.50,0,,12/06/2026,12/06/2026,2026,Employee Roth'
+    const sale = 'Sell for Fees,97184W251,BlackRock Equity Index Fund CL AG,$1.50,-0.030,$50.00,12/06/2026,12/06/2026,2026,Employee Roth'
+    const result = readAndPlace(csv(CONTRIBUTION, CONTRIBUTION, BUY, fee, sale), ACCOUNTS)
+    if (!result.ok) throw new Error(result.errors.join(' '))
+    expect(result.value.transactions.map((tx) => tx.externalId)).toEqual([
+      'vestwell|salary deferral|employee contribution|2026-12-05||100|0|1',
+      'vestwell|salary deferral|employee contribution|2026-12-05||100|0|2',
+      'vestwell|salary deferral|investing saver contribution|2026-12-05|97184W251|-100|2|1',
+      'vestwell|employee roth|asset fee|2026-12-06||-1.5|0|1',
+      'vestwell|employee roth|sell for fees|2026-12-06|97184W251|1.5|-0.03|1',
+    ])
   })
 
   it('prices a buy from its dollars so the cash it uses matches the file', () => {
@@ -254,6 +295,14 @@ describe('a Vestwell file', () => {
       ],
       ['a fee sale with positive units', 'Sell for Fees,97184W251,Name,$1.50,0.030,$50.00,12/05/2026,12/05/2026,2026,Salary Deferral', 'Units'],
       ['a fee sale with negative dollars', 'Sell for Fees,97184W251,Name,-$1.50,-0.030,$50.00,12/05/2026,12/05/2026,2026,Salary Deferral', 'Dollars'],
+      ['a dividend with no ticker', DIVIDEND.replace('SMPLX', ''), 'Security Ticker is empty for Dividend'],
+      ['a dividend with negative dollars', DIVIDEND.replace('$1.12', '-$1.12'), 'Dollars must be above 0 for Dividend'],
+      ['a dividend with units', DIVIDEND.replace('$1.12,0,', '$1.12,0.075,'), 'Units must be 0 for Dividend'],
+      ['a dividend with a unit price', DIVIDEND.replace('$1.12,0,', '$1.12,0,$15.00'), 'Unit Price must be empty for Dividend'],
+      ['a reinvestment with no ticker', REINVESTMENT.replace('SMPLX', ''), 'Security Ticker is empty for Dividend Reinvestment'],
+      ['a reinvestment with positive dollars', REINVESTMENT.replace('-$1.12', '$1.12'), 'Dollars must be below 0 for Dividend Reinvestment'],
+      ['a reinvestment with negative units', REINVESTMENT.replace('0.075', '-0.075'), 'Units must be above 0 for Dividend Reinvestment'],
+      ['a reinvestment with no unit price', REINVESTMENT.replace('$15.00', ''), 'Unit Price is empty'],
       ['an asset fee with positive dollars', 'Asset Fee,,,$1.50,0,,12/05/2026,12/05/2026,2026,Salary Deferral', 'Dollars'],
       ['an asset fee with units', 'Asset Fee,,,-$1.50,3,,12/05/2026,12/05/2026,2026,Salary Deferral', 'Units'],
     ])('on %s', (_label, row, field) => {

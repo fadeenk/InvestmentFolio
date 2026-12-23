@@ -62,11 +62,13 @@ export interface VestwellFile {
 
 type Rejected = { ok: false; errors: string[] }
 
-type Kind = 'contribution' | 'buy' | 'feeSale' | 'fee'
+type Kind = 'contribution' | 'buy' | 'dividend' | 'feeSale' | 'fee'
 
 const KIND_BY_TYPE: Record<string, Kind> = {
   'employee contribution': 'contribution',
   'investing saver contribution': 'buy',
+  dividend: 'dividend',
+  'dividend reinvestment': 'buy',
   'sell for fees': 'feeSale',
   'asset fee': 'fee',
 }
@@ -144,6 +146,12 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
   const prices = new Map<string, Map<string, number>>()
   const proxies: Record<string, string> = {}
   const unmapped = new Set<string>()
+  const addStandIn = (ticker: string): void => {
+    if (!hasNoPublicTicker(ticker)) return
+    const proxy = VESTWELL_FUND_PROXIES[ticker]
+    if (proxy) proxies[ticker] = proxy
+    else unmapped.add(ticker)
+  }
 
   rows.forEach((row, index) => {
     const at = `Row ${index + 1}`
@@ -182,6 +190,25 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
           notes: null,
           matchedLotIds: [],
         }
+      } else if (kind === 'dividend') {
+        if (ticker === '') throw new Error(`Security Ticker is empty for ${typeLabel}`)
+        if (dollars <= 0) throw new Error(`Dollars must be above 0 for ${typeLabel}`)
+        if (units !== 0) throw new Error(`Units must be 0 for ${typeLabel}`)
+        if (field('Unit Price') !== '') throw new Error(`Unit Price must be empty for ${typeLabel}`)
+        addStandIn(ticker)
+        draft = {
+          type: TransactionType.Dividend,
+          assetType: AssetType.MutualFund,
+          symbol: ticker,
+          description: field('Security Name') || ticker,
+          quantity: null,
+          price: dollars,
+          date: iso,
+          fees: 0,
+          importSource: ImportSource.CSV_IMPORT,
+          notes: null,
+          matchedLotIds: [],
+        }
       } else {
         if (ticker === '') throw new Error(`Security Ticker is empty for ${typeLabel}`)
         const buying = kind === 'buy'
@@ -200,9 +227,7 @@ export function readVestwellCsv(text: string): { ok: true; file: VestwellFile } 
           if (known !== undefined && known !== unitPrice) throw new Error(`${ticker} has two unit prices on ${tradeDate}`)
           byDay.set(day, unitPrice)
           prices.set(ticker, byDay)
-          const proxy = VESTWELL_FUND_PROXIES[ticker]
-          if (proxy) proxies[ticker] = proxy
-          else unmapped.add(ticker)
+          addStandIn(ticker)
         }
 
         draft = {

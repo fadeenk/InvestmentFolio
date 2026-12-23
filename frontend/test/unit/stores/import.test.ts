@@ -401,6 +401,32 @@ describe('a Vestwell file', () => {
     expect((await saveFile(vestwell(row.replaceAll('12/05/2026', '12/06/2026')))).needStandIn).toEqual([])
   })
 
+  it('adds the income and the shares of a reinvested dividend, and leaves the cash as it was', async () => {
+    const dividends = [
+      'Dividend,SMPLX,Sample Emerging Markets Idx,$1.12,0,,12/11/2026,12/11/2026,2026,Salary Deferral',
+      'Dividend,SMPLX,Sample Emerging Markets Idx,$0.48,0,,12/11/2026,12/11/2026,2026,Employee Roth',
+      'Dividend Reinvestment,SMPLX,Sample Emerging Markets Idx,-$0.48,0.032,$15.00,12/11/2026,12/14/2026,2026,Employee Roth',
+      'Dividend Reinvestment,SMPLX,Sample Emerging Markets Idx,-$1.12,0.075,$15.00,12/11/2026,12/14/2026,2026,Salary Deferral',
+    ]
+    const purchase = 'Investing Saver Contribution,SMPLX,Sample Emerging Markets Idx,-$150.00,10.000,$15.00,12/05/2026,12/05/2026,2026,Salary Deferral'
+    const contribution = 'Employee Contribution,,,$170.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
+    await saveFile(vestwell(contribution, purchase))
+    expect(accountsOf(vault.payload).map((a) => a.cashBalance)).toEqual([20, 0])
+
+    // The new report repeats the rows of the earlier one.
+    const report = vestwell(contribution, purchase, ...dividends)
+    expect(await saveFile(report)).toMatchObject({ added: { length: 4 }, inApp: 2 })
+    expect(accountsOf(vault.payload).map((a) => a.cashBalance)).toEqual([20, 0])
+    expect(positionOf('acc-1')).toMatchObject({ symbol: 'SMPLX', quantity: 10.075 })
+    expect(positionOf('acc-2')).toMatchObject({ symbol: 'SMPLX', quantity: 0.032 })
+    expect(vault.payload!.dividends.map(({ accountId, symbol, incomeType, amount, taxYear }) => [accountId, symbol, incomeType, amount, taxYear])).toEqual([
+      ['acc-1', 'SMPLX', TransactionType.Dividend, 1.12, 2026],
+      ['acc-2', 'SMPLX', TransactionType.Dividend, 0.48, 2026],
+    ])
+
+    expect(await saveFile(report)).toMatchObject({ added: [], inApp: 6 })
+  })
+
   it('keeps two identical rows of one file', async () => {
     const row = 'Employee Contribution,,,$100.00,0,,12/05/2026,12/05/2026,2026,Salary Deferral'
     expect((await saveFile(vestwell(row, row))).added).toHaveLength(2)

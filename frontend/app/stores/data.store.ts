@@ -18,8 +18,6 @@ import type {
 import { AccountType, AssetKind, AssetType, CostBasisMethod, ImportSource, TimeRange, TransactionType } from '@/types/enums'
 import { TermType } from '@/types/vault'
 import { randomUUID } from '@/utils/crypto'
-import { newRows } from '@/utils/importMatch'
-import type { NewTransaction } from '@/utils/importMatch'
 import { isSyncLocked, recalculateDerivedDataFromTransactions } from '@/utils/ledger'
 import { useSyncStore } from '@/stores/sync.store'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
@@ -219,18 +217,6 @@ export const useDataStore = defineStore('data', () => {
 
   function isDuplicate(externalId: string): boolean {
     return _externalIdSet.value.has(externalId)
-  }
-
-  function insertMany(incoming: NewTransaction[]): number {
-    const now = new Date().toISOString()
-    const toInsert: Transaction[] = newRows(allTransactions.value, incoming).map((t) => ({ ...t, id: randomUUID(), importedAt: now }))
-    if (toInsert.length === 0) return 0
-    vaultStore.mutatePayload((p) => {
-      p.transactions.push(...toInsert)
-      recalculateDerivedDataFromTransactions(p)
-      generateBalanceHistories(p)
-    })
-    return toInsert.length
   }
 
   function addManual(input: Omit<Transaction, 'id' | 'importedAt' | 'importSource' | 'externalId' | 'matchedLotIds'>): string {
@@ -745,7 +731,6 @@ export const useDataStore = defineStore('data', () => {
     transactionsForAccount,
     transactionsForSymbol,
     isDuplicate,
-    insertMany,
     addManual,
     updateTransaction,
     deleteTransaction,

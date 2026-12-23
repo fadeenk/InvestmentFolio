@@ -1,7 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useImportStore } from '~/stores/import.store'
-import { useVaultStore } from '~/stores/vault.store'
 import { AccountType, Bank } from '~/types/enums'
 import type { PricePoint, Transaction, VaultPayload } from '~/types/vault'
 import { accountsOf } from '~/utils/accounts'
@@ -10,7 +8,7 @@ import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { addDays, localDate, todayISO } from '~/utils/netWorth'
 import { generateBalanceHistories } from '~/utils/stockBalances'
 import parity from '../../fixtures/import-parity.json'
-import { FUND, SECOND_FUND, csvFile, general, optum, optumBuy, schwab, staged, vestwell } from '../../helpers/bankFiles'
+import { FUND, SECOND_FUND, general, optum, optumBuy, schwab, staged, vestwell } from '../../helpers/bankFiles'
 import { buy, deposit, stockAccount, stockPayload } from '../../helpers/stock'
 
 const NOW = new Date(2026, 11, 22, 10)
@@ -156,7 +154,7 @@ function comparable(p: VaultPayload) {
   }) as Record<string, unknown>
 }
 
-/** What the import in Settings gave for each file, before the Update page took it over. */
+/** What the import in Settings gave for each file. The Update page took it over, and the results stay the same. */
 const fixture: Record<string, unknown> = parity
 
 describe.each(Object.entries(SCENARIOS))('one import of a %s file', (name, { text, payload, accountId }) => {
@@ -166,13 +164,6 @@ describe.each(Object.entries(SCENARIOS))('one import of a %s file', (name, { tex
   })
   afterEach(() => {
     vi.useRealTimers()
-  })
-
-  it('through Settings', async () => {
-    const vault = useVaultStore()
-    vault.payload = payload()
-    await useImportStore().importCsv(csvFile('sample.csv', text), accountId)
-    expect(comparable(vault.payload)).toEqual(fixture[name])
   })
 
   it('gives the records, lots, Positions and balances that the import in Settings gave', async () => {

@@ -1,16 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import {
-  parseCsvText,
-  toTransactionType,
-  toAssetType,
-  toNumber,
-  toOptionalNumber,
-  normalizeDate,
-  getCsvSchemaForAccount,
-  CSV_SCHEMAS_BY_BANK,
-} from '~/utils/csv'
+import { parseCsvText, toTransactionType, toAssetType, toNumber, toOptionalNumber, normalizeDate, CSV_SCHEMAS_BY_BANK } from '~/utils/csv'
 import { TransactionType, AssetType, Bank } from '~/types/enums'
-import type { Account } from '~/types/vault'
 
 describe('parseCsvText', () => {
   it('parses a basic CSV with headers and rows', () => {
@@ -264,31 +254,6 @@ describe('normalizeDate', () => {
 
   it('throws for invalid date strings', () => {
     expect(() => normalizeDate('not-a-date')).toThrow('Invalid date: not-a-date')
-  })
-})
-
-describe('getCsvSchemaForAccount', () => {
-  it('returns the schema for the accounts bank', () => {
-    const account = { bank: Bank.SCHWAB } as Account
-    const schema = getCsvSchemaForAccount(account)
-    expect(schema).toBe(CSV_SCHEMAS_BY_BANK[Bank.SCHWAB])
-  })
-
-  it('returns OTHER schema for OPTUM account', () => {
-    const account = { bank: Bank.OPTUM } as Account
-    const schema = getCsvSchemaForAccount(account)
-    expect(schema).toBe(CSV_SCHEMAS_BY_BANK[Bank.OPTUM])
-  })
-
-  it('returns OTHER schema for undefined account', () => {
-    const schema = getCsvSchemaForAccount(undefined)
-    expect(schema).toBe(CSV_SCHEMAS_BY_BANK[Bank.OTHER])
-  })
-
-  it('returns OTHER schema for account without bank', () => {
-    const account = {} as Account
-    const schema = getCsvSchemaForAccount(account)
-    expect(schema).toBe(CSV_SCHEMAS_BY_BANK[Bank.OTHER])
   })
 })
 

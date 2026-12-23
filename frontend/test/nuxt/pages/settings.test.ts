@@ -93,11 +93,18 @@ describe('settings page', () => {
     const wrapper = mountPage()
     const text = wrapper.text()
 
-    expect(text).toContain('Transaction import')
+    expect(text).toContain('Bank files')
     expect(text).toContain('Account management')
     expect(text).toContain('Vault management')
     expect(text).toContain('Display preferences')
     expect(text).toContain('Change passphrase')
+  })
+
+  it('sends the user to the Update page for a bank file, and has no import of its own', () => {
+    const wrapper = mountPage()
+    expect(wrapper.find('[to="/net-worth/update"]').text()).toBe('Update balances')
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/Import CSV|Transaction import|Deduplicated|Refresh Prices/)
   })
 
   it('has the switch for a Sync on open: on when the file says nothing, and saved in the file', async () => {

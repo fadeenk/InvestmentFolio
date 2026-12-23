@@ -510,15 +510,6 @@ export enum VaultStatus {
   SAVING = 'SAVING',
 }
 
-/** High-level result state for a sync or import operation. */
-export enum SyncStatus {
-  IDLE = 'IDLE',
-  IN_PROGRESS = 'IN_PROGRESS',
-  SUCCESS = 'SUCCESS',
-  ERROR = 'ERROR',
-  RATE_LIMITED = 'RATE_LIMITED',
-}
-
 /** OAuth token health reported by the Cloudflare Worker. */
 export enum TokenStatus {
   VALID = 'VALID',

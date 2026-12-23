@@ -3,14 +3,10 @@ import { computed, ref } from 'vue'
 import { DateFormat } from '~/types/enums'
 import { useVaultStore } from '~/stores/vault.store'
 
-type BannerType = 'success' | 'warning' | 'error'
-
 export const useUiStore = defineStore('ui', () => {
   const vaultStore = useVaultStore()
 
   const sidebarOpen = ref(false)
-  const activeModal = ref<string | null>(null)
-  const banner = ref<{ type: BannerType; message: string } | null>(null)
 
   const dateFormat = computed(() => vaultStore.displayPreferences?.dateFormat ?? DateFormat.MM_DD_YYYY)
 
@@ -52,32 +48,10 @@ export const useUiStore = defineStore('ui', () => {
     sidebarOpen.value = !sidebarOpen.value
   }
 
-  function openModal(modal: string) {
-    activeModal.value = modal
-  }
-
-  function closeModal() {
-    activeModal.value = null
-  }
-
-  function setBanner(type: BannerType, message: string) {
-    banner.value = { type, message }
-  }
-
-  function clearBanner() {
-    banner.value = null
-  }
-
   return {
     sidebarOpen,
-    activeModal,
-    banner,
     dateFormat,
     toggleSidebar,
-    openModal,
-    closeModal,
-    setBanner,
-    clearBanner,
     formatDate,
   }
 })

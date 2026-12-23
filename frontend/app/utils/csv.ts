@@ -1,5 +1,5 @@
 import { AssetType, Bank, TransactionType } from '@/types/enums'
-import type { Account, SecurityTransfer } from '@/types/vault'
+import type { SecurityTransfer } from '@/types/vault'
 import { isTreasuryBill } from '@/utils/treasuryBills'
 
 export interface CsvRow {
@@ -352,10 +352,4 @@ export function normalizeDate(rawDate: string): string {
   }
 
   return date.toISOString()
-}
-
-export function getCsvSchemaForAccount(account: Account | undefined): CsvSchema {
-  const bank = account?.bank ?? Bank.OTHER
-  if (bank === Bank.VESTWELL) throw new Error('A Vestwell file is read by readVestwellCsv, not by a CSV schema')
-  return CSV_SCHEMAS_BY_BANK[bank]
 }

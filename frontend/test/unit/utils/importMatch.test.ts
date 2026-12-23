@@ -30,6 +30,10 @@ describe('newRows', () => {
     expect(newRows([row()], [buy(5, 10, '2026-03-02', { accountId: 'acc2' })])).toHaveLength(1)
   })
 
+  it('keeps a row that differs only in its symbol', () => {
+    expect(newRows([row()], [buy(5, 10, '2026-03-02', { symbol: 'WXYZ' })])).toHaveLength(1)
+  })
+
   it('compares a row that has a source id by that id only', () => {
     const saved = buy(5, 10, '2026-03-02', { externalId: 'x1' })
     const incoming = [buy(5, 10, '2026-03-02', { externalId: 'x1' }), buy(5, 10, '2026-03-02', { externalId: 'x2' })]

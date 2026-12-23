@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import { useAccountFilter } from '~/composables/useAccountFilter'
 import { maskAccountNumber } from '~/utils/accounts'
 import { useDataStore } from '~/stores/data.store'
-import { useImportStore } from '~/stores/import.store'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
@@ -16,7 +15,6 @@ import { todayISO } from '~/utils/netWorth'
 
 const vaultStore = useVaultStore()
 const syncStore = useSyncStore()
-const importStore = useImportStore()
 const dataStore = useDataStore()
 const netWorthStore = useNetWorthStore()
 
@@ -44,10 +42,6 @@ const passphraseForm = ref({
 const passphraseError = ref<string | null>(null)
 const passphraseSuccess = ref<string | null>(null)
 const passphraseSaving = ref(false)
-const importAccountId = ref<string | null>(null)
-const importFile = ref<File | null>(null)
-const importErrors = ref<string[]>([])
-const importsVestwell = computed(() => dataStore.allAccounts.find((a) => a.id === importAccountId.value)?.bank === Bank.VESTWELL)
 
 const themeOptions = [Theme.LIGHT, Theme.DARK, Theme.SYSTEM]
 const currencyOptions = ['USD']
@@ -68,15 +62,8 @@ const displayPreferences = computed(() => {
   )
 })
 
-const importStatusLabel = computed(() => {
-  if (importStore.isSyncing) return 'Importing'
-  if (importStore.lastError) return 'Error'
-  if (vaultStore.payload?.lastSyncSummary) return 'Ready'
-  return 'Idle'
-})
-
-// The import list and the account list hide closed accounts like the account filters; the import choice resets when hidden.
-const { accounts: orderedAccounts, showClosed, closedCount } = useAccountFilter(importAccountId)
+// This page has no account choice of its own, so it leaves the one of Positions alone.
+const { accounts: orderedAccounts, showClosed, closedCount } = useAccountFilter(ref(null))
 
 const accountOptions = computed(() => {
   // A saved default that is now hidden stays in the list, so the menu does not go blank.
@@ -211,28 +198,6 @@ function exportValuationsCsv(): void {
   downloadTextFile(`ifolio-valuations-${todayISO()}.csv`, buildValuationsCsv(vaultStore.payload), 'text/csv')
 }
 
-function onImportFileChange(event: Event): void {
-  const target = event.target as HTMLInputElement
-  importFile.value = target.files?.[0] ?? null
-}
-
-async function importTransactions(): Promise<void> {
-  importErrors.value = []
-
-  if (!importAccountId.value) {
-    importErrors.value = ['Select an account for the import.']
-    return
-  }
-
-  if (!importFile.value) {
-    importErrors.value = ['Select a CSV file to import.']
-    return
-  }
-
-  const result = await importStore.importCsv(importFile.value, importAccountId.value)
-  importErrors.value = result.errors
-}
-
 function clearVaultData(): void {
   const shouldDelete = window.confirm('Delete all vault data from memory? This cannot be undone.')
   if (!shouldDelete) return
@@ -331,66 +296,12 @@ async function changePassphrase(): Promise<void> {
       <UButton label="Investments" to="/dashboard" color="neutral" variant="ghost" size="xs" />
     </div>
 
-    <!-- Transaction import section -->
+    <!-- Bank files section -->
     <section>
-      <h2 class="text-2xs mb-3 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Transaction import</h2>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Status</p>
-          <p class="text-sm font-[var(--font-mono)] font-semibold text-(--ui-text)">{{ importStatusLabel }}</p>
-        </div>
-        <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Last import</p>
-          <p class="text-sm font-[var(--font-mono)] font-semibold text-(--ui-text)">
-            {{ vaultStore.payload?.lastSyncSummary?.completedAt ? new Date(vaultStore.payload.lastSyncSummary.completedAt).toLocaleString() : 'Never' }}
-          </p>
-        </div>
-        <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Imported rows</p>
-          <p class="text-sm font-[var(--font-mono)] font-semibold text-(--ui-text)">{{ vaultStore.payload?.lastSyncSummary?.transactionsAdded ?? 0 }}</p>
-        </div>
-        <div class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
-          <p class="text-2xs tracking-wide text-(--ui-text-muted) uppercase">Deduplicated</p>
-          <p class="text-sm font-[var(--font-mono)] font-semibold text-(--ui-text)">{{ vaultStore.payload?.lastSyncSummary?.deduplicatedCount ?? 0 }}</p>
-        </div>
-      </div>
-      <div class="mt-3 grid gap-3 md:grid-cols-2">
-        <USelect
-          v-model="importAccountId"
-          :items="[{ label: 'Select account', value: null }, ...orderedAccounts.map((a) => ({ label: a.displayName, value: a.id }))]"
-          aria-label="Select account for import"
-          size="xs"
-          variant="outline"
-          color="neutral"
-        />
-        <!-- File input needs native <input> -- UInput doesn't support file type -->
-        <input
-          type="file"
-          accept=".csv,text/csv"
-          aria-label="Select CSV file to import"
-          :class="
-            'rounded-sm border border-(--ui-border) bg-(--ui-bg) px-3 py-2 text-xs ' +
-            'file:mr-3 file:rounded-sm file:border-0 file:bg-(--ui-bg-elevated) file:px-2 file:py-1 file:text-xs file:text-(--ui-text)'
-          "
-          @change="onImportFileChange"
-        />
-      </div>
-      <p v-if="importsVestwell" class="mt-3 text-xs text-(--ui-text-muted)">
-        A Vestwell file fills both of your Vestwell accounts: each row goes to the Traditional or the Roth 401(k) by its Funding Source. The whole file is
-        rejected if any column or row is wrong.
-      </p>
-      <div
-        v-if="importErrors.length > 0"
-        role="alert"
-        :class="
-          'mt-3 rounded-sm border ' +
-          'border-[var(--color-signal-red)]/30 bg-[var(--color-signal-red)]/10 px-3 py-2 text-xs font-[var(--font-mono)] text-[var(--color-signal-red)]'
-        "
-      >
-        {{ importErrors.join(' ') }}
-      </div>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <UButton label="Import CSV" size="xs" color="primary" :loading="importStore.isSyncing" @click="importTransactions" />
+      <h2 class="text-2xs mb-3 font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Bank files</h2>
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
+        <p class="min-w-0 text-xs text-(--ui-text-muted)">You add bank files on the Update page, beside the values that you type.</p>
+        <UButton label="Update balances" icon="i-lucide-refresh-cw" to="/net-worth/update" size="xs" color="neutral" variant="outline" />
       </div>
     </section>
 

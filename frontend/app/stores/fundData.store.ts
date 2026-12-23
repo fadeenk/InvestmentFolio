@@ -87,7 +87,7 @@ export const useFundDataStore = defineStore('fundData', () => {
 
       if (vault.fileHandle && summary.updated > 0) {
         // No click is near after the reads, so a file the browser will not write stays marked as changed: no download, and the handle stays.
-        await vault.saveVault({ downloadFallback: false }).catch(() => {})
+        await vault.saveVault({ background: true }).catch(() => {})
       }
       lastSummary.value = summary
       if (summary.failed.length > 0) lastError.value = `Could not read ${summary.failed.join(', ')}. The saved data stays in use.`

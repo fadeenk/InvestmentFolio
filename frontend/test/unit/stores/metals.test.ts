@@ -298,7 +298,7 @@ describe('metals store: saving', () => {
     const ok = await metals.refreshPrices(fakeFetch({ 'GC=F': [{ date: TODAY, close: 2060 }] }))
 
     expect(ok).toBe(false)
-    expect(saveVault).toHaveBeenCalledWith({ downloadFallback: false })
+    expect(saveVault).toHaveBeenCalledWith({ background: true })
     expect(metals.lastError).toContain('Could not save the file')
     expect(metals.state).toBe('error')
     // The prices stay in the file in memory.

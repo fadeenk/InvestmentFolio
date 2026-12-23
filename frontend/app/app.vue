@@ -127,6 +127,8 @@ function dismissBanner() {
             </div>
           </div>
 
+          <VaultFileNotice />
+
           <!-- Scrollable page content -->
           <!-- `relative`: absolute children (the `sr-only` table header labels) scroll and clip with this column.
                Without it they stick to the page and stretch it, and the browser adds a second scrollbar. -->

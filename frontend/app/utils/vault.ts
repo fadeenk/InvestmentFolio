@@ -80,6 +80,14 @@ export function buildVaultBuffer(salt: Uint8Array, iv: Uint8Array, ciphertext: A
   return buffer.buffer
 }
 
+/** Bytes before the ciphertext. */
+export const HEADER_BYTES = 54
+
+/** Tells one saved version of a file from another: the header holds the salt and the iv, and each save makes a new iv. */
+export function fileStamp(bytes: ArrayBuffer): string {
+  return Array.from(new Uint8Array(bytes.slice(0, HEADER_BYTES)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export interface ParsedVault {
   iterations: number
   salt: Uint8Array
@@ -98,7 +106,7 @@ export function parseVaultBuffer(buffer: ArrayBuffer): ParsedVault {
   const iterations = view.getUint32(5, false)
   const salt = bytes.slice(9, 9 + SALT_LENGTH)
   const iv = bytes.slice(42, 42 + IV_LENGTH)
-  const ciphertext = buffer.slice(54)
+  const ciphertext = buffer.slice(HEADER_BYTES)
 
   return { iterations, salt, iv, ciphertext }
 }

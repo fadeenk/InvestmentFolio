@@ -102,7 +102,7 @@ export const useMetalsStore = defineStore('metals', () => {
         })
         if (vault.fileHandle) {
           try {
-            await vault.saveVault({ downloadFallback: false })
+            await vault.saveVault({ background: true })
           } catch {
             failed.push('save')
           }

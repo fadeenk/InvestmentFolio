@@ -159,7 +159,7 @@ export const useMarketStore = defineStore('market', () => {
 
       if (vaultStore.fileHandle) {
         // No click is near after the price reads, so a file the browser will not write stays marked as changed: no download, and the handle stays.
-        await vaultStore.saveVault({ downloadFallback: false }).catch(() => {})
+        await vaultStore.saveVault({ background: true }).catch(() => {})
       }
 
       syncStatus.value = SyncStatus.SUCCESS

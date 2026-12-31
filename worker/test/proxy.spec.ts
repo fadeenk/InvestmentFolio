@@ -80,6 +80,25 @@ describe('coinbase pass-through', () => {
 		expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${JWT}`)
 	})
 
+	it.each(['789100', 'v1:2026-06-30T00:00:00.5Z|abc~', 'a&limit=1#?', 'x'.repeat(1024)])(
+		'sends the brokerage cursor %s as one encoded value, because Coinbase documents no format',
+		async (cursor) => {
+			const upstream = mockUpstream({ accounts: [] })
+
+			const res = await send(
+				post('/api/proxy/coinbase', { path: '/api/v3/brokerage/accounts', query: { limit: '250', cursor } }, { Authorization: `Bearer ${JWT}` }),
+			)
+
+			expect(res.status).toBe(200)
+			const url = new URL(urlOf(upstream.mock.calls[0][0]))
+			expect(url.origin + url.pathname).toBe('https://api.coinbase.com/api/v3/brokerage/accounts')
+			expect([...url.searchParams]).toEqual([
+				['limit', '250'],
+				['cursor', cursor],
+			])
+		},
+	)
+
 	it('passes an upstream error status through', async () => {
 		mockUpstream({ errors: [{ message: 'Unauthorized' }] }, 401)
 
@@ -127,7 +146,9 @@ describe('coinbase pass-through', () => {
 		['the v2 cursor on the v3 list', '/api/v3/brokerage/accounts', { starting_after: 'abc' }],
 		['an unknown key on the v3 list', '/api/v3/brokerage/accounts', { retail_portfolio_id: 'abc' }],
 		['the name of an object method', '/api/v3/brokerage/accounts', { constructor: 'abc' }],
-		['a v3 cursor with other characters', '/api/v3/brokerage/accounts', { cursor: 'a&limit=1' }],
+		['a v3 cursor with a line break', '/api/v3/brokerage/accounts', { cursor: 'a\r\nb' }],
+		['an empty v3 cursor', '/api/v3/brokerage/accounts', { cursor: '' }],
+		['a v3 cursor that is too long', '/api/v3/brokerage/accounts', { cursor: 'x'.repeat(1025) }],
 	])('refuses %s', async (_name, path, query) => {
 		const upstream = mockUpstream({})
 

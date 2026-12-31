@@ -316,7 +316,7 @@ Keys live only in the encrypted file (ADR 0002).
 
 ### 11.7 Coinbase
 
-The key is a Coinbase CDP key with "view" permission. The browser signs an ES256 JWT for each request (`sub` and `kid` = the key name, `iss` = `cdp`, `exp` = `nbf` + 120 seconds, `uri` = `GET api.coinbase.com<path>`) and posts it to the Worker. It reads `/v2/accounts` and `/v2/accounts/{id}/transactions`, newest first, 100 a page by cursor (`starting_after`). Paging an account stops at a page whose records are each already in the file or of a type that is never saved. The key may be a SEC1 `EC PRIVATE KEY` or a PKCS8 `PRIVATE KEY` in PEM form.
+The key is a Coinbase CDP key with "view" permission. The browser signs an ES256 JWT for each request (`sub` and `kid` = the key name, `iss` = `cdp`, `exp` = `nbf` + 120 seconds, `uri` = `GET api.coinbase.com<path>`) and posts it to the Worker. It reads `/v2/accounts` and `/v2/accounts/{id}/transactions`, newest first, 100 a page by cursor (`starting_after`), and `/api/v3/brokerage/accounts` for the cash (25.5). Paging an account stops at a page whose records are each already in the file or of a type that is never saved. The key may be a SEC1 `EC PRIVATE KEY` or a PKCS8 `PRIVATE KEY` in PEM form.
 
 | Coinbase type                                                                      | iFolio record                                                 |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -358,7 +358,7 @@ One connection is one address, read with Etherscan API v2 (`chainid`, `module=ac
 
 ### 11.9 Worker pass-through
 
-- `POST /api/proxy/coinbase`, body `{ path, query }`, header `Authorization: Bearer <jwt>`. Only these pass: the paths `/v2/accounts` and `/v2/accounts/<id>/transactions` with the query keys `limit` and `starting_after`, and the path `/api/v3/brokerage/accounts` with `limit` and `cursor`. The Worker sends a `GET` to Coinbase.
+- `POST /api/proxy/coinbase`, body `{ path, query }`, header `Authorization: Bearer <jwt>`. Only these pass: the paths `/v2/accounts` and `/v2/accounts/<id>/transactions` with the query keys `limit` and `starting_after`, and the path `/api/v3/brokerage/accounts` with `limit` and `cursor`. Coinbase documents no format for that cursor, so any text of 1 to 1024 printable characters passes, and the Worker encodes it. The Worker sends a `GET` to Coinbase.
 - `POST /api/proxy/etherscan`, body `{ chainid, module, action, address, startblock, endblock, page, offset, sort }`, header `X-Etherscan-Key`. Only the three actions and a well-formed address pass. The Worker adds the key to the Etherscan URL.
 - Both answer with the upstream status and body. The Worker keeps no key, token, request or response and logs none. CORS allows the extra header.
 - The JSON export on the Settings page leaves `exchangeConnections` out, and "Delete vault data" removes the keys with the rest, so a key never leaves the encrypted file.
@@ -1065,6 +1065,7 @@ Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold
 - A Sync reads the USD accounts in the answer of `GET /api/v3/brokerage/accounts`. The cash is `available_balance` plus `hold` of those accounts, rounded to cents after the sum. The Sync writes it as a reading of today, so it replaces an amount that the user typed.
 - `GET /v2/accounts` does not give the cash. The `balance` of its USD wallet leaves out the USD that open orders hold, so it is `0.00` when open buy orders hold all of it. The coins and their records still come from the v2 paths (11.7).
 - The answer has `accounts`, `has_next` and `cursor`, at most 250 accounts a page. A USD account has a `uuid`, the `type` `ACCOUNT_TYPE_FIAT`, the `currency` `USD`, and the money objects `available_balance` and `hold`. Each has a `value` (text, up to 15 decimals) and a `currency`. The key with "view" permission can read it.
+- Coinbase answers for the portfolio of the key only. The USD of another portfolio needs a second connection with a key of that portfolio.
 - The app reads an amount only when the account and its money are both in USD and the value is a plain number.
 - When this read fails, or its answer is not usable (no `hold`, a value that is not a number, a page that is missing), the saved cash stays and the records of the Sync still go in. The Sync does not show it as a failure. It never uses the v2 balance in its place. This also covers a new app with a Worker that does not know the path yet.
 - The day of the reading is the local day on which the Sync puts its answers in.

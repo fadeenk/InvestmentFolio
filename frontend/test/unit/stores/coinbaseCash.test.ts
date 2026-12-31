@@ -209,6 +209,20 @@ describe('the saved cash stays', () => {
     expect(account().cashBalance).toBe(900)
   })
 
+  it('when the second page of the cash fails', async () => {
+    const { sync, account } = open([TYPED])
+    const answer = fakeWorker(services({ pages: [[usd('75.25', 'a')], [usd('5', 'b')]] }))
+    let secondPages = 0
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (!String(init?.body).includes('"cursor":"page-1"')) return answer(input, init)
+      secondPages++
+      return new Response('{}', { status: 500 })
+    }
+    await sync.start({ delayMs: 0, retryDelayMs: 0, fetchImpl })
+    expect(secondPages).toBe(1)
+    expect(account().cashReadings).toEqual([TYPED])
+  })
+
   it('when Coinbase does not answer', async () => {
     const { account, run } = open([TYPED])
     await run(['fails'])

@@ -2,7 +2,7 @@ import { forwardToCoinbase, forwardToEtherscan } from '../services/proxy.service
 import { jsonError } from '../utils/http'
 
 const TOKEN_VALUE = /^[A-Za-z0-9_-]{1,64}$/
-const CURSOR_VALUE = /^[A-Za-z0-9_+/=-]{1,256}$/
+const OPAQUE_CURSOR = /^[\x21-\x7E]{1,1024}$/
 
 interface AllowedCoinbaseRead {
 	path: RegExp
@@ -21,7 +21,7 @@ const ALLOWED_COINBASE_READS: readonly AllowedCoinbaseRead[] = [
 		path: /^\/api\/v3\/brokerage\/accounts$/,
 		query: new Map([
 			['limit', TOKEN_VALUE],
-			['cursor', CURSOR_VALUE],
+			['cursor', OPAQUE_CURSOR],
 		]),
 	},
 ]

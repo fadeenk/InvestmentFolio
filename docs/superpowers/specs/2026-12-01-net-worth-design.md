@@ -1079,7 +1079,7 @@ Decision from Fadee (2026-12-30). A page that shows one year in percentages, saf
 ### 26.1 The page
 
 - The page is `/recap`, "Recap" in the menu, under "More" on a phone.
-- The year picker goes from the first year to the current one, newest first, and starts at the current one. The first year is the year of the day after the oldest data of the file: data from 2018-12-31 starts at 2019.
+- The year picker goes from the first year to the current one, newest first, and starts at the current one. The first year is the year of the day after the oldest data of the file: data from 2018-12-31 starts at 2019. It is never before 2019 (decision from Fadee). Records of an exchange can be older than all other data, and a growth from crypto alone to the whole Net worth says nothing.
 - From top to bottom: the year, its Net worth growth, and 3 charts:
   1. **Net worth growth by year**: one bar for each year of the picker. The chosen year is bright, the others are dim. A year below 0 is red and goes down from the baseline. Each bar has its percentage and its year. With many years the labels get smaller, and then they turn on their side.
   2. **During the year, since January 1**: a line in percent that ends in a dot with its percentage. The axis is the whole year, so the line of the current year stops at today. The line of a year below 0 is red.

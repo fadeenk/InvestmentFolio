@@ -43,6 +43,19 @@ describe('recapYears', () => {
     expect(recapYears(cashFile(['2026-03-01', 100]), TODAY)).toEqual([2026])
   })
 
+  it('starts at 2019 at the earliest, also when the crypto records are older than the rest of the file', () => {
+    const payload = file({
+      assets: [typed('bank', AssetKind.Cash), cryptoAccount('w1')],
+      valuations: [valuation('bank', 100, '2018-12-31')],
+      transactions: [cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 1, price: 50, date: '2017-07-09T12:00:00.000Z' })],
+    })
+    recalculateDerivedDataFromTransactions(payload, TODAY)
+    expect(payload.assets.flatMap((asset) => ('balanceHistory' in asset ? (asset.balanceHistory ?? []) : []))[0]!.date < '2018').toBe(true)
+    expect(recapYears(payload, TODAY)[0]).toBe(2019)
+    expect(buildRecap(payload, 2026, TODAY).years[0]!.year).toBe(2019)
+    expect(recapYears(cashFile(['2015-12-31', 100]), TODAY)[0]).toBe(2019)
+  })
+
   it('has the current year only in a file with no data, or with data of a later day', () => {
     expect(recapYears(file({}), TODAY)).toEqual([2026])
     expect(recapYears(cashFile(['2027-02-01', 100]), TODAY)).toEqual([2026])

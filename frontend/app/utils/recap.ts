@@ -30,6 +30,7 @@ export interface Recap {
   owned: RecapGroup[]
 }
 
+const FIRST_YEAR = 2019
 const FIRST_YEAR_WITH_CLASSES = yearOf(BALANCE_HISTORY_START)
 
 const TOTAL_GROUPS = [
@@ -62,7 +63,7 @@ function growth(start: number, end: number): number | null {
 export function recapYears(payload: VaultPayload, today: string): number[] {
   const last = yearOf(today)
   const oldest = earliestDataDate(payload)
-  const first = oldest === null ? last : Math.min(last, yearOf(addDays(oldest, 1)))
+  const first = oldest === null ? last : Math.min(last, Math.max(FIRST_YEAR, yearOf(addDays(oldest, 1))))
   return Array.from({ length: last - first + 1 }, (_, i) => first + i)
 }
 

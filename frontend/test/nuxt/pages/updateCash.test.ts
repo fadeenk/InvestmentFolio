@@ -135,6 +135,25 @@ describe('the group "Cash in accounts"', () => {
     expect(row(w, 'Sample exchange').text()).toContain(NOTE)
   })
 
+  it('follows records and readings that a Sync or an edit puts into the open file', async () => {
+    const { w, vault, account } = open([{ date: LONG_AGO, amount: 1000 }])
+    await clearButton(w, 'Sample broker').trigger('click')
+    await field(w, 'Sample exchange').setValue('50')
+    expect(row(w, 'Sample broker').text()).toContain('$300.00')
+    expect(bar(w)).toContain('-$650.00')
+
+    vault.mutatePayload((payload) => {
+      payload.transactions.push(deposit(25, LONG_AGO, { accountId: 'a' }))
+      account('w1').cashReadings = [{ date: day(1), amount: 20 }]
+      recalculateDerivedDataFromTransactions(payload)
+      generateBalanceHistories(payload)
+    })
+    await flushPromises()
+    expect(row(w, 'Sample broker').text()).toContain('$325.00')
+    expect(row(w, 'Sample exchange').text()).toContain('$20.00')
+    expect(bar(w)).toContain('-$645.00')
+  })
+
   it('has the date of the reading in the text of a phone too', () => {
     const { w } = open([{ date: day(2), amount: 2000 }])
     expect(row(w, 'Sample broker').find('td').text()).toContain(`(${useUiStore().formatDate(day(2))})`)

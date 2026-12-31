@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import RecapChart from '~/components/recap/RecapChart.vue'
 import RecapImage from '~/components/recap/RecapImage.vue'
 import RecapPage from '~/pages/recap.vue'
@@ -151,6 +151,32 @@ describe('recap page', () => {
     expect(page.text()).toContain('No percentage for this year')
     expect(page.text()).toContain('Nothing to show for this year')
     expect(page.html()).not.toMatch(/NaN|Infinity/)
+  })
+
+  it('follows an edit of the open file, a lock and another file', async () => {
+    const page = mountPage()
+    const vault = useVaultStore()
+    const growth = () => page.text().match(/[-+−]?[\d,]+%/)![0]
+    const before = growth()
+
+    vault.mutatePayload((payload) => payload.valuations.push(valuation('ZQACCOUNTID', 9_000_000, '2026-12-01')))
+    await nextTick()
+    const edited = growth()
+    expect(edited).not.toBe(before)
+
+    vault.mutatePayload((payload) => payload.valuations.push(valuation('ZQACCOUNTID', 1_000_000, '2021-12-31')))
+    await nextTick()
+    expect(picker(page).props('items')).toHaveLength(5)
+
+    vault.lockVault()
+    await nextTick()
+    expect(page.findAll('h3')).toHaveLength(0)
+
+    vault.payload = sample()
+    vault.status = VaultStatus.UNLOCKED
+    await nextTick()
+    expect(growth()).toBe(before)
+    expect(picker(page).props('items')).toHaveLength(2)
   })
 
   it('asks to unlock a locked file', () => {

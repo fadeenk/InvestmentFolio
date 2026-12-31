@@ -23,6 +23,10 @@ colors:
   chart-5: '#0d9488'
   chart-6: '#ea580c'
   chart-7: '#9333ea'
+  recap-bonds: '#991b1b'
+  recap-commodities: '#0e7490'
+  recap-crypto: '#a16207'
+  recap-private-companies: '#db2777'
 typography:
   headline:
     fontFamily: "'JetBrains Mono', monospace"
@@ -134,6 +138,7 @@ Omitted.
 ### Chart series
 
 - **Series ramp** (`--chart-0` … `--chart-7`): Eight hues shared by balances, allocation, and income charts, referenced as `var(--chart-N)` so they re-resolve on theme toggle with no JS. Light values are ledger depths (emerald, blue, amber, red, violet, teal, orange, purple); dark values are the neon terminal ramp. Interest overlays use `color-mix` 40% soft variants of the same slots.
+- **Recap groups** (`--recap-bonds`, `--recap-commodities`, `--recap-crypto`, `--recap-private-companies`): The Recap donut shows up to ten groups side by side, and the ramp has pairs that look alike there. These four replace the ramp in that donut only. Light: deep red (#991b1b), cyan (#0e7490), ochre (#a16207), pink (#db2777). Dark: (#ff5252), (#64ffda), (#fef08a), (#f472b6).
 
 ### Named Rules
 

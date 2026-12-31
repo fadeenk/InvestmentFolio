@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { formatGrowth } from '~/utils/recap'
 import type { Recap } from '~/utils/recap'
-import { layoutGrowth, layoutLine, layoutOwned, recapTitles } from '~/utils/recapCharts'
+import { layoutLine, layoutOwned, layoutWorth, recapTitles } from '~/utils/recapCharts'
 import type { RecapPart } from '~/utils/recapCharts'
 
 const props = defineProps<{ recap: Recap; part: RecapPart | 'all' }>()
@@ -21,14 +21,14 @@ const isFull = computed(() => props.part === 'all')
 const titles = computed(() => recapTitles(props.recap))
 const charts = computed(() => {
   const inner = WIDTH - 2 * PAD
-  const growth = layoutGrowth(props.recap.years, props.recap.year, inner, isFull.value ? 166 : 240)
+  const worth = layoutWorth(props.recap.years, props.recap.year, inner, isFull.value ? 166 : 240)
   const year = layoutLine(props.recap, inner, isFull.value ? 108 : 200)
-  const used = PAD + HEADER + 3 * TITLE + 2 * SECTION_GAP + growth.height + year.height + PAD
-  return { growth, year, owned: layoutOwned(props.recap.owned, inner, isFull.value ? FULL_HEIGHT - used : undefined) }
+  const used = PAD + HEADER + 3 * TITLE + 2 * SECTION_GAP + worth.height + year.height + PAD
+  return { worth, year, owned: layoutOwned(props.recap.owned, inner, isFull.value ? FULL_HEIGHT - used : undefined) }
 })
 
 const sections = computed(() => {
-  const parts: RecapPart[] = props.part === 'all' ? ['growth', 'year', 'owned'] : [props.part]
+  const parts: RecapPart[] = props.part === 'all' ? ['worth', 'year', 'owned'] : [props.part]
   let y = PAD + (isFull.value ? HEADER : 0)
   return parts.map((part) => {
     const section = { part, y, title: titles.value[part] }
@@ -50,7 +50,7 @@ const height = computed(() => (props.part === 'all' ? FULL_HEIGHT : Math.ceil(2 
     <g v-for="section in sections" :key="section.part" :transform="`translate(${PAD} ${section.y})`">
       <text x="0" y="12" font-size="14" class="font-sans font-semibold" fill="var(--ui-text)">{{ section.title }}</text>
       <g :transform="`translate(0 ${TITLE})`">
-        <RecapGrowth v-if="section.part === 'growth'" :layout="charts.growth" />
+        <RecapWorth v-if="section.part === 'worth'" :layout="charts.worth" />
         <RecapLine v-else-if="section.part === 'year'" :layout="charts.year" />
         <RecapOwned v-else :layout="charts.owned" />
       </g>

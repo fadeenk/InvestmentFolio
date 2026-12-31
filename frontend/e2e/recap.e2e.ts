@@ -11,7 +11,7 @@ import { PRIVATE_NAMES, amountsOf, recapVault } from './recapVault'
 import { openVault, vaultFile } from './vault'
 
 const TODAY = '2026-12-30'
-const TITLES = ['Net worth growth by year', 'During 2026, since January 1', 'What I own, on December 30, 2026']
+const TITLES = ['Net worth by year, and the change from the year before', 'During 2026, since January 1', 'What I own, on December 30, 2026']
 const PHONE = { width: 360, height: 740 }
 
 const recap = (page: Page): Locator => page.getByTestId('recap')
@@ -97,7 +97,6 @@ test.describe('the page', () => {
         await expect(recap(page).getByTestId('recap-growth')).toHaveText(/^\s*Net worth growth \+\d+%\s*$/)
         await expect(recap(page).getByRole('heading', { level: 3 })).toHaveText(TITLES)
         await expect(recap(page).getByTestId('recap-bar')).toHaveText([
-          /\+12%\s*2019/,
           /\+21%\s*2020/,
           /\+34%\s*2021/,
           /−8%\s*2022/,
@@ -121,6 +120,13 @@ test.describe('the page', () => {
     await expect(recap(page).getByRole('heading', { level: 3 }).last()).toHaveText('What I own, at the end of 2026')
     await expect(recap(page).locator('[data-group="us-stocks"]')).toBeVisible()
     await choose(page, 2024)
+    await expect(recap(page).getByTestId('recap-bar')).toHaveText([/2019/, /2020/, /2021/, /2022/, /2023/, /2024/])
+    const heights = await recap(page)
+      .getByTestId('recap-bar')
+      .locator('path')
+      .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().height))
+    const worths = [224_127, 271_193, 363_399, 334_327, 397_849, 457_527]
+    heights.forEach((height, i) => expect(height / heights.at(-1)!).toBeCloseTo(worths[i]! / worths.at(-1)!, 1))
     await expect(recap(page).locator('[data-group="investments"]')).toContainText('44%')
     await expect(recap(page).locator('[data-group="us-stocks"]')).toHaveCount(0)
   })
@@ -135,11 +141,11 @@ test.describe('the page', () => {
     await page.keyboard.press('Enter')
     await expect(recap(page).getByRole('heading', { level: 2 })).toHaveText('2025')
 
-    await chart(page, 'Net worth growth by year').focus()
+    await chart(page, TITLES[0]!).focus()
     await page.keyboard.press('Home')
-    await expect(box(page)).toHaveText(/\+12%\s*2019/)
+    await expect(box(page)).toHaveText(/\+12%\s*2019 against 2018/)
     await page.keyboard.press('ArrowRight')
-    await expect(box(page)).toHaveText(/\+21%\s*2020/)
+    await expect(box(page)).toHaveText(/\+21%\s*2020 against 2019/)
     await page.keyboard.press('Escape')
     await expect(box(page)).toHaveCount(0)
   })
@@ -147,7 +153,7 @@ test.describe('the page', () => {
   test('the pointer reads a year, a week and a group', async ({ page }) => {
     await openRecap(page)
     await recap(page).locator('[data-year="2022"] path').hover()
-    await expect(box(page)).toHaveText(/−8%\s*2022/)
+    await expect(box(page)).toHaveText(/−8%\s*2022 against 2021/)
     await chart(page, TITLES[1]!).hover({ position: { x: 1, y: 40 } })
     await expect(box(page)).toHaveText(/0%\s*December 31/)
     await recap(page).locator('[data-group="cash"] text').first().hover()
@@ -163,7 +169,7 @@ test.describe('on a phone', () => {
   test('a tap reads each chart inside the screen, and a tap outside closes it', async ({ page }) => {
     await openRecap(page)
     for (const [title, target] of [
-      [TITLES[0]!, '[data-year="2019"] path'],
+      [TITLES[0]!, '[data-year="2020"] path'],
       [TITLES[0]!, '[data-year="2026"] path'],
       [TITLES[2]!, '[data-group="real-estate"] rect'],
     ] as const) {
@@ -206,7 +212,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     const files = [
       { button: 'Save image', name: 'ifolio-recap-2026.png', height: 1350, colors: [css.gain, css.cash, css.us] },
-      { button: `Save an image of this chart: ${TITLES[0]}`, name: 'ifolio-recap-2026-growth.png', height: 652, colors: [css.gain] },
+      { button: `Save an image of this chart: ${TITLES[0]}`, name: 'ifolio-recap-2026-net-worth.png', height: 652, colors: [css.gain] },
       { button: `Save an image of this chart: ${TITLES[1]}`, name: 'ifolio-recap-2026-year.png', height: 572, colors: [css.gain] },
       { button: `Save an image of this chart: ${TITLES[2]}`, name: 'ifolio-recap-2026-owned.png', height: null, colors: [css.cash, css.us] },
     ]
@@ -219,7 +225,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(image.background).toBe(css.surface)
       for (const color of [css.text, ...colors]) expect(image.colors[color], `${name} has ${color}`).toBeGreaterThan(200)
     }
-    await expect(recap(page).getByTestId('recap-bar')).toHaveCount(8)
+    await expect(recap(page).getByTestId('recap-bar')).toHaveCount(7)
     expect(asked).toEqual([])
   })
 }

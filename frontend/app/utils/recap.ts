@@ -1,6 +1,7 @@
 import { AssetKind } from '@/types/enums'
-import type { VaultPayload } from '@/types/vault'
-import { buildBreakdowns } from '@/utils/allocation'
+import type { Asset, VaultPayload } from '@/types/vault'
+import { buildBreakdowns, wholeAssetClass } from '@/utils/allocation'
+import { CLASS_LABELS } from '@/utils/fundTables'
 import { holdingsOn } from '@/utils/holdingsOn'
 import { addDays, buildNetWorth, buildValuationIndex, earliestDataDate, totalsOn } from '@/utils/netWorth'
 import { BALANCE_HISTORY_START } from '@/utils/stockBalances'
@@ -8,6 +9,7 @@ import { BALANCE_HISTORY_START } from '@/utils/stockBalances'
 export interface RecapYear {
   year: number
   growthPct: number | null
+  height: number
 }
 
 export interface RecapPoint {
@@ -31,22 +33,8 @@ export interface Recap {
 }
 
 const FIRST_YEAR = 2019
+const YEARS_BEFORE = 6
 const FIRST_YEAR_WITH_CLASSES = yearOf(BALANCE_HISTORY_START)
-
-const TOTAL_GROUPS = [
-  { key: 'investments', label: 'Investments' },
-  { key: 'cash', label: 'Cash' },
-  { key: 'crypto', label: 'Crypto' },
-  { key: 'real-estate', label: 'Real estate' },
-  { key: 'other', label: 'Other' },
-]
-
-const GROUP_BY_KIND: Partial<Record<AssetKind, string>> = {
-  [AssetKind.Investment]: 'investments',
-  [AssetKind.Cash]: 'cash',
-  [AssetKind.Crypto]: 'crypto',
-  [AssetKind.Property]: 'real-estate',
-}
 
 function yearOf(date: string): number {
   return Number(date.slice(0, 4))
@@ -73,18 +61,24 @@ function weeksOf(year: number, endsOn: string): string[] {
   return [...days, endsOn]
 }
 
+function groupOf(asset: Asset): Omit<RecapGroup, 'pct'> {
+  if (asset.kind === AssetKind.Investment) return { key: 'investments', label: 'Investments' }
+  const key = wholeAssetClass(asset)
+  return { key, label: CLASS_LABELS[key] }
+}
+
 function ownedByKind(payload: VaultPayload, date: string, today: string): RecapGroup[] {
-  const amounts = new Map<string, number>()
+  const groups = new Map<string, { label: string; amount: number }>()
   let total = 0
   for (const line of buildNetWorth(payload, date, today).assets) {
     const equity = Math.max(0, line.equity ?? line.counted)
     if (line.belowTotal || equity === 0) continue
-    const key = GROUP_BY_KIND[line.asset.kind] ?? 'other'
-    amounts.set(key, (amounts.get(key) ?? 0) + equity)
+    const { key, label } = groupOf(line.asset)
+    groups.set(key, { label, amount: (groups.get(key)?.amount ?? 0) + equity })
     total += equity
   }
-  return TOTAL_GROUPS.filter(({ key }) => amounts.has(key))
-    .map((group) => ({ ...group, pct: (amounts.get(group.key)! / total) * 100 }))
+  return [...groups]
+    .map(([key, { label, amount }]) => ({ key, label, pct: (amount / total) * 100 }))
     .sort((a, b) => Number(a.key === 'other') - Number(b.key === 'other') || b.pct - a.pct)
 }
 
@@ -100,9 +94,13 @@ export function buildRecap(payload: VaultPayload, year: number, today: string): 
   const worthOn = (date: string): number => totalsOn(payload, index, date, today).netWorth
   const endOf = (of: number): string => (lastDayOf(of) < today ? lastDayOf(of) : today)
 
-  const years = recapYears(payload, today).map((of) => {
-    const pct = growth(worthOn(lastDayOf(of - 1)), worthOn(endOf(of)))
-    return { year: of, growthPct: pct === null ? null : Math.round(pct) + 0 }
+  const ends = recapYears(payload, today)
+    .filter((of) => of <= year && of >= year - YEARS_BEFORE)
+    .map((of) => ({ of, worth: worthOn(endOf(of)) }))
+  const tallest = Math.max(...ends.map(({ worth }) => Math.abs(worth)))
+  const years = ends.map(({ of, worth }) => {
+    const pct = growth(worthOn(lastDayOf(of - 1)), worth)
+    return { year: of, growthPct: pct === null ? null : Math.round(pct) + 0, height: tallest > 0 ? worth / tallest : 0 }
   })
   const endsOn = endOf(year)
   const start = worthOn(lastDayOf(year - 1))
@@ -110,7 +108,7 @@ export function buildRecap(payload: VaultPayload, year: number, today: string): 
   return {
     year,
     endsOn,
-    growthPct: years.find((of) => of.year === year)?.growthPct ?? null,
+    growthPct: years.at(-1)?.growthPct ?? null,
     years,
     line: start > 0 ? weeksOf(year, endsOn).map((date) => ({ date, pct: growth(start, worthOn(date))! })) : [],
     owned: year < FIRST_YEAR_WITH_CLASSES ? ownedByKind(payload, endsOn, today) : ownedByClass(payload, endsOn, today),

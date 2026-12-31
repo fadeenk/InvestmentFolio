@@ -1081,27 +1081,29 @@ Decision from Fadee (2026-12-30). A page that shows one year in percentages, saf
 - The page is `/recap`, "Recap" in the menu, under "More" on a phone.
 - The year picker goes from the first year to the current one, newest first, and starts at the current one. The first year is the year of the day after the oldest data of the file: data from 2018-12-31 starts at 2019. It is never before 2019 (decision from Fadee). Records of an exchange can be older than all other data, and a growth from crypto alone to the whole Net worth says nothing.
 - From top to bottom: the year, its Net worth growth, and 3 charts:
-  1. **Net worth growth by year**: one bar for each year of the picker. The chosen year is bright, the others are dim. A year below 0 is red and goes down from the baseline. Each bar has its percentage and its year. With many years the labels get smaller, and then they turn on their side.
+  1. **Net worth by year, and the change from the year before** (decision from Fadee): the bars of the chosen year and the six years before it, as far back as the picker goes. 2026 has 2020 to 2026, and 2022 has 2019 to 2022. The height of a bar is the Net worth at the end of that year, from a baseline of 0. The label on the bar is the change from the end of the year before. There is no value axis, so the heights show only how the years compare. The chosen year is bright, the others are dim. A Net worth below 0 is red and goes down from the baseline, with its label under it. A year with a lower Net worth than the year before is not red: its label has the minus sign. In a narrow chart the labels get smaller, and then they turn on their side.
   2. **During the year, since January 1**: a line in percent that ends in a dot with its percentage. The axis is the whole year, so the line of the current year stops at today. The line of a year below 0 is red.
   3. **What I own**: a donut and a list with a percentage for each group. The title of the current year has the date ("What I own, on December 30, 2026"), because an image outlives the day. The title of a past year is "What I own, at the end of 2025".
-- A pointer, a tap or the arrow keys read one year, week or group in a small box. A screen reader gets each chart as a list: each year, the last week of each month, and each group.
+- A pointer, a tap or the arrow keys read one year, week or group in a small box. The box of a year names both years ("2024 against 2023"). A screen reader gets each chart as a list: each year, the last week of each month, and each group. The sentence of a year has the change, and the height of its bar as a part of the tallest one.
 
 ### 26.2 The numbers
 
 - **Net worth growth** of a year is the Net worth at the end of the year against the Net worth on December 31 of the year before. The end of the current year is today. It includes the money that the user saved.
-- A year that starts with a Net worth of 0 or less, or with no data, has no percentage. It keeps its place, with a dash.
+- A year that starts with a Net worth of 0 or less, or with no data, has no percentage. It keeps its bar, with a dash.
+- The oldest bar has a percentage when the file knows the end of the year before it, also when that year has no bar.
 - The line starts at 0% on December 31 of the year before, and its last point is the growth of the year. It has a point each 7 days from that December 31. The balance history of a crypto account keeps the same days after its first December 31, so the line of a past year does not change when the history drops its daily points.
-- Every percentage is a whole number, rounded one time from the exact value, so the end of the line and the bar of the year agree. A group above 0% and below 1% shows "<1%".
+- Every percentage is a whole number, rounded one time from the exact value, so the end of the line and the label of the year agree. A group above 0% and below 1% shows "<1%".
 - **What I own** counts the equity of each Asset in the total: its value × Share, minus its linked Debts. An Asset with less than 0 left counts as 0. A Debt with no linked Asset is not in it. Homes, cars and jewelry count, also when they are not Investable assets.
-- From 2026 on, the groups are the asset classes of section 7. Before 2026 the file has totals and no Positions, so the groups are investments, cash, crypto, real estate and other.
+- From 2026 on, the groups are the asset classes of section 7. Before 2026 the file has totals and no Positions, so all investment accounts are one group, Investments. Every other Asset is in the class of its kind, the same one as from 2026 on: a private investment is in Private companies, and precious metals that are investable are in Commodities. Other has vehicles, money lent out, unvested stock and precious metals that are not investable (jewelry).
 - For a past year, the Positions on December 31 are calculated from the records and the saved closes (ADR 0001). The value of each account on that day is the one that Net worth uses. The mix of a fund comes from its newest fund data. A holding with no close follows the price rule of 21.5.
 - A group has the same color in every year. Other and Not classified are gray. Investments (before 2026) has the color of US stocks, because no year has both.
+- The chart series of the app has pairs that look alike in one donut, such as its two purples. So bonds, commodities, crypto and private companies have their own colors here (`--recap-*` in `main.css`). The distance between two groups is at least 12 in both themes (OKLab × 100), and `recapCharts.test.ts` measures all 45 pairs. This is for normal color vision. Some pairs stay close for a color-blind reader, who has the list: it has the order of the donut, clockwise from the top, with a name and a percentage for each group.
 - An account before 2026 is in one group with its whole value: the cash of a crypto account counts as crypto there.
 
 ### 26.3 Nothing private
 
 - The page, its tooltips, the text for screen readers, the images and their file names hold percentages, years, dates and the names of the groups. They hold no amount and no name of an account, an Asset, a bank or an Owner.
-- The data of the page has no place for an amount: `utils/recap.ts` returns percentages only.
+- The data of the page has no place for an amount: `utils/recap.ts` returns percentages, and the height of a bar as a part of the tallest one.
 - While the Recap is open, the Sync status in the top strip names no Source. It says "Updating" or "Some values are not up to date". Its panel closes when the user comes to the page. The panel keeps its details when the user opens it there.
 
 ### 26.4 Images
@@ -1110,5 +1112,5 @@ Decision from Fadee (2026-12-30). A page that shows one year in percentages, saf
 - An image has the same charts, fonts and theme as the page. `components/recap/RecapImage.vue` puts the SVG charts of the page in one SVG, 540 wide, outside the screen. `utils/recapImage.ts` draws it on a canvas at 2 times that size, so a chart image is 1080 wide too. It copies the calculated style of each element, because a canvas does not know the CSS variables.
 - The canvas uses the web fonts of the page after `document.fonts.load`. Ask for the first family only: the list also has fallback fonts of the system, and one that is not installed makes the whole load fail.
 - The canvas draws `g`, `path`, `rect`, `circle`, `line` and one-line `text` only. Another element in a Recap chart shows on the page and is missing in the image.
-- The file names are `ifolio-recap-2026.png`, `ifolio-recap-2026-growth.png`, `ifolio-recap-2026-year.png` and `ifolio-recap-2026-owned.png`.
+- The file names are `ifolio-recap-2026.png`, `ifolio-recap-2026-net-worth.png`, `ifolio-recap-2026-year.png` and `ifolio-recap-2026-owned.png`.
 - The browser draws the image. Nothing leaves the device.

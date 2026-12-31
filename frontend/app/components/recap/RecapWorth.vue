@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { GrowthLayout } from '~/utils/recapCharts'
+import type { WorthLayout } from '~/utils/recapCharts'
 
-withDefaults(defineProps<{ layout: GrowthLayout; active?: number }>(), { active: -1 })
+withDefaults(defineProps<{ layout: WorthLayout; active?: number }>(), { active: -1 })
 
 const DIM = 0.45
 const turned = (isRotated: boolean, x: number, y: number, size: number) => (isRotated ? `translate(${x + size * 0.35} ${y}) rotate(-90)` : undefined)

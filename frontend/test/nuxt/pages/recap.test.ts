@@ -93,24 +93,26 @@ describe('recap page', () => {
     ])
     expect(page.get('h2').text()).toBe('2026')
     expect(page.get('[data-testid="recap-growth"]').text()).toBe('Net worth growth −18%')
-    expect(titles(page)).toEqual(['Net worth growth by year', 'During 2026, since January 1', 'What I own, on December 30, 2026'])
+    expect(titles(page)).toEqual(['Net worth by year, and the change from the year before', 'During 2026, since January 1', 'What I own, on December 30, 2026'])
   })
 
   it('shows the chosen year, bright among the others', async () => {
     const page = mountPage()
+    const opacity = (year: number) => page.get(`[data-year="${year}"] path`).attributes('opacity')
+    expect(Number(opacity(2026))).toBe(1)
+    expect(Number(opacity(2025))).toBeLessThan(1)
     await picker(page).vm.$emit('update:modelValue', 2025)
     expect(page.get('h2').text()).toBe('2025')
     expect(titles(page).at(-1)).toBe('What I own, at the end of 2025')
-    const opacity = (year: number) => page.get(`[data-year="${year}"] path`).attributes('opacity')
     expect(Number(opacity(2025))).toBe(1)
-    expect(Number(opacity(2026))).toBeLessThan(1)
+    expect(page.find('[data-year="2026"]').exists()).toBe(false)
   })
 
   it('has the charts as text for a screen reader', () => {
     const lists = mountPage()
       .findAll('ul.sr-only')
       .map((list) => list.findAll('li').map((item) => item.text()))
-    expect(lists[0]).toEqual(['2025: +97%', '2026: −18%'])
+    expect(lists[0]).toEqual(['2025: +97% against 2024, Net worth at 100% of the tallest bar', '2026: −18% against 2025, Net worth at 82% of the tallest bar'])
     expect(lists[1]).toHaveLength(12)
     expect(lists[2]).toEqual(['Real estate: 60%', 'Not classified: 40%'])
   })
@@ -129,7 +131,7 @@ describe('recap page', () => {
           expect(page.html()).not.toMatch(PRIVATE)
           read.add(chart.get('[data-testid="recap-box"]').text())
         }
-        expect(read.size).toBeGreaterThan(1)
+        expect(read.size).toBeGreaterThanOrEqual(plot.findAll('[data-testid="recap-bar"]').length || 2)
         await plot.trigger('keydown', { key: 'Escape' })
         expect(chart.find('[data-testid="recap-box"]').exists()).toBe(false)
       }
@@ -138,7 +140,7 @@ describe('recap page', () => {
 
   it('draws images with no amount and no name', () => {
     const recap = buildRecap(sample(), 2026, '2026-12-30')
-    for (const part of ['all', 'growth', 'year', 'owned'] as const) {
+    for (const part of ['all', 'worth', 'year', 'owned'] as const) {
       const html = mount(RecapImage, { props: { recap, part } }).html()
       expect(html).toContain('%')
       expect(html).not.toMatch(PRIVATE)

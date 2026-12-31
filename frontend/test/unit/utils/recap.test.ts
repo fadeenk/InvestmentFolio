@@ -52,7 +52,7 @@ describe('recapYears', () => {
     recalculateDerivedDataFromTransactions(payload, TODAY)
     expect(payload.assets.flatMap((asset) => ('balanceHistory' in asset ? (asset.balanceHistory ?? []) : []))[0]!.date < '2018').toBe(true)
     expect(recapYears(payload, TODAY)[0]).toBe(2019)
-    expect(buildRecap(payload, 2026, TODAY).years[0]!.year).toBe(2019)
+    expect(buildRecap(payload, 2022, TODAY).years[0]!.year).toBe(2019)
     expect(recapYears(cashFile(['2015-12-31', 100]), TODAY)[0]).toBe(2019)
   })
 
@@ -66,9 +66,8 @@ describe('recapYears', () => {
 describe('Net worth growth', () => {
   it('compares the end of a year with the end of the year before, and the current year with today', () => {
     const payload = cashFile(['2023-12-31', 1000], ['2024-12-31', 1130], ['2025-06-01', 1500], ['2025-12-31', 1039.6], ['2026-12-29', 1143.56])
-    const recap = buildRecap(payload, 2024, TODAY)
-    expect(recap.growthPct).toBe(13)
-    expect(recap.years).toEqual([
+    expect(buildRecap(payload, 2024, TODAY).growthPct).toBe(13)
+    expect(buildRecap(payload, 2026, TODAY).years).toMatchObject([
       { year: 2024, growthPct: 13 },
       { year: 2025, growthPct: -8 },
       { year: 2026, growthPct: 10 },
@@ -87,9 +86,10 @@ describe('Net worth growth', () => {
     const recap = buildRecap(file({ assets: [typed('bank', AssetKind.Cash)], debts: [debt('loan')], valuations }), 2025, TODAY)
     expect(recap.growthPct).toBeNull()
     expect(recap.line).toEqual([])
-    expect(recap.years).toEqual([
-      { year: 2025, growthPct: null },
-      { year: 2026, growthPct: 33 },
+    expect(recap.years).toEqual([{ year: 2025, growthPct: null, height: 1 }])
+    expect(buildRecap(file({ assets: [typed('bank', AssetKind.Cash)], debts: [debt('loan')], valuations }), 2026, TODAY).years).toEqual([
+      { year: 2025, growthPct: null, height: 0.75 },
+      { year: 2026, growthPct: 33, height: 1 },
     ])
     expect(JSON.stringify(recap)).not.toMatch(/Infinity|NaN/)
   })
@@ -128,10 +128,62 @@ describe('Net worth growth', () => {
   })
 })
 
+describe('the bars', () => {
+  const worths: Array<[string, number]> = Array.from({ length: 9 }, (_, i) => [`${2018 + i}-12-31`, 100 * (i + 1)])
+  const yearsOf = (recap: Recap) => recap.years.map(({ year }) => year)
+
+  it.each([
+    [2026, '2026-12-31', [2020, 2021, 2022, 2023, 2024, 2025, 2026]],
+    [2027, '2027-03-01', [2021, 2022, 2023, 2024, 2025, 2026, 2027]],
+    [2025, '2026-12-31', [2019, 2020, 2021, 2022, 2023, 2024, 2025]],
+    [2022, '2026-12-31', [2019, 2020, 2021, 2022]],
+    [2019, '2026-12-31', [2019]],
+  ])('has the year %d and the six years before it, as far back as the history goes', (year, today, shown) => {
+    expect(yearsOf(buildRecap(cashFile(...worths), year, today))).toEqual(shown)
+    expect(recapYears(cashFile(...worths), today)[0]).toBe(2019)
+  })
+
+  it('has the Net worth at the end of each year as a part of the tallest bar, and the change from the year before', () => {
+    const payload = cashFile(['2018-12-31', 100], ['2019-12-31', 200], ['2020-12-31', 800], ['2021-12-31', 400], ['2022-06-01', 500])
+    expect(buildRecap(payload, 2022, '2022-07-01').years).toEqual([
+      { year: 2019, growthPct: 100, height: 0.25 },
+      { year: 2020, growthPct: 300, height: 1 },
+      { year: 2021, growthPct: -50, height: 0.5 },
+      { year: 2022, growthPct: 25, height: 0.625 },
+    ])
+  })
+
+  it('compares the oldest bar with the year before it, also when that year has no bar', () => {
+    expect(buildRecap(cashFile(...worths), 2026, '2026-12-31').years[0]).toMatchObject({ year: 2020, growthPct: 50 })
+  })
+
+  it('has no percentage for a first year with no year before it, and keeps its bar', () => {
+    const payload = cashFile(['2024-06-01', 500], ['2025-12-31', 1000], ['2026-12-30', 1000])
+    expect(buildRecap(payload, 2026, TODAY).years[0]).toEqual({ year: 2024, growthPct: null, height: 0.5 })
+  })
+
+  it('goes below 0 with the Net worth, also when it is the largest of all', () => {
+    const payload = file({
+      assets: [typed('bank', AssetKind.Cash)],
+      debts: [debt('loan')],
+      valuations: [
+        valuation('bank', 1000, '2023-12-31'),
+        valuation('loan', 0, '2023-12-31'),
+        valuation('loan', 3000, '2024-12-31'),
+        valuation('loan', 500, '2025-12-31'),
+      ],
+    })
+    expect(buildRecap(payload, 2025, TODAY).years).toEqual([
+      { year: 2024, growthPct: -300, height: -1 },
+      { year: 2025, growthPct: null, height: 0.25 },
+    ])
+  })
+})
+
 describe('What I own', () => {
   const YEAR_BEFORE = '2025-06-01'
 
-  it('has 5 groups before 2026, with Other last', () => {
+  it('has investments and the asset classes of each kind before 2026, with Other last', () => {
     const payload = file({
       assets: [
         typed('broker', AssetKind.Investment),
@@ -140,25 +192,47 @@ describe('What I own', () => {
         house(),
         otherAsset({ id: 'car', displayName: 'Sample car', kind: AssetKind.Vehicle }),
         otherAsset({ id: 'firm', displayName: 'Sample firm', kind: AssetKind.PrivateInvestment }),
+        otherAsset({ id: 'gold', displayName: 'Sample gold', kind: AssetKind.PreciousMetals, investable: true }),
+        otherAsset({ id: 'ring', displayName: 'Sample ring', kind: AssetKind.PreciousMetals, investable: false }),
+        otherAsset({ id: 'grant', displayName: 'Sample grant', kind: AssetKind.UnvestedStock }),
         otherAsset({ id: 'lent', displayName: 'Sample friend', kind: AssetKind.LentOut }),
       ],
       valuations: [
-        valuation('broker', 300, YEAR_BEFORE),
-        valuation('bank', 100, YEAR_BEFORE),
+        valuation('broker', 270, YEAR_BEFORE),
+        valuation('bank', 90, YEAR_BEFORE),
         valuation('wallet', 50, YEAR_BEFORE),
         valuation('house', 400, YEAR_BEFORE),
-        valuation('car', 100, YEAR_BEFORE),
-        valuation('firm', 50, YEAR_BEFORE),
+        valuation('car', 60, YEAR_BEFORE),
+        valuation('firm', 80, YEAR_BEFORE),
+        valuation('gold', 30, YEAR_BEFORE),
+        valuation('ring', 20, YEAR_BEFORE),
+        valuation('grant', 9000, YEAR_BEFORE),
         valuation('lent', 9000, YEAR_BEFORE),
       ],
     })
     expect(buildRecap(payload, 2025, TODAY).owned).toEqual([
       { key: 'real-estate', label: 'Real estate', pct: 40 },
-      { key: 'investments', label: 'Investments', pct: 30 },
-      { key: 'cash', label: 'Cash', pct: 10 },
+      { key: 'investments', label: 'Investments', pct: 27 },
+      { key: 'cash', label: 'Cash', pct: 9 },
+      { key: 'private-companies', label: 'Private companies', pct: 8 },
       { key: 'crypto', label: 'Crypto', pct: 5 },
-      { key: 'other', label: 'Other', pct: 15 },
+      { key: 'commodities', label: 'Commodities', pct: 3 },
+      { key: 'other', label: 'Other', pct: 8 },
     ])
+  })
+
+  it('puts an Asset that is not an investment account in the same group before and after 2026', () => {
+    const kinds = [AssetKind.Cash, AssetKind.Crypto, AssetKind.Property, AssetKind.Vehicle, AssetKind.PrivateInvestment, AssetKind.PreciousMetals]
+    for (const kind of kinds) {
+      for (const investable of [true, false]) {
+        const isAccount = kind === AssetKind.Cash || kind === AssetKind.Crypto
+        const asset = isAccount ? typed('one', kind, { investable }) : otherAsset({ id: 'one', displayName: 'Sample one', kind, investable })
+        const payload = file({ assets: [asset], valuations: [valuation('one', 100, YEAR_BEFORE)] })
+        const [before, after] = [2025, 2026].map((year) => buildRecap(payload, year, TODAY).owned)
+        expect(before).toEqual(after)
+        expect(before).toHaveLength(1)
+      }
+    }
   })
 
   it.each([
@@ -201,7 +275,7 @@ describe('What I own', () => {
       year: 2026,
       endsOn: TODAY,
       growthPct: null,
-      years: [{ year: 2026, growthPct: null }],
+      years: [{ year: 2026, growthPct: null, height: 0 }],
       line: [],
       owned: [],
     })
@@ -327,7 +401,7 @@ describe('the words of a percentage', () => {
 })
 
 describe('privacy', () => {
-  it('returns percentages, years, dates and group names only', () => {
+  it('returns percentages, parts of the tallest bar, years, dates and group names only', () => {
     const payload = file({
       owners: [{ id: 'o1', name: 'OWNERNAME' }],
       assets: [
@@ -344,7 +418,10 @@ describe('privacy', () => {
     for (const year of recapYears(payload, TODAY)) {
       const recap = buildRecap(payload, year, TODAY)
       expect(Object.keys(recap).sort()).toEqual(['endsOn', 'growthPct', 'line', 'owned', 'year', 'years'])
-      for (const row of recap.years) expect(Object.keys(row)).toEqual(['year', 'growthPct'])
+      for (const row of recap.years) {
+        expect(Object.keys(row)).toEqual(['year', 'growthPct', 'height'])
+        expect(Math.abs(row.height)).toBeLessThanOrEqual(1)
+      }
       for (const row of recap.line) expect(Object.keys(row)).toEqual(['date', 'pct'])
       for (const row of recap.owned) expect(Object.keys(row)).toEqual(['key', 'label', 'pct'])
       const text = JSON.stringify(recap)

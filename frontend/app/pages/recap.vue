@@ -5,7 +5,7 @@ import { VaultStatus } from '~/types/vault'
 import { downloadFile } from '~/utils/download'
 import { todayISO } from '~/utils/netWorth'
 import { buildRecap, formatGrowth, recapYears } from '~/utils/recap'
-import { layoutGrowth, layoutLine, layoutOwned, recapFileName, recapSentences, recapTitles } from '~/utils/recapCharts'
+import { layoutLine, layoutOwned, layoutWorth, recapFileName, recapSentences, recapTitles } from '~/utils/recapCharts'
 import type { RecapPart } from '~/utils/recapCharts'
 import { svgToPng } from '~/utils/recapImage'
 
@@ -29,9 +29,9 @@ const year = computed({
 const recap = computed(() => (file.value.payload ? buildRecap(file.value.payload, year.value, todayISO()) : null))
 const titles = computed(() => recapTitles(recap.value!))
 const sentences = computed(() => recapSentences(recap.value!))
-const growthFor = computed(() => {
-  const { years: all, year: chosen } = recap.value!
-  return (width: number) => layoutGrowth(all, chosen, width)
+const worthFor = computed(() => {
+  const { years: bars, year: chosen } = recap.value!
+  return (width: number) => layoutWorth(bars, chosen, width)
 })
 const lineFor = computed(() => {
   const shown = recap.value!
@@ -94,14 +94,14 @@ async function save(part: RecapPart | 'all'): Promise<void> {
         </header>
 
         <RecapChart
-          :title="titles.growth"
+          :title="titles.worth"
           stop-name="a year"
-          :sentences="sentences.growth"
-          :layout-for="growthFor"
+          :sentences="sentences.worth"
+          :layout-for="worthFor"
           :is-busy="imagePart !== null"
-          @save="save('growth')"
+          @save="save('worth')"
         >
-          <template #default="{ layout, active }"><RecapGrowth :layout="layout" :active="active" /></template>
+          <template #default="{ layout, active }"><RecapWorth :layout="layout" :active="active" /></template>
         </RecapChart>
         <RecapChart
           :title="titles.year"

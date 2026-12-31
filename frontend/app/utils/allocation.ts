@@ -165,8 +165,7 @@ function classOnlyComposition(cls: AllocationClass): Composition {
   return c
 }
 
-/** The class of an Asset that is not an investment account. */
-function wholeAssetClass(asset: Asset): AllocationClass {
+export function wholeAssetClass(asset: Asset): AllocationClass {
   switch (asset.kind) {
     case AssetKind.Cash:
       return AllocationClass.Cash

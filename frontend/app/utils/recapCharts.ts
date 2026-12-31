@@ -21,7 +21,7 @@ export interface LabelStyle {
   isRotated: boolean
 }
 
-export interface GrowthBar {
+export interface WorthBar {
   year: number
   label: string
   isChosen: boolean
@@ -33,13 +33,13 @@ export interface GrowthBar {
   isLabelBelow: boolean
 }
 
-export interface GrowthLayout extends ChartLayout {
+export interface WorthLayout extends ChartLayout {
   baseline: number
   slot: number
   yearY: number
   valueStyle: LabelStyle
   yearStyle: LabelStyle
-  bars: GrowthBar[]
+  bars: WorthBar[]
 }
 
 export interface LineLayout extends ChartLayout {
@@ -73,12 +73,12 @@ const GROUP_COLORS: Record<string, string> = {
   investments: 'var(--chart-1)',
   'us-stocks': 'var(--chart-1)',
   'intl-stocks': 'var(--chart-4)',
-  bonds: 'var(--chart-3)',
+  bonds: 'var(--recap-bonds)',
   cash: 'var(--chart-0)',
   'real-estate': 'var(--chart-6)',
-  crypto: 'var(--chart-2)',
-  'private-companies': 'var(--chart-7)',
-  commodities: 'var(--chart-5)',
+  crypto: 'var(--recap-crypto)',
+  'private-companies': 'var(--recap-private-companies)',
+  commodities: 'var(--recap-commodities)',
   other: OTHER_COLOR,
   unclassified: 'color-mix(in srgb, var(--chart-others) 50%, var(--ui-bg-elevated))',
 }
@@ -119,7 +119,7 @@ function barPath(center: number, width: number, baseline: number, top: number): 
   return `M${left},${base}V${shoulder}Q${left},${end} ${leftEnd},${end}H${rightStart}Q${right},${end} ${right},${shoulder}V${base}Z`
 }
 
-export function layoutGrowth(years: readonly RecapYear[], chosen: number, width: number, height = 184): GrowthLayout {
+export function layoutWorth(years: readonly RecapYear[], chosen: number, width: number, height = 184): WorthLayout {
   const slot = width / years.length
   const labels = years.map(({ growthPct }) => formatGrowth(growthPct))
   const valueStyle = labelStyle(labels, slot, 2)
@@ -127,28 +127,26 @@ export function layoutGrowth(years: readonly RecapYear[], chosen: number, width:
   const valueRoom = labelHeight(labels, valueStyle) + LABEL_GAP
   const yearRoom = labelHeight(['2000'], yearStyle) + 8
 
-  const values = years.map(({ growthPct }) => growthPct ?? 0)
-  const highest = Math.max(0, ...values)
-  const lowest = Math.min(0, ...values)
+  const highest = Math.max(0, ...years.map((year) => year.height))
+  const lowest = Math.min(0, ...years.map((year) => year.height))
   const top = valueRoom
   const bottom = height - yearRoom - (lowest < 0 ? valueRoom : 0)
-  const perPoint = highest === lowest ? 0 : (bottom - top) / (highest - lowest)
-  const baseline = round(perPoint === 0 ? bottom : top + highest * perPoint)
+  const scale = highest === lowest ? 0 : (bottom - top) / (highest - lowest)
+  const baseline = round(scale === 0 ? bottom : top + highest * scale)
   const barWidth = Math.min(MAX_BAR_WIDTH, slot * BAR_SHARE)
 
-  const bars = years.map(({ year, growthPct }, i): GrowthBar => {
-    const pct = growthPct ?? 0
-    const end = baseline - pct * perPoint
+  const bars = years.map(({ year, height: worth }, i): WorthBar => {
+    const end = baseline - worth * scale
     const center = slot * (i + 0.5)
-    const isLabelBelow = pct < 0
+    const isLabelBelow = worth < 0
     return {
       year,
       label: labels[i]!,
       isChosen: year === chosen,
       left: round(slot * i),
       center: round(center),
-      path: pct === 0 ? null : barPath(center, barWidth, baseline, end),
-      color: pct < 0 ? LOSS_COLOR : GAIN_COLOR,
+      path: worth === 0 ? null : barPath(center, barWidth, baseline, end),
+      color: isLabelBelow ? LOSS_COLOR : GAIN_COLOR,
       labelY: round(isLabelBelow ? end + LABEL_GAP + (valueStyle.isRotated ? 0 : valueStyle.size * 0.75) : end - LABEL_GAP),
       isLabelBelow,
     }
@@ -163,11 +161,11 @@ export function layoutGrowth(years: readonly RecapYear[], chosen: number, width:
     valueStyle,
     yearStyle,
     bars,
-    stops: bars.map(({ center, year, label }, i) => ({
-      x: center,
-      y: baseline - Math.max(0, values[i]! * perPoint),
-      title: String(year),
-      value: years[i]!.growthPct === null ? 'No percentage' : label,
+    stops: years.map(({ year, growthPct, height: worth }, i) => ({
+      x: bars[i]!.center,
+      y: baseline - Math.max(0, worth * scale),
+      title: growthPct === null ? String(year) : `${year} against ${year - 1}`,
+      value: growthPct === null ? 'No percentage' : bars[i]!.label,
     })),
     indexAt: (x) => Math.max(0, Math.min(years.length - 1, Math.floor(x / slot))),
   }
@@ -277,12 +275,12 @@ export function layoutOwned(groups: readonly RecapGroup[], width: number, maxHei
   }
 }
 
-export type RecapPart = 'growth' | 'year' | 'owned'
+export type RecapPart = 'worth' | 'year' | 'owned'
 
 export function recapTitles({ year, endsOn }: Pick<Recap, 'year' | 'endsOn'>): Record<RecapPart, string> {
   const isWhole = endsOn === `${year}-12-31`
   return {
-    growth: 'Net worth growth by year',
+    worth: 'Net worth by year, and the change from the year before',
     year: `During ${year}, since January 1`,
     owned: isWhole ? `What I own, at the end of ${year}` : `What I own, on ${dateFormat.format(utc(endsOn))}`,
   }
@@ -292,14 +290,22 @@ function lastOfEachMonth(line: readonly RecapPoint[]): RecapPoint[] {
   return line.slice(1).filter(({ date }, i, all) => all[i + 1]?.date.slice(0, 7) !== date.slice(0, 7))
 }
 
+function worthSentence({ year, growthPct, height }: RecapYear): string {
+  const change = growthPct === null ? 'no percentage' : `${formatGrowth(growthPct)} against ${year - 1}`
+  const worth = height < 0 ? 'below 0' : height === 0 ? 'at 0' : `at ${formatPart(height * 100)} of the tallest bar`
+  return `${year}: ${change}, Net worth ${worth}`
+}
+
 export function recapSentences({ years, line, owned }: Pick<Recap, 'years' | 'line' | 'owned'>): Record<RecapPart, string[]> {
   return {
-    growth: years.map(({ year, growthPct }) => `${year}: ${growthPct === null ? 'no percentage' : formatGrowth(growthPct)}`),
+    worth: years.map(worthSentence),
     year: lastOfEachMonth(line).map(({ date, pct }) => `${dayFormat.format(utc(date))}: ${formatGrowth(pct)}`),
     owned: owned.map(({ label, pct }) => `${label}: ${formatPart(pct)}`),
   }
 }
 
+const FILE_PARTS: Record<RecapPart | 'all', string> = { all: '', worth: '-net-worth', year: '-year', owned: '-owned' }
+
 export function recapFileName(year: number, part: RecapPart | 'all'): string {
-  return `ifolio-recap-${year}${part === 'all' ? '' : `-${part}`}.png`
+  return `ifolio-recap-${year}${FILE_PARTS[part]}.png`
 }

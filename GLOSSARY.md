@@ -123,7 +123,7 @@ _Avoid_: Unknown (the stock details use "Unknown" for a missing region, size or 
 ## Recap
 
 **Recap**:
-The page that shows one year in percentages only: Net worth growth by year, the year since January 1, and what the user owns at its end. It holds no amount and no name, so a picture of it is safe to share.
+The page that shows one year with no amount: how its Net worth compares with the six years before it, its growth since January 1, and what the user owns at its end. Its only numbers are percentages and dates, and it names no account and no person, so a picture of it is safe to share.
 _Avoid_: Report, summary, year in review
 
 ## After tax, metals and reminders

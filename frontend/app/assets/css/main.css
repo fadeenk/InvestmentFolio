@@ -33,6 +33,10 @@
   --chart-6: #ea580c;
   --chart-7: #9333ea;
   --chart-others: #8b929e;
+  --recap-bonds: #991b1b;
+  --recap-commodities: #0e7490;
+  --recap-crypto: #a16207;
+  --recap-private-companies: #db2777;
 }
 
 /* ── Dark theme ── */
@@ -62,6 +66,10 @@
   --chart-6: #ffab40;
   --chart-7: #ff6e40;
   --chart-others: #6b7280;
+  --recap-bonds: #ff5252;
+  --recap-commodities: #64ffda;
+  --recap-crypto: #fef08a;
+  --recap-private-companies: #f472b6;
 }
 
 /* Override NuxtUI CSS variables */

@@ -9,10 +9,11 @@
 import { AssetKind, AssetType, ValuationMode } from '@/types/enums'
 import type { BalancePoint, Position, Transaction, VaultPayload } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
+import { cashMovements, cashReadingOn, createUnroundedCashReader, readingsOf } from '@/utils/cashReadings'
 import { addDays, localDate, todayISO } from '@/utils/netWorth'
 import { positionCost, positionGain } from '@/utils/positionCost'
 import type { LivePrice } from '@/utils/priceReader'
-import { cashEquivalentSymbols, refreshLotValues, sharesDelta, transactionCashDelta } from '@/utils/stockLedger'
+import { cashEquivalentSymbols, refreshLotValues, sharesDelta } from '@/utils/stockLedger'
 
 /** The first day of the balance history. No stock needs an older close. */
 export const BALANCE_HISTORY_START = '2026-06-01'
@@ -117,12 +118,11 @@ function closeReader(payload: VaultPayload, cashEquivalents: ReadonlySet<string>
   }
 }
 
-/** Keeps the balance the user typed, and marks today with it. */
-function keepTypedBalance(history: readonly BalancePoint[], balance: number, day: string | undefined): BalancePoint[] {
-  return day === undefined ? [...history] : [...history.filter((point) => point.date < day), { date: day, balance }]
+function keepTypedBalance(history: readonly BalancePoint[], balance: number, day: string | undefined, today: string): BalancePoint[] {
+  const isMarkedOnWeekend = history.some((point) => day !== undefined && point.date > day && point.date <= today)
+  return day === undefined || isMarkedOnWeekend ? [...history] : [...history.filter((point) => point.date < day), { date: day, balance }]
 }
 
-/** Calculate the cash, the balance and the balance history of each stock account from its records, Positions and prices. */
 export function generateBalanceHistories(payload: VaultPayload, today: string = todayISO()): void {
   const days = weekdaysUntil(today)
   const cashEquivalents = cashEquivalentsOf(payload)
@@ -135,40 +135,42 @@ export function generateBalanceHistories(payload: VaultPayload, today: string = 
   }
   const allPositions = currentPositions(payload)
 
-  // A typed account keeps the value the user typed.
   for (const account of accountsOf(payload)) {
     if (account.valuationMode === ValuationMode.Typed || account.kind === AssetKind.Crypto) continue
     const records = (recordsByAccount.get(account.id) ?? []).sort((a, b) => a.day.localeCompare(b.day))
     const positions = allPositions.filter((position) => position.accountId === account.id)
-    if (records.length === 0 && positions.length === 0) {
-      account.balanceHistory = keepTypedBalance(account.balanceHistory ?? [], account.currentBalance, days.at(-1))
+    const cashReadings = readingsOf(account)
+    const isEmpty = records.length === 0 && positions.length === 0
+    if (isEmpty && !cashReadingOn({ cashReadings }, today)) {
+      account.balanceHistory = keepTypedBalance(account.balanceHistory ?? [], account.currentBalance, days.at(-1), today)
       continue
     }
+    const firstReading = cashReadings?.[0]?.date ?? ''
+    const saved = isEmpty ? (account.balanceHistory ?? []).filter((point) => point.date < firstReading) : []
+    const cashOn = createUnroundedCashReader(cashReadings, cashMovements(account, payload.transactions, today))
 
     const closeOn = closeReader(payload, cashEquivalents, positions)
     const shares = new Map<string, number>()
-    let cash = 0
     let next = 0
     const countUntil = (day: string): void => {
       while (next < records.length && records[next]!.day <= day) {
         const { tx } = records[next++]!
-        cash += transactionCashDelta(tx)
         const symbol = tx.symbol?.toUpperCase() ?? ''
         const change = symbol ? sharesDelta(tx) : 0
         if (change !== 0) shares.set(symbol, (shares.get(symbol) ?? 0) + change)
       }
     }
 
-    const history = days.map((date) => {
+    const calculated = (isEmpty ? days.filter((day) => day >= firstReading) : days).map((date) => {
       countUntil(date)
       let value = 0
       for (const [symbol, quantity] of shares) if (quantity > 0) value += quantity * closeOn(symbol, date)
-      return { date, balance: roundCurrency(cash + value) }
+      return { date, balance: roundCurrency(cashOn(date) + value) }
     })
-    countUntil(today)
+    const history = [...saved, ...calculated]
 
     const before = account.currentBalance
-    account.cashBalance = roundCurrency(cash)
+    account.cashBalance = roundCurrency(cashOn(today))
     account.currentBalance = roundCurrency(positions.reduce((sum, p) => sum + p.marketValue, account.cashBalance))
     if (account.currentBalance !== before) account.lastUpdatedAt = new Date().toISOString()
     const last = history.at(-1)

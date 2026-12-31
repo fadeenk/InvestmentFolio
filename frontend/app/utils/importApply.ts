@@ -7,6 +7,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { FundOverride, SyncSummary, VaultPayload } from '@/types/vault'
+import { applyCashUpdate, calculateCash } from '@/utils/cashUpdate'
+import type { CashUpdate } from '@/utils/cashUpdate'
 import { randomUUID } from '@/utils/crypto'
 import { planImport } from '@/utils/importPlan'
 import type { FundTickers, ImportPlan, StagedFile } from '@/utils/importPlan'
@@ -58,8 +60,14 @@ function summaryOf(plan: ImportPlan, now: string): SyncSummary {
   }
 }
 
-/** Throws when a file still waits for an account or a ticker. */
-export function applyImport(current: VaultPayload, staged: readonly StagedFile[], answers: FundTickers, now: string, today: string): ImportOutcome {
+export function applyImport(
+  current: VaultPayload,
+  staged: readonly StagedFile[],
+  answers: FundTickers,
+  now: string,
+  today: string,
+  cash?: CashUpdate,
+): ImportOutcome {
   const p = workingCopy(current)
   const plan = planImport(p, staged, answers, today)
   const waiting = plan.files.find((file) => file.state === 'needs-account' || file.state === 'needs-ticker')
@@ -68,7 +76,6 @@ export function applyImport(current: VaultPayload, staged: readonly StagedFile[]
   const ready = new Set(plan.files.filter((file) => file.state === 'ready').map((file) => file.id))
   const added = plan.files.flatMap((file) => (ready.has(file.id) ? file.added : []))
 
-  // The prices of a file go in first, because the new Positions use them.
   for (const { id, content } of staged) {
     if (content.kind !== 'vestwell' || !ready.has(id)) continue
     for (const [symbol, points] of Object.entries(content.file.prices)) p.priceHistory[symbol] = mergeCloses(p.priceHistory[symbol] ?? [], points, false)
@@ -87,9 +94,12 @@ export function applyImport(current: VaultPayload, staged: readonly StagedFile[]
   moveOverrides(p, moved)
   if (Object.keys(plan.tickers).length > 0) p.fundTickers = plan.tickers
 
+  if (cash) applyCashUpdate(p, cash)
   if (added.length > 0 || moved.size > 0) {
-    recalculateDerivedDataFromTransactions(p)
+    recalculateDerivedDataFromTransactions(p, today)
     generateBalanceHistories(p, today)
+  } else if (cash) {
+    calculateCash(p, today)
   }
   if (ready.size > 0) p.lastSyncSummary = summaryOf(plan, now)
 

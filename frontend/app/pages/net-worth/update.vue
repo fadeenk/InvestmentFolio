@@ -23,30 +23,36 @@ const imports = useImportStore()
 const ui = useUiStore()
 
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
-const rows = computed(() => store.updateRows)
-/** Assets whose newest value is older than the limit of their kind. */
+const rows = computed(() => [...store.updateRows, ...store.cashRows])
 const dueIds = computed(() => new Set(store.reminders.map((r) => r.assetId)))
 
 function isDue(row: UpdateRow): boolean {
   return row.type === 'asset' && dueIds.value.has(row.id)
 }
 
-/** Old values come first. The order is otherwise kept. */
-const shownRows = computed(() => [...rows.value.filter(isDue), ...rows.value.filter((r) => !isDue(r))])
+const typedRows = computed(() => [...store.updateRows.filter(isDue), ...store.updateRows.filter((r) => !isDue(r))])
+const shownRows = computed(() => [...typedRows.value, ...store.cashRows])
 
 const date = ref(todayISO())
-/** Typed text per row key. A blank row means "no change". */
 const inputs = ref<Record<string, string>>({})
 
-const { errorFor, hintFor, entries, invalidCount, typedCount, change, netWorthNow } = useUpdateEntries(rows, inputs, date)
+const cleared = ref<Set<string>>(new Set())
 
-function ageLabel(ageDays: number | null): string {
+const { errorFor, hintFor, valueFor, entries, cashChanges, clearedCount, invalidCount, typedCount, change, netWorthNow } = useUpdateEntries(
+  rows,
+  inputs,
+  date,
+  cleared,
+)
+
+function ageLabel({ ageDays, cash }: UpdateRow): string {
+  if (cash?.source === 'records') return 'From the records'
+  if (cash?.source === 'opening') return 'Typed before, no records'
+  if (cash?.source === 'none') return 'No cash yet'
   if (ageDays === null) return 'No value yet'
   if (ageDays === 0) return 'today'
   return ageDays === 1 ? '1 day old' : `${ageDays} days old`
 }
-
-// ── Save the bank files, the values and the file in one move ────────────────────
 
 const {
   saving,
@@ -57,29 +63,27 @@ const {
   saveUpdate: saveValuesAndFile,
 } = useUpdateSave({
   entries,
+  cash: cashChanges,
   change,
   date,
   invalidCount,
   typedCount,
   clearInputs: () => {
     inputs.value = {}
+    cleared.value = new Set()
   },
 })
 
 const leftOut = computed(() => (imports.plan?.files ?? []).filter((file) => file.state === 'rejected' || file.state === 'no-account').map((file) => file.name))
-/** What the bank files of the last save did, also when only the file on disk is behind. */
 const imported = computed(() => (outcome.value?.kind === 'saved' ? outcome.value.imported : (outcome.value?.kept?.imported ?? null)))
 
 async function saveUpdate(): Promise<void> {
   pasteNote.value = null
   pastedKeys.value = new Set()
   await saveValuesAndFile()
-  // The button is disabled after a save: keep the keyboard on the result.
   await nextTick()
   document.getElementById('update-save-status')?.focus()
 }
-
-// ── Keyboard and paste ──────────────────────────────────────────────────────────
 
 interface FieldHandle {
   focus: () => void
@@ -108,22 +112,20 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 }
 
 const pasteNote = ref<string | null>(null)
-/** Rows filled by a paste: they show how far each value is from the last one. */
 const pastedKeys = ref<Set<string>>(new Set())
 
 function changeFromLast(row: UpdateRow): number | null {
-  const entry = entries.value.find((e) => e.itemId === row.id)
-  if (!entry || row.lastValue === null || row.lastValue === 0) return null
-  return ((entry.value - row.lastValue) / Math.abs(row.lastValue)) * 100
+  const value = valueFor(row.key)
+  if (value === null || row.lastValue === null || row.lastValue === 0) return null
+  return ((value - row.lastValue) / Math.abs(row.lastValue)) * 100
 }
 
-/** The hint under a field. A pasted value also shows its change from the last value, so a paste into the wrong row stands out. */
 function rowHint(row: UpdateRow): string | null {
   const base = hintFor(row.key)
   const pct = pastedKeys.value.has(row.key) ? changeFromLast(row) : null
-  const entry = entries.value.find((e) => e.itemId === row.id)
-  if (pct === null || !entry) return base
-  return `= ${formatCurrency(entry.value)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% from last)`
+  const value = valueFor(row.key)
+  if (pct === null || value === null) return base
+  return `= ${formatCurrency(value)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% from last)`
 }
 
 function isJump(row: UpdateRow): boolean {
@@ -131,13 +133,19 @@ function isJump(row: UpdateRow): boolean {
   return pct !== null && Math.abs(pct) > 25
 }
 
+function toggleCleared(row: UpdateRow): void {
+  if (cleared.value.delete(row.key)) return
+  onInput(row, '')
+  cleared.value.add(row.key)
+}
+
 function onInput(row: UpdateRow, value: string): void {
   inputs.value[row.key] = value
+  cleared.value.delete(row.key)
   pasteNote.value = null
   pastedKeys.value.delete(row.key)
 }
 
-/** Text with several lines fills this row and the rows below it. */
 function onPaste(event: ClipboardEvent, index: number): void {
   const parts = splitPastedValues(event.clipboardData?.getData('text') ?? '')
   if (!parts) return
@@ -154,6 +162,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
       return
     }
     inputs.value[row.key] = part
+    cleared.value.delete(row.key)
     pastedKeys.value.add(row.key)
     filled++
     lastIndex = index + offset
@@ -245,47 +254,70 @@ function onPaste(event: ClipboardEvent, index: number): void {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(row, i) in shownRows" :key="row.key" class="border-b border-(--ui-border)/60" :class="i % 2 === 1 ? 'bg-(--ui-bg-elevated)/30' : ''">
-                <td class="px-3 py-2">
-                  <p class="font-medium text-(--ui-text)">{{ row.name }}</p>
-                  <p class="text-2xs text-(--ui-text-muted)">{{ row.kindLabel }}</p>
-                  <!-- A phone has room for 2 columns: the field must be on the screen. -->
-                  <p class="text-2xs text-(--ui-text-muted) sm:hidden">
-                    <template v-if="row.lastValue !== null">
-                      <span class="font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(row.lastValue) }}</span
-                      >,
-                    </template>
-                    {{ ageLabel(row.ageDays) }}
-                    <span v-if="isDue(row)" class="font-semibold text-[var(--color-signal-red)]">Due</span>
-                  </p>
-                </td>
-                <td class="hidden px-3 py-2 text-(--ui-text-muted) sm:table-cell">{{ row.ownerName }}</td>
-                <td class="hidden px-3 py-2 text-right font-[var(--font-mono)] text-(--ui-text) sm:table-cell">
-                  {{ row.lastValue === null ? '' : formatCurrency(row.lastValue) }}
-                </td>
-                <td class="hidden px-3 py-2 text-(--ui-text-muted) sm:table-cell">
-                  {{ ageLabel(row.ageDays) }}<template v-if="row.lastDate"> ({{ ui.formatDate(row.lastDate) }})</template>
-                  <span v-if="isDue(row)" data-testid="due-badge" class="ml-1 font-semibold text-[var(--color-signal-red)]">Due</span>
-                </td>
-                <td class="px-3 py-2 text-right">
-                  <UpdateValueInput
-                    :ref="(el: unknown) => setField(i, el)"
-                    :model-value="inputs[row.key] ?? ''"
-                    :label="`New value for ${row.name}`"
-                    :error="errorFor(row.key)"
-                    :hint="rowHint(row)"
-                    :warn="isJump(row)"
-                    @update:model-value="onInput(row, $event)"
-                    @keydown="onKeydown($event, i)"
-                    @paste="onPaste($event, i)"
-                  />
-                </td>
-              </tr>
-              <tr v-if="rows.length === 0">
+              <tr v-if="typedRows.length === 0">
                 <td colspan="5" class="px-3 py-6 text-center text-(--ui-text-muted)">
                   No typed assets or debts yet. Add one on the <NuxtLink to="/net-worth" class="underline">Net worth</NuxtLink> page.
                 </td>
               </tr>
+              <template v-for="(row, i) in shownRows" :key="row.key">
+                <tr v-if="i === typedRows.length" class="border-b border-(--ui-border) bg-(--ui-bg-elevated)" data-testid="cash-group">
+                  <th colspan="5" scope="colgroup" class="px-3 py-2 text-left font-normal">
+                    <span class="block text-sm font-semibold text-(--ui-text)">Cash in accounts</span>
+                    <span class="block text-(--ui-text-muted)">
+                      Type the cash of an account when its records do not show all of it. Later records add to it.
+                    </span>
+                  </th>
+                </tr>
+                <tr data-testid="update-row" class="border-b border-(--ui-border)/60" :class="i % 2 === 1 ? 'bg-(--ui-bg-elevated)/30' : ''">
+                  <td class="px-3 py-2">
+                    <p class="font-medium text-(--ui-text)">{{ row.name }}</p>
+                    <p class="text-2xs text-(--ui-text-muted)">{{ row.kindLabel }}</p>
+                    <p class="text-2xs text-(--ui-text-muted) sm:hidden">
+                      <template v-if="row.lastValue !== null">
+                        <span class="font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(row.lastValue) }}</span
+                        >,
+                      </template>
+                      {{ ageLabel(row) }}<template v-if="row.cash && row.lastDate"> ({{ ui.formatDate(row.lastDate) }})</template>
+                      <span v-if="isDue(row)" class="font-semibold text-[var(--color-signal-red)]">Due</span>
+                    </p>
+                    <p v-if="row.cash?.isSynced" class="text-2xs max-w-56 text-(--ui-text-muted)">
+                      A Sync replaces this amount with the USD balance at Coinbase.
+                    </p>
+                  </td>
+                  <td class="hidden px-3 py-2 text-(--ui-text-muted) sm:table-cell">{{ row.ownerName }}</td>
+                  <td class="hidden px-3 py-2 text-right font-[var(--font-mono)] text-(--ui-text) sm:table-cell">
+                    {{ row.lastValue === null ? '' : formatCurrency(row.lastValue) }}
+                  </td>
+                  <td class="hidden px-3 py-2 text-(--ui-text-muted) sm:table-cell">
+                    {{ ageLabel(row) }}<template v-if="row.lastDate"> ({{ ui.formatDate(row.lastDate) }})</template>
+                    <span v-if="isDue(row)" data-testid="due-badge" class="ml-1 font-semibold text-[var(--color-signal-red)]">Due</span>
+                  </td>
+                  <td class="px-3 py-2 text-right">
+                    <UpdateValueInput
+                      :ref="(el: unknown) => setField(i, el)"
+                      :model-value="inputs[row.key] ?? ''"
+                      :label="`New value for ${row.name}`"
+                      :error="errorFor(row.key)"
+                      :hint="rowHint(row)"
+                      :warn="isJump(row)"
+                      @update:model-value="onInput(row, $event)"
+                      @keydown="onKeydown($event, i)"
+                      @paste="onPaste($event, i)"
+                    />
+                    <UButton
+                      v-if="row.cash?.canClear"
+                      :label="cleared.has(row.key) ? 'Undo' : 'Use calculated cash'"
+                      :aria-label="`${cleared.has(row.key) ? 'Undo' : 'Use'} calculated cash for ${row.name}`"
+                      size="xs"
+                      color="neutral"
+                      variant="link"
+                      class="px-0"
+                      data-testid="clear-cash"
+                      @click="toggleCleared(row)"
+                    />
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -295,6 +327,7 @@ function onPaste(event: ClipboardEvent, index: number): void {
         :net-worth-now="netWorthNow"
         :change="change"
         :typed-count="typedCount"
+        :cleared-count="clearedCount"
         :file-count="readyFiles.length"
         :ticker-count="imports.plan?.changes.length ?? 0"
         :blockers="blockers"

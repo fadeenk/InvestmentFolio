@@ -1,6 +1,6 @@
 # Notes, cash in an account and Recap: Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** The user keeps a note on each Asset and Debt, corrects the cash of an investment or crypto account, and shares a yearly Recap that shows percentages only.
 
@@ -53,11 +53,11 @@
 
 **Produces:** `<ItemNote :name="string" :note="string" />`: renders nothing for a blank note, else a button (`aria-label` "Note: {name}") that opens the note in a `UPopover`. `dataStore.addAccount` and `updateAccount` take `notes`.
 
-- [ ] `ItemNote`: nothing for `''` and `' \n '`; the button and the text for a real note; line breaks kept; `<b>x</b>` shows as those characters; Escape closes it and the focus goes back to the button
-- [ ] The Notes field of the Asset and Debt form has many lines, and a saved note keeps its line breaks through a save and a reload of the file
-- [ ] The account form in Settings adds and edits the note
-- [ ] Each list of spec section 24 shows the icon for an item with a note and none for the item beside it
-- [ ] Playwright at 1280 px and 360 px: the row keeps its height and width with the icon, a note of 60 lines scrolls inside its box, and the box stays on the screen
+- [x] `ItemNote`: nothing for `''` and `' \n '`; the button and the text for a real note; line breaks kept; `<b>x</b>` shows as those characters; Escape closes it and the focus goes back to the button
+- [x] The Notes field of the Asset and Debt form has many lines, and a saved note keeps its line breaks through a save and a reload of the file
+- [x] The account form in Settings adds and edits the note
+- [x] Each list of spec section 24 shows the icon for an item with a note and none for the item beside it
+- [x] Playwright at 1280 px and 360 px: the row keeps its height and width with the icon, a note of 60 lines scrolls inside its box, and the box stays on the screen
 
 ### Task 3: Cash in an account (spec section 25)
 
@@ -67,15 +67,15 @@
 
 **Produces:** the cash of 25.2 in `account.cashBalance`, `currentBalance` and `balanceHistory` after each path that calculates a balance: an edit of a record, an import, a Sync, a save of the Update page, and the edits of the Crypto page.
 
-- [ ] Cash of an investment account, by each of those paths: the $2,000 and $50 example, a record dated the day of the reading, two readings, no records at all, and a clear
-- [ ] Balance history of an investment and of a crypto account: the days before the first reading stay, the days after it have the cash
-- [ ] Income, closed lots, tax lots and Positions are the same with and without a reading
-- [ ] A change of an account to the kind Cash removes its readings
-- [ ] Coinbase: USD wallet, no USD wallet, a balance that is not a number, 0, a EUR wallet, two connections with one wallet id, a typed amount that the Sync replaces, a second Sync with the same amount. Extend `test/helpers/worker.ts` with the balance
-- [ ] An edit of the user during a Sync is kept
-- [ ] Update page: the group, a typed amount with a past date, "Use calculated cash" with undo, both in one save with a bank file, keys and paste across the two groups
-- [ ] `cashNote` counts only the records after the reading in effect
-- [ ] Playwright at 1280 px and 360 px: type the cash, save, and see it on Net worth, Allocation and Investments
+- [x] Cash of an investment account, by each of those paths: the $2,000 and $50 example, a record dated the day of the reading, two readings, no records at all, and a clear
+- [x] Balance history of an investment and of a crypto account: the days before the first reading stay, the days after it have the cash
+- [x] Income, closed lots, tax lots and Positions are the same with and without a reading
+- [x] A change of an account to the kind Cash removes its readings
+- [x] Coinbase: USD wallet, no USD wallet, a balance that is not a number, 0, a EUR wallet, two connections with one wallet id, a typed amount that the Sync replaces, a second Sync with the same amount. Extend `test/helpers/worker.ts` with the balance
+- [x] An edit of the user during a Sync is kept
+- [x] Update page: the group, a typed amount with a past date, "Use calculated cash" with undo, both in one save with a bank file, keys and paste across the two groups
+- [x] `cashNote` counts only the records after the reading in effect
+- [x] Playwright at 1280 px and 360 px: type the cash, save, and see it on Net worth, Allocation and Investments
 
 ### Task 4: Recap (spec section 26)
 
@@ -100,19 +100,19 @@ interface Recap {
 }
 ```
 
-- [ ] `holdingsOn`: shares, closes and cash of a past December 31, with a sale and a price change after it; a T-bill at $1; a crypto account with a reading before and after the day
-- [ ] `recapYears`: data from 2018-12-31 gives 2019 first; data from 2026-03-01 gives 2026; no data gives the current year only
-- [ ] Growth: +13%, a negative year, a start of 0, a start below 0, the current year up to today, a closed Asset
-- [ ] What I own: linked Debts, equity below 0, a Debt with no link, an Asset that is not investable, a Share of 50%, groups before 2026 and from 2026, "<1%"
-- [ ] The Recap of a past year is the same after new records, prices and readings of a later year
-- [ ] The data and the rendered page hold no amount and no name: a vault whose amounts and names are easy to search for
-- [ ] The page follows the approved mockup, in both themes, at 1280 px and 360 px. The charts have text for a screen reader, and work with the keyboard and a tap
-- [ ] Each PNG has its size, its file name and drawn charts; the full image is 1080 × 1350. The images use the fonts of the app with no request to the internet
-- [ ] The Sync status names no Source on this page, and does on the others
+- [x] `holdingsOn`: shares, closes and cash of a past December 31, with a sale and a price change after it; a T-bill at $1; a crypto account with a reading before and after the day
+- [x] `recapYears`: data from 2018-12-31 gives 2019 first; data from 2026-03-01 gives 2026; no data gives the current year only
+- [x] Growth: +13%, a negative year, a start of 0, a start below 0, the current year up to today, a closed Asset
+- [x] What I own: linked Debts, equity below 0, a Debt with no link, an Asset that is not investable, a Share of 50%, groups before 2026 and from 2026, "<1%"
+- [x] The Recap of a past year is the same after new records, prices and readings of a later year
+- [x] The data and the rendered page hold no amount and no name: a vault whose amounts and names are easy to search for
+- [x] The page follows the approved mockup, in both themes, at 1280 px and 360 px. The charts have text for a screen reader, and work with the keyboard and a tap
+- [x] Each PNG has its size, its file name and drawn charts; the full image is 1080 × 1350. The images use the fonts of the app with no request to the internet
+- [x] The Sync status names no Source on this page, and does on the others
 
 ### Task 5: Merge and check
 
-- [ ] Merge the three branches into the feature branch
-- [ ] `AGENTS.md`: one line for each feature
-- [ ] A Recap of a year with a Cash reading: both the pie and the growth have the cash
-- [ ] `lint`, `format`, `typecheck`, `test`, `test:e2e`, then the `code-review` skill
+- [x] Merge the three branches into the feature branch
+- [x] `AGENTS.md`: one line for each feature
+- [x] A Recap of a year with a Cash reading: both the pie and the growth have the cash
+- [x] `lint`, `format`, `typecheck`, `test`, `test:e2e`, then the `code-review` skill

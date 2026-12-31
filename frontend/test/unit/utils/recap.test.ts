@@ -230,6 +230,27 @@ describe('a past year', () => {
     expect(after.growthPct).toBe(before.growthPct)
     expect(buildRecap(sample('2027-03-10', true), 2027, '2027-03-10').owned).not.toEqual(before.owned)
   })
+
+  it('has the typed cash of an investment account in its growth and in what the user owned', () => {
+    const today = '2027-03-10'
+    vi.useFakeTimers({ now: new Date(`${today}T12:00:00`), toFake: ['Date'] })
+    const cashReadings = [
+      { date: '2026-12-30', amount: 500 },
+      { date: '2027-02-01', amount: 9000 },
+    ]
+    const payload = stockPayload([deposit(1000, '2025-12-31'), buy(10, 100, '2026-07-02'), deposit(70, '2027-01-05')], {
+      assets: [account({ id: 'acc1', displayName: 'Sample broker', cashReadings })],
+      fundData: FUNDS,
+      valuations: [valuation('acc1', 1000, '2025-12-31')],
+      priceHistory: { ABCD: [{ date: '2026-07-02', close: 100 }] },
+    })
+    recalculateDerivedDataFromTransactions(payload)
+    generateBalanceHistories(payload, today)
+    const recap = buildRecap(payload, 2026, today)
+    expect(recap.growthPct).toBe(50)
+    expect(recap.line.at(-1)).toEqual({ date: '2026-12-31', pct: 50 })
+    expect(owned(recap)).toEqual({ 'us-stocks': 66.7, cash: 33.3 })
+  })
 })
 
 describe('the words of a percentage', () => {

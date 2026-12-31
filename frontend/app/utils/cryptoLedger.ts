@@ -22,8 +22,9 @@
 import { AssetType, CRYPTO_INCOME_TYPES, CostBasisMethod, TransactionType } from '@/types/enums'
 import type { CryptoIncomeType } from '@/types/enums'
 import { TermType } from '@/types/vault'
-import type { BalancePoint, ClosedLot, IncomeRecord, Position, TaxLot, Transaction, VaultPayload } from '@/types/vault'
-import { cryptoAccountIds } from '@/utils/accounts'
+import type { BalancePoint, CashReading, ClosedLot, IncomeRecord, Position, TaxLot, Transaction, VaultPayload } from '@/types/vault'
+import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
+import { createCashReader, readingsOf } from '@/utils/cashReadings'
 import { buildPriceLookup } from '@/utils/cryptoPrices'
 import type { PriceLookup } from '@/utils/cryptoPrices'
 import { addDays, daysBetween, todayISO } from '@/utils/netWorth'
@@ -42,7 +43,7 @@ export interface CryptoLedgerResult {
   taxLots: TaxLot[]
   closedLots: ClosedLot[]
   income: IncomeRecord[]
-  /** Market value of each crypto account, by account id. */
+  cashByAccount: Map<string, number>
   balanceByAccount: Map<string, number>
   balanceHistoryByAccount: Map<string, BalancePoint[]>
   warnings: LedgerWarning[]
@@ -391,8 +392,9 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
   const now = new Date().toISOString()
   const taxLots: TaxLot[] = []
   const positions: Position[] = []
-  const balanceByAccount = new Map<string, number>()
-  for (const id of cryptoIds) balanceByAccount.set(id, 0)
+  const readings = new Map(accountsOf(payload).flatMap((account) => (cryptoIds.has(account.id) ? [[account.id, readingsOf(account) ?? []] as const] : [])))
+  const cashByAccount = new Map([...readings].map(([id, list]) => [id, createCashReader(list, [])(today)]))
+  const balanceByAccount = new Map(cashByAccount)
 
   const lotsByKey = new Map<string, Lot[]>()
   for (const lot of allLots) {
@@ -471,8 +473,9 @@ export function computeCryptoLedger(payload: VaultPayload, today: string = today
     taxLots,
     closedLots,
     income,
+    cashByAccount,
     balanceByAccount,
-    balanceHistoryByAccount: buildBalanceHistories(transactions, cryptoIds, prices, balanceByAccount, today),
+    balanceHistoryByAccount: buildBalanceHistories(transactions, readings, prices, balanceByAccount, today),
     warnings,
   }
 }
@@ -492,7 +495,7 @@ function nextHistoryDay(date: string, dailyFrom: string): string {
 
 function buildBalanceHistories(
   transactions: readonly Transaction[],
-  cryptoIds: ReadonlySet<string>,
+  readingsByAccount: ReadonlyMap<string, readonly CashReading[]>,
   prices: PriceLookup,
   balanceByAccount: ReadonlyMap<string, number>,
   today: string,
@@ -500,22 +503,31 @@ function buildBalanceHistories(
   const result = new Map<string, BalancePoint[]>()
   const dailyFrom = addDays(today, -30)
 
-  for (const accountId of cryptoIds) {
+  for (const [accountId, allReadings] of readingsByAccount) {
+    const readings = allReadings.filter(({ date }) => date <= today)
+    const cashOn = createCashReader(readings, [])
     const events = transactions
       .filter((tx) => tx.accountId === accountId && tx.symbol)
       .map((tx) => ({ date: tx.date.slice(0, 10), coin: tx.symbol.toUpperCase(), delta: coinsDelta(tx) }))
       .sort((a, b) => a.date.localeCompare(b.date))
 
-    const start = events[0]?.date
-    if (!start || start > today) {
+    const firstRecord = events[0] && events[0].date <= today ? events[0].date : undefined
+    const firstReading = readings[0]?.date
+    if (firstRecord === undefined && firstReading === undefined) {
       result.set(accountId, [])
       continue
     }
+    const days = new Set(readings.map(({ date }) => date).filter((date) => date < today))
+    const addDaysBetween = (from: string, until: string): void => {
+      for (let date = from; date < until; date = nextHistoryDay(date, dailyFrom)) days.add(date)
+    }
+    if (firstReading !== undefined) addDaysBetween(firstReading, firstRecord ?? today)
+    if (firstRecord !== undefined) addDaysBetween(firstRecord, today)
 
     const holdings = new Map<string, number>()
     const history: BalancePoint[] = []
     let next = 0
-    for (let date = start; date < today; date = nextHistoryDay(date, dailyFrom)) {
+    for (const date of [...days].sort()) {
       while (next < events.length && events[next]!.date <= date) {
         const event = events[next++]!
         holdings.set(event.coin, (holdings.get(event.coin) ?? 0) + event.delta)
@@ -524,7 +536,7 @@ function buildBalanceHistories(
       for (const [coin, quantity] of holdings) {
         if (quantity > EPS) value += quantity * prices.priceOn(coin, date)
       }
-      history.push({ date, balance: round2(value) })
+      history.push({ date, balance: round2(value + cashOn(date)) })
     }
     history.push({ date: today, balance: balanceByAccount.get(accountId) ?? 0 })
     result.set(accountId, history)

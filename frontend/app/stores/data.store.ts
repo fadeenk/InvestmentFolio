@@ -134,6 +134,7 @@ export const useDataStore = defineStore('data', () => {
         if (nextKind !== a.kind) {
           const hadDefaultMode = a.valuationMode === defaultValuationMode(a.kind)
           a.kind = nextKind
+          if (nextKind === AssetKind.Cash) delete a.cashReadings
           if (hadDefaultMode) a.valuationMode = defaultValuationMode(nextKind)
         }
       }

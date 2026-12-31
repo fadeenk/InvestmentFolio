@@ -11,6 +11,12 @@ export function setWorkerUrl(url: string | null): void {
   else (globalThis as WorkerGlobal).__FOLIO_WORKER_URL__ = url
 }
 
+export interface FiatWallet {
+  id: string
+  code?: string
+  balance?: { amount?: unknown; currency?: string } | null
+}
+
 export interface FakeServices {
   coinbase?: {
     accounts: string[]
@@ -18,6 +24,7 @@ export interface FakeServices {
     status?: number
     /** Ids of fiat wallets (USD), which the fake lists as `fiat` accounts. */
     fiatAccounts?: string[]
+    fiatWallets?: FiatWallet[]
     /** Records of an account in pages, newest first. Replaces `records` for that account. */
     pages?: Record<string, CoinbaseTransactionRecord[][]>
   }
@@ -49,7 +56,12 @@ export function fakeWorker(services: FakeServices, log: string[] = []): typeof f
       if (path === '/v2/accounts') {
         const coinAccounts = coinbase.accounts.map((id) => ({ id, type: 'wallet', currency: { type: 'crypto' } }))
         const fiat = (coinbase.fiatAccounts ?? []).map((id) => ({ id, type: 'fiat', currency: { code: 'USD', type: 'fiat' } }))
-        return json({ data: [...fiat, ...coinAccounts], pagination: {} })
+        const fiatWallets = (coinbase.fiatWallets ?? []).map(({ code, ...wallet }) => ({
+          ...wallet,
+          type: 'fiat',
+          currency: { ...(code ? { code } : {}), type: 'fiat' },
+        }))
+        return json({ data: [...fiat, ...fiatWallets, ...coinAccounts], pagination: {} })
       }
       const accountId = /accounts\/([^/]+)\/transactions/.exec(path)?.[1] ?? ''
       const pages = coinbase.pages?.[accountId]

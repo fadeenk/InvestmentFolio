@@ -44,7 +44,7 @@ CI order (also the preferred local order): `lint -> format -> typecheck -> test`
 ## Testing
 
 - **Frontend**: Vitest + `@nuxt/test-utils`, jsdom env, globals auto-imported (`vi`, `describe`, `it`, `expect`). Tests in `test/unit/` (stores, utils) and `test/nuxt/` (components).
-- **Layout**: happy-dom computes no layout. Test widths and overflow in Playwright (`frontend/e2e/*.e2e.ts`, compare element edges). `e2e/vault.ts` opens a made-up vault file in the browser; `e2e/disk.ts` gives it a file on disk that the app can write, and made-up Worker answers.
+- **Layout**: happy-dom computes no layout. Test widths and overflow in Playwright (`frontend/e2e/*.e2e.ts`, compare element edges). `e2e/vault.ts` opens a made-up vault file in the browser; `e2e/disk.ts` gives it a file on disk that the app can write, and made-up Worker answers. A read fails when the app replaces the file at that moment, so read it with `readDisk`, which tries again.
 - **Two worktrees at once**: Playwright reuses a server that already listens on its port, so it can test the code of the other worktree. Give each run its own port: `E2E_PORT=3131 npm --workspace=frontend run test:e2e`.
 - **Worker**: Vitest + `@cloudflare/vitest-pool-workers`. Tests in `test/`.
 - Pinia tests: call `setActivePinia(createPinia())` in `beforeEach`.

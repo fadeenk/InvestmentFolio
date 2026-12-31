@@ -39,8 +39,8 @@ export async function writeDisk(page: Page, file: Buffer): Promise<void> {
   )
 }
 
-export async function readDisk(page: Page): Promise<Buffer> {
-  const base64 = await page.evaluate(async (name) => {
+const readDiskOnce = (page: Page): Promise<string> =>
+  page.evaluate(async (name) => {
     const root = await navigator.storage.getDirectory()
     const file = await (await root.getFileHandle(name)).getFile()
     const bytes = new Uint8Array(await file.arrayBuffer())
@@ -48,6 +48,12 @@ export async function readDisk(page: Page): Promise<Buffer> {
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
     return btoa(binary)
   }, FILE_NAME)
+
+export async function readDisk(page: Page): Promise<Buffer> {
+  let base64 = ''
+  await expect(async () => {
+    base64 = await readDiskOnce(page)
+  }).toPass({ timeout: 10_000 })
   return Buffer.from(base64, 'base64')
 }
 

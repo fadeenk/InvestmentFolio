@@ -79,7 +79,13 @@ describe('holdingsOn', () => {
   })
 
   it('counts a holding with a saved price and no close at its average cost on older days after a full sale', () => {
-    const payload = calculated(stockPayload([deposit(1000, '2026-07-01'), buy(10, 100, '2026-07-02'), sell(10, 130, '2027-01-04')]))
+    const payload = calculated(stockPayload([deposit(1000, '2026-07-01'), buy(10, 100, '2026-07-02')]))
+    Object.assign(payload.positions[0]!, { currentPrice: 130, marketValue: 1300, pricedOn: '2026-12-30' })
+    generateBalanceHistories(payload, TODAY)
+    expect(buildNetWorth(payload, YEAR_END, TODAY).netWorth).toBe(1300)
+
+    payload.transactions.push(sell(10, 130, '2027-01-04'))
+    calculated(payload)
     expect(payload.positions).toEqual([])
     expect(quantities(payload)).toMatchObject([{ currentPrice: 100, marketValue: 1000 }])
     expect(buildNetWorth(payload, YEAR_END, TODAY).netWorth).toBe(1000)

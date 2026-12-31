@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, reactive } from 'vue'
 import SyncStatus from '~/components/SyncStatus.vue'
 import { useSyncStore } from '~/stores/sync.store'
 import type { SyncSource } from '~/stores/sync.store'
@@ -9,9 +10,17 @@ import { DateFormat } from '~/types/enums'
 import { VaultStatus, type VaultPayload } from '~/types/vault'
 import { cryptoPayload } from '../../helpers/crypto'
 
+const route = reactive({ path: '/net-worth' })
+vi.mock('#app/composables/router', () => ({ useRoute: () => route }))
+
 const stubs = {
   UButton: { props: ['label', 'disabled', 'loading'], template: '<button :disabled="disabled">{{ label }}</button>' },
-  UPopover: { template: '<div><slot /><div data-testid="panel"><slot name="content" /></div></div>' },
+  UPopover: {
+    name: 'UPopover',
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div><slot /><div data-testid="panel"><slot name="content" /></div></div>',
+  },
 }
 
 const NOW = new Date(2026, 5, 10, 14, 30)
@@ -53,6 +62,7 @@ describe('SyncStatus', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
+    route.path = '/net-worth'
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -87,6 +97,37 @@ describe('SyncStatus', () => {
     ['every source', [{ ...STOCKS, state: 'failed', read: 0, failed: ['ABCD'] }], 'Could not read stocks.'],
   ] as Array<[string, SyncSource[], string]>)('names %s with no answer', (_name, sources, expected) => {
     expect(show({ sources }).text()).toBe(expected)
+  })
+
+  it('names no source on the Recap page, in the line and for a screen reader, and does on the others', async () => {
+    const line = () => [text(), wrapper!.get('[role="status"]').text()]
+    const { sync, text } = show({ sources: [STOCKS, { ...COINBASE, state: 'failed', error: 'Coinbase: no answer' }] })
+    route.path = '/recap'
+    await nextTick()
+    expect(line()).toEqual(['Some values are not up to date', 'Some values are not up to date'])
+
+    Object.assign(sync, { phase: 'reading', sources: [STOCKS, { ...COINBASE, state: 'reading' }] })
+    await nextTick()
+    expect(line()).toEqual(['Updating', 'Updating'])
+
+    route.path = '/net-worth'
+    await nextTick()
+    expect(text()).toBe('Updating: Coinbase')
+  })
+
+  it('closes the open panel when the user comes to the Recap page', async () => {
+    show({ sources: [COINBASE] })
+    const popover = wrapper!.getComponent({ name: 'UPopover' })
+    await popover.vm.$emit('update:open', true)
+    route.path = '/income'
+    await nextTick()
+    expect(popover.props('open')).toBe(true)
+    route.path = '/recap'
+    await nextTick()
+    expect(popover.props('open')).toBe(false)
+    await popover.vm.$emit('update:open', true)
+    await nextTick()
+    expect(popover.props('open')).toBe(true)
   })
 
   it('reads only the failed ones with "Try again", and still offers a whole Sync', async () => {

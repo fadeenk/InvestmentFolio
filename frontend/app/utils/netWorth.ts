@@ -179,7 +179,7 @@ interface Totals {
   belowTotal: number
 }
 
-function totalsOn(input: NetWorthInput, index: ValuationIndex, date: string, today: string): Totals {
+export function totalsOn(input: NetWorthInput, index: ValuationIndex, date: string, today: string): Totals {
   let assetTotal = 0
   let investable = 0
   let belowTotal = 0

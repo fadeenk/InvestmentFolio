@@ -69,6 +69,7 @@ const pages = [
   { label: 'Transactions', path: '/transactions', long: false },
   { label: 'Income', path: '/income', long: false },
   { label: 'Crypto', path: '/crypto', long: false },
+  { label: 'Recap', path: '/recap', long: false },
   { label: 'Settings', path: '/settings', long: false },
 ]
 

@@ -2,7 +2,7 @@ import { forwardToCoinbase, forwardToEtherscan } from '../services/proxy.service
 import { jsonError } from '../utils/http'
 
 const TOKEN_VALUE = /^[A-Za-z0-9_-]{1,64}$/
-const OPAQUE_CURSOR = /^[\x21-\x7E]{1,1024}$/
+const OPAQUE_CURSOR = /^[\x20-\x7E]{1,1024}$/
 
 interface AllowedCoinbaseRead {
 	path: RegExp

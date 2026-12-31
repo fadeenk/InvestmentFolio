@@ -358,7 +358,7 @@ One connection is one address, read with Etherscan API v2 (`chainid`, `module=ac
 
 ### 11.9 Worker pass-through
 
-- `POST /api/proxy/coinbase`, body `{ path, query }`, header `Authorization: Bearer <jwt>`. Only these pass: the paths `/v2/accounts` and `/v2/accounts/<id>/transactions` with the query keys `limit` and `starting_after`, and the path `/api/v3/brokerage/accounts` with `limit` and `cursor`. Coinbase documents no format for that cursor, so any text of 1 to 1024 printable characters passes, and the Worker encodes it. The Worker sends a `GET` to Coinbase.
+- `POST /api/proxy/coinbase`, body `{ path, query }`, header `Authorization: Bearer <jwt>`. Only these pass: the paths `/v2/accounts` and `/v2/accounts/<id>/transactions` with the query keys `limit` and `starting_after`, and the path `/api/v3/brokerage/accounts` with `limit` and `cursor`. Coinbase documents no format for that cursor, so any text of 1 to 1024 printable ASCII characters passes, and the Worker encodes it. The Worker sends a `GET` to Coinbase.
 - `POST /api/proxy/etherscan`, body `{ chainid, module, action, address, startblock, endblock, page, offset, sort }`, header `X-Etherscan-Key`. Only the three actions and a well-formed address pass. The Worker adds the key to the Etherscan URL.
 - Both answer with the upstream status and body. The Worker keeps no key, token, request or response and logs none. CORS allows the extra header.
 - The JSON export on the Settings page leaves `exchangeConnections` out, and "Delete vault data" removes the keys with the rest, so a key never leaves the encrypted file.

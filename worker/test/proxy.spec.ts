@@ -80,7 +80,7 @@ describe('coinbase pass-through', () => {
 		expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${JWT}`)
 	})
 
-	it.each(['789100', 'v1:2026-06-30T00:00:00.5Z|abc~', 'a&limit=1#?', 'x'.repeat(1024)])(
+	it.each(['789100', 'v1:2026-06-30T00:00:00.5Z|abc~', 'a&limit=1#? b', 'x'.repeat(1024)])(
 		'sends the brokerage cursor %s as one encoded value, because Coinbase documents no format',
 		async (cursor) => {
 			const upstream = mockUpstream({ accounts: [] })

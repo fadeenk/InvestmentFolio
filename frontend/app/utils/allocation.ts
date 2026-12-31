@@ -27,6 +27,7 @@ import {
   TAX_ORDER,
 } from '@/utils/fundTables'
 import { buildNetWorth, daysBetween, todayISO } from '@/utils/netWorth'
+import type { AssetLine } from '@/utils/netWorth'
 import { hasNoPublicTicker } from '@/utils/vestwell'
 
 /** The part of the payload that the breakdowns need. */
@@ -34,8 +35,9 @@ export type AllocationInput = Pick<VaultPayload, 'owners' | 'assets' | 'debts' |
   Partial<Pick<VaultPayload, 'priceHistory'>>
 
 export interface AllocationOptions {
-  /** Count only Assets with the investable flag on. */
   investableOnly?: boolean
+  subtractLinkedDebts?: boolean
+  valuesOn?: string
   today?: string
 }
 
@@ -127,12 +129,12 @@ export function taxTreatmentOf(asset: Asset): TaxTreatment {
   }
 }
 
-/** The liquidity of a whole Asset, or null when it depends on the holding (brokerage and HSA accounts). */
 function liquidityOf(asset: Asset): Liquidity | null {
   switch (asset.kind) {
     case AssetKind.Cash:
       return Liquidity.CashNow
     case AssetKind.Crypto:
+      return null
     case AssetKind.Vehicle:
       return Liquidity.CashWithinMonth
     case AssetKind.Property:
@@ -240,6 +242,26 @@ function investmentSlices(asset: Account, value: number, input: AllocationInput)
   return slices
 }
 
+function cryptoSlices(asset: Account, value: number): Slice[] {
+  const share = asset.sharePct / 100
+  const cash = Math.min(Math.max(asset.cashBalance, 0), value)
+  return [
+    { asset, symbol: null, label: asset.displayName, value: (value - cash) * share, composition: classOnlyComposition(AllocationClass.Crypto) },
+    { asset, symbol: null, label: 'Cash', value: cash * share, composition: classOnlyComposition(AllocationClass.Cash) },
+  ].filter((slice) => slice.value > 0)
+}
+
+function slicesOf(line: AssetLine, input: AllocationInput): Slice[] {
+  const { asset } = line
+  if (isAccountAsset(asset) && asset.kind === AssetKind.Investment) return investmentSlices(asset, line.value, input)
+  if (isAccountAsset(asset) && asset.kind === AssetKind.Crypto && asset.valuationMode === ValuationMode.Calculated) return cryptoSlices(asset, line.value)
+  return [{ asset, symbol: null, label: asset.displayName, value: line.counted, composition: classOnlyComposition(wholeAssetClass(asset)) }]
+}
+
+function equityShare(line: AssetLine): number {
+  return line.equity === null ? 1 : Math.max(0, line.equity) / line.counted
+}
+
 // ── Rows ──────────────────────────────────────────────────────────────────────
 
 /** Row key → source label → value. */
@@ -301,7 +323,7 @@ export function isFundDataStale(profile: Pick<FundProfile, 'fetchedAt'>, today: 
 
 export function buildBreakdowns(input: AllocationInput, options: AllocationOptions = {}): Breakdowns {
   const today = options.today ?? todayISO()
-  const snapshot = buildNetWorth(input, today, today)
+  const snapshot = buildNetWorth(input, options.valuesOn ?? today, today)
   const profileOf = (symbol: string): FundProfile | undefined => {
     const ov = input.fundOverrides[normalizeSymbol(symbol)]
     return input.fundData[normalizeSymbol(ov?.proxy ?? symbol)]
@@ -329,12 +351,10 @@ export function buildBreakdowns(input: AllocationInput, options: AllocationOptio
     if (line.isClosed || line.belowTotal || line.value <= 0 || asset.sharePct <= 0) continue
     if (options.investableOnly && !asset.investable) continue
 
-    const slices: Slice[] =
-      asset.kind === AssetKind.Investment && isAccountAsset(asset)
-        ? investmentSlices(asset, line.value, input)
-        : [{ asset, symbol: null, label: asset.displayName, value: line.counted, composition: classOnlyComposition(wholeAssetClass(asset)) }]
+    const kept = options.subtractLinkedDebts ? equityShare(line) : 1
+    if (kept <= 0) continue
 
-    for (const slice of slices) {
+    for (const slice of slicesOf(line, input).map((whole) => ({ ...whole, value: whole.value * kept }))) {
       sum += slice.value
       const source = sliceSourceLabel(slice)
       addScaled(total, slice.composition, slice.value)

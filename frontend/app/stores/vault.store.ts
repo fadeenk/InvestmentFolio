@@ -19,6 +19,7 @@ import {
 } from '@/utils/vaultHandleStore'
 
 const DEFAULT_FILE_NAME = 'folio.iFolio'
+const STOCK_RULES_SCHEMA_VERSION = 9
 
 export class VaultFileChangedError extends Error {
   constructor() {
@@ -152,8 +153,8 @@ export const useVaultStore = defineStore('vault', () => {
 
   /** Show the content of a file. An upgraded file is saved at once; without write access it stays marked as changed. */
   async function _showPayload(decrypted: VaultPayload, bytes: ArrayBuffer): Promise<void> {
-    const { payload: upgradedPayload, migrated } = normalizePayload(decrypted)
-    if (migrated) {
+    const { payload: upgradedPayload, migrated, fromVersion } = normalizePayload(decrypted)
+    if (fromVersion < STOCK_RULES_SCHEMA_VERSION) {
       try {
         upgradeStockRecords(upgradedPayload)
       } catch {

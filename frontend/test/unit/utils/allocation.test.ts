@@ -14,7 +14,8 @@ import {
   WeightUnit,
 } from '~/types/enums'
 import { buildBreakdowns, holdingSymbols, institutionOf, isFundDataStale, looksLikeTicker, taxTreatmentOf, wantedSymbols } from '~/utils/allocation'
-import type { AllocationInput, BreakdownRow } from '~/utils/allocation'
+import type { AllocationInput, AllocationOptions, BreakdownRow } from '~/utils/allocation'
+import type { Account } from '~/types/vault'
 import { TODAY, account, otherAsset, position, profile, profiles, valuation } from '../../helpers/allocation'
 
 const SPXX = profile({
@@ -147,6 +148,87 @@ describe('buildBreakdowns: asset class', () => {
 
   it('reports the value with no class', () => {
     expect(b.unclassifiedValue).toBe(200)
+  })
+})
+
+describe('buildBreakdowns: the cash of a crypto account', () => {
+  const withCash = (cashBalance: number, partial: Partial<Account> = {}) => {
+    const base = sample()
+    return { ...base, assets: base.assets.map((a) => (a.id === 'btc' ? { ...a, cashBalance, ...partial } : a)) as AllocationInput['assets'] }
+  }
+
+  it('counts it as cash, and only the coins as crypto', () => {
+    const b = buildBreakdowns(withCash(40), { today: TODAY })
+
+    expect(b.total).toBe(3180)
+    expect(values(b.assetClass)).toMatchObject({ [AllocationClass.Crypto]: 110, [AllocationClass.Cash]: 440 })
+    expect(values(b.liquidity)).toMatchObject({ [Liquidity.CashNow]: 440, [Liquidity.CashWithinMonth]: 1610 })
+    expect(b.assetClass.find((r) => r.key === AllocationClass.Cash)!.sources).toContainEqual({ label: 'Cash · Sample wallet', value: 40 })
+    expect(b.assetClass.find((r) => r.key === AllocationClass.Crypto)!.sources).toEqual([{ label: 'Sample wallet', value: 110 }])
+  })
+
+  it.each([
+    ['more than the account is worth', 500, { [AllocationClass.Cash]: 550 }],
+    ['below 0', -20, { [AllocationClass.Cash]: 400, [AllocationClass.Crypto]: 150 }],
+  ])('keeps the total when the cash is %s', (_name, cash, classes) => {
+    const b = buildBreakdowns(withCash(cash), { today: TODAY })
+    expect(b.total).toBe(3180)
+    expect(values(b.assetClass)).toMatchObject(classes)
+  })
+
+  it('counts a typed crypto account as crypto', () => {
+    const input = withCash(40, { valuationMode: ValuationMode.Typed })
+    const b = buildBreakdowns({ ...input, valuations: [...input.valuations, valuation('btc', 150)] }, { today: TODAY })
+    expect(values(b.assetClass)[AllocationClass.Crypto]).toBe(150)
+  })
+})
+
+describe('buildBreakdowns: linked Debts and a past date', () => {
+  const debt = (id: string, linkedAssetId: string | null): AllocationInput['debts'][number] => ({
+    id,
+    displayName: `Sample debt ${id}`,
+    ownerId: 'o1',
+    sharePct: 100,
+    linkedAssetId,
+    interestRatePct: null,
+    closedOn: null,
+    notes: '',
+  })
+
+  it('takes the linked Debts off their Asset, and leaves out an Asset with nothing left', () => {
+    const base = sample()
+    const input = {
+      ...base,
+      debts: [...base.debts, debt('car-loan', 'car'), debt('card', null)],
+      valuations: [...base.valuations, valuation('car-loan', 260), valuation('card', 70)],
+    }
+    const b = buildBreakdowns(input, { today: TODAY, subtractLinkedDebts: true })
+
+    expect(values(b.assetClass)).toMatchObject({ [AllocationClass.RealEstate]: 100, [AllocationClass.Other]: 50 })
+    expect(b.total).toBe(3180 - 400 - 200)
+    expect(buildBreakdowns(input, { today: TODAY }).total).toBe(3180)
+  })
+
+  it('takes a Debt off each part of an investment account in proportion', () => {
+    const base = sample()
+    const input = { ...base, debts: [...base.debts, debt('margin', 'brk')], valuations: [...base.valuations, valuation('margin', 550)] }
+    const partsOf = (options: AllocationOptions) =>
+      Object.fromEntries(
+        buildBreakdowns(input, options)
+          .assetClass.flatMap((r) => r.sources ?? [])
+          .filter((s) => s.label.endsWith('Sample brokerage'))
+          .map((s) => [s.label.split(' ')[0], s.value]),
+      )
+
+    expect(partsOf({ today: TODAY })).toEqual({ SPXX: 600, BNDX: 400, Cash: 100 })
+    expect(partsOf({ today: TODAY, subtractLinkedDebts: true })).toEqual({ SPXX: 300, BNDX: 200, Cash: 50 })
+  })
+
+  it('takes the values of the day it is asked for', () => {
+    const base = sample()
+    const input = { ...base, valuations: [...base.valuations, valuation('car', 350, '2025-12-31')] }
+    const b = buildBreakdowns(input, { today: TODAY, valuesOn: '2025-12-31' })
+    expect(b.total).toBe(350)
   })
 })
 

@@ -1,7 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// Browser tests for layout, which happy-dom cannot measure. Run: npm --workspace=frontend run test:e2e
-const PORT = 3123
+const PORT = Number(process.env.E2E_PORT ?? 3123)
 
 export default defineConfig({
   testDir: './e2e',
@@ -19,7 +18,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,
-    // No market data in these tests: the Worker URL points at a closed port.
     env: { NUXT_PUBLIC_WORKER_URL: 'http://127.0.0.1:9', E2E: '1' },
   },
 })

@@ -323,8 +323,14 @@ export interface Account extends AssetBase {
   /** Uninvested cash. For CASH accounts this equals currentBalance. */
   cashBalance: number
   lastUpdatedAt: string // ISO 8601
+  cashReadings?: CashReading[]
   /** Daily balance history for charting. Populated by market data sync. */
   balanceHistory?: BalancePoint[]
+}
+
+export interface CashReading {
+  date: string
+  amount: number
 }
 
 export type Asset = Account | OtherAsset

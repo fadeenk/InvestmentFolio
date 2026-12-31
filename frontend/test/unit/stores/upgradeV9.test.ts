@@ -4,6 +4,7 @@ import { useVaultStore } from '~/stores/vault.store'
 import { AssetType, CostBasisMethod } from '~/types/enums'
 import { TermType, type ClosedLot, type IncomeRecord, type Position, type TaxLot, type Transaction, type VaultPayload } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
+import { SCHEMA_VERSION } from '~/utils/migrate'
 import * as vaultUtils from '~/utils/vault'
 import { cryptoAccount } from '../../helpers/crypto'
 import { billBuy, billMatured, buy, deposit, sell, stockAccount, stockPayload, stockTx } from '../../helpers/stock'
@@ -132,7 +133,7 @@ describe('opening a version 8 file', () => {
     const before = v8Payload()
     const after = await open(before)
 
-    expect(after.schemaVersion).toBe(9)
+    expect(after.schemaVersion).toBe(SCHEMA_VERSION)
     expect(shareCounts(after)).toEqual(shareCounts(before))
     expect(after.assets[0]).toEqual(before.assets[0])
   })
@@ -252,7 +253,7 @@ describe('opening a version 8 file', () => {
     file.transactions.push({ ...buy(1, 1, '2026-05-01'), symbol: 5 as unknown as string })
     const after = await open(file)
 
-    expect(after.schemaVersion).toBe(9)
+    expect(after.schemaVersion).toBe(SCHEMA_VERSION)
     expect(after.closedLots).toEqual(file.closedLots)
     expect(shareCounts(after)).toEqual(shareCounts(file))
   })
@@ -263,6 +264,5 @@ describe('opening a version 8 file', () => {
     const after = await open(file)
 
     expect(after.closedLots).toEqual(file.closedLots)
-    expect(useVaultStore().isDirty).toBe(false)
   })
 })

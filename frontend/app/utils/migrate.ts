@@ -1,31 +1,3 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// utils/migrate.ts
-//
-// Turns a decrypted payload into the current shape (schemaVersion 9).
-//   • v1 files: Accounts become Assets, one Owner is created, cash balances
-//     become Valuations.
-//   • v2 files: gain the crypto fields (exchangeConnections, worthlessCoins).
-//   • v3 files: gain the fund fields (fundData, fundOverrides).
-//   • v4 files: gain the after-tax rates and the reminder ages, and lose the
-//     Google Sheets client ID.
-//   • v5 files: each Debt gains an interest rate (null). A precious-metals
-//     Asset may gain a purchase date, a cost and a sold price (all optional).
-//   • v6 files: the bank list gains Vestwell, so an older build refuses a v7 file
-//     instead of misreading a Vestwell account.
-//   • v7 files (also those written by a load script): missing fields get
-//     defaults and records that point at nothing are dropped.
-//   • v8 files: an account may hold an institution name and a coverage
-//     (FDIC, SIPC, none), and the payload gains the user's insurance limits.
-//   • v9 files: a transfer may move shares (securityTransfer), so an older build
-//     refuses the file instead of reading the shares as cash.
-// The payload is changed in place so fields this module does not know survive.
-//
-// A file is saved right after it is migrated, so this module never replaces a
-// value it does not recognise: an unknown bank or account type is kept as it is,
-// and an unknown asset kind or value mode stops the open. A new enum value or a
-// new required field needs a schemaVersion bump.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import {
   AccountType,
   AssetKind,
@@ -48,6 +20,7 @@ import {
 import type {
   AfterTaxSettings,
   Asset,
+  CashReading,
   Debt,
   ExchangeConnection,
   FundHolding,
@@ -70,7 +43,7 @@ import { localDate, todayISO } from '@/utils/netWorth'
 import { DEFAULT_REMINDER_DAYS, REMINDER_KINDS } from '@/utils/reminders'
 import { DEFAULT_AFTER_TAX_SETTINGS } from '@/utils/taxDefaults'
 
-export const SCHEMA_VERSION = 9
+export const SCHEMA_VERSION = 10
 export const DEFAULT_OWNER_NAME = 'Me'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -80,8 +53,8 @@ const LEGACY_ACCOUNT_TYPES: Record<string, AccountType> = { CASH: AccountType.CA
 
 export interface NormalizeResult {
   payload: VaultPayload
-  /** True when the payload came from an older schema version and was upgraded. */
   migrated: boolean
+  fromVersion: number
 }
 
 type Loose = Record<string, unknown>
@@ -220,6 +193,16 @@ function normalizeReminderDays(value: unknown): ReminderDays {
   return days
 }
 
+function normalizeCashReadings(value: unknown): CashReading[] {
+  const byDate = new Map<string, CashReading>()
+  for (const raw of Array.isArray(value) ? value.filter(isRecord) : []) {
+    const date = asDateOrNull(raw.date)
+    if (date === null || typeof raw.amount !== 'number' || !Number.isFinite(raw.amount)) continue
+    byDate.set(date, { ...raw, date, amount: raw.amount })
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))
+}
+
 function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: string, fallbackDate: string): Asset {
   const type = asAccountType(raw.type)
 
@@ -255,6 +238,7 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
     const other: Loose = { ...base, valuationMode: metal ? ValuationMode.Calculated : ValuationMode.Typed }
     dropMetalsOnlyFields(other)
     delete other.discountPct
+    delete other.cashReadings
     if (metal) other.metal = metal
     if (kind === AssetKind.PreciousMetals) {
       const purchasedOn = asDateOrNull(raw.purchasedOn)
@@ -284,6 +268,9 @@ function normalizeAsset(raw: Loose, ownerIds: Set<string>, defaultOwnerId: strin
   if (raw.coverage !== undefined && !isOneOf(ALL_COVERAGES, raw.coverage)) throw new Error(UNKNOWN_VALUE_MESSAGE)
   if (typeof raw.institution === 'string' && raw.institution.trim()) account.institution = raw.institution.trim()
   else delete account.institution
+  const cashReadings = kind === AssetKind.Cash ? [] : normalizeCashReadings(raw.cashReadings)
+  if (cashReadings.length > 0) account.cashReadings = cashReadings
+  else delete account.cashReadings
   // Only a precious-metals Asset has a weight or a purchase, and only a private investment has a discount.
   dropMetalsOnlyFields(account)
   delete account.discountPct
@@ -662,5 +649,5 @@ export function normalizePayload(input: unknown): NormalizeResult {
   p.valuations = normalizeValuations([...(Array.isArray(p.valuations) ? p.valuations : []), ...legacyCashValuations], itemIds)
   p.schemaVersion = SCHEMA_VERSION
 
-  return { payload: p as unknown as VaultPayload, migrated }
+  return { payload: p as unknown as VaultPayload, migrated, fromVersion: version }
 }

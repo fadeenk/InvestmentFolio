@@ -481,6 +481,26 @@ describe('crypto ledger: Positions and values', () => {
     expect(new Set(dates).size).toBe(dates.length)
   })
 
+  it('has a point on each December 31, so the value at the end of a year stays the same later', () => {
+    const payload = cryptoPayload({
+      priceHistory: {
+        'BTC-USD': [
+          { date: '2022-06-01', close: 100 },
+          { date: '2022-12-31', close: 170 },
+          { date: '2023-12-31', close: 420 },
+        ],
+      },
+      transactions: [cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 2, price: 100, date: '2022-06-01T12:00:00' })],
+    })
+
+    const history = computeCryptoLedger(payload, TODAY).balanceHistoryByAccount.get('w1')!
+
+    expect(history.filter((p) => p.date.endsWith('-12-31'))).toEqual([
+      { date: '2022-12-31', balance: 340 },
+      { date: '2023-12-31', balance: 840 },
+    ])
+  })
+
   it('ignores records of accounts that are not crypto accounts', () => {
     const payload = cryptoPayload({
       transactions: [cryptoTx({ accountId: 'not-an-account', type: BUY, symbol: 'BTC', quantity: 1, price: 1, date: '2023-01-01T12:00:00' })],

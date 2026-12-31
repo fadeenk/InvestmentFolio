@@ -761,7 +761,7 @@ describe('normalizePayload: v8 to v9 (security transfers, price dates, Sync time
     const { payload, migrated } = normalizePayload(v8({ transactions: [record('in'), record('out', { quantity: -3 })] }))
 
     expect(migrated).toBe(true)
-    expect(payload.schemaVersion).toBe(9)
+    expect(payload.schemaVersion).toBe(SCHEMA_VERSION)
     expect(payload.transactions).toEqual([
       { ...record('in'), type: TransactionType.TRANSFER_IN, securityTransfer: EMPTY },
       { ...record('out', { quantity: -3 }), type: TransactionType.TRANSFER_IN, securityTransfer: EMPTY },
@@ -803,7 +803,7 @@ describe('normalizePayload: v8 to v9 (security transfers, price dates, Sync time
       schemaVersion: 9,
     })
 
-    expect(migrated).toBe(false)
+    expect(migrated).toBe(true)
     expect(payload.transactions.map((tx) => tx.securityTransfer)).toEqual([
       EMPTY,
       EMPTY,
@@ -876,8 +876,55 @@ describe('normalizePayload: v8 to v9 (security transfers, price dates, Sync time
     expect(normalizePayload(v8({ lastSyncSummary: synced })).payload.lastSyncSummary).toBeNull()
   })
 
-  it('refuses a version 10 file', () => {
-    expect(() => normalizePayload({ ...v8(), schemaVersion: 10 })).toThrow('newer version')
+  it('refuses a file of the next version', () => {
+    expect(() => normalizePayload({ ...v8(), schemaVersion: SCHEMA_VERSION + 1 })).toThrow('newer version')
+  })
+})
+
+describe('normalizePayload: v9 to v10 (cash readings)', () => {
+  const file = (kind: AssetKind, cashReadings?: unknown, schemaVersion = SCHEMA_VERSION) => ({
+    schemaVersion,
+    owners: [{ id: 'o1', name: 'Me' }],
+    assets: [{ id: 'a1', kind, displayName: 'Sample account', cashBalance: 5, currentBalance: 70, ...(cashReadings === undefined ? {} : { cashReadings }) }],
+  })
+
+  it('reports a migration, and changes no balance', () => {
+    const { payload, migrated, fromVersion } = normalizePayload(file(AssetKind.Investment, undefined, 9))
+
+    expect({ migrated, fromVersion, version: payload.schemaVersion }).toEqual({ migrated: true, fromVersion: 9, version: SCHEMA_VERSION })
+    expect(payload.assets[0]).toMatchObject({ cashBalance: 5, currentBalance: 70 })
+    expect(payload.assets[0]).not.toHaveProperty('cashReadings')
+  })
+
+  it.each([AssetKind.Investment, AssetKind.Crypto])(
+    'keeps the readings of an account of kind %s: one for each day, oldest first, and only those it can read',
+    (kind) => {
+      const { payload, migrated } = normalizePayload(
+        file(kind, [
+          { date: '2026-06-20', amount: 10 },
+          { date: '2026-06-05', amount: 300 },
+          { date: '2026-06-20', amount: 25 },
+          { date: '06/21/2026', amount: 1 },
+          { date: '2026-06-22', amount: '7' },
+          { date: '2026-06-23', amount: Number.NaN },
+          null,
+        ]),
+      )
+
+      expect(migrated).toBe(false)
+      expect(payload.assets[0]).toHaveProperty('cashReadings', [
+        { date: '2026-06-05', amount: 300 },
+        { date: '2026-06-20', amount: 25 },
+      ])
+    },
+  )
+
+  it.each([AssetKind.Cash, AssetKind.Property])('drops the readings of an Asset of kind %s', (kind) => {
+    expect(normalizePayload(file(kind, [{ date: '2026-06-20', amount: 10 }])).payload.assets[0]).not.toHaveProperty('cashReadings')
+  })
+
+  it.each([[[]], ['none'], [[{ date: 'x', amount: 1 }]]])('leaves the field out when no reading is left (%j)', (cashReadings) => {
+    expect(normalizePayload(file(AssetKind.Investment, cashReadings)).payload.assets[0]).not.toHaveProperty('cashReadings')
   })
 })
 

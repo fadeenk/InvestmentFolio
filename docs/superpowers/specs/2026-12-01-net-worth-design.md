@@ -1,6 +1,6 @@
 # iFolio net worth: design
 
-Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Section 19 (screens and insurance limits; schemaVersion 8) is built on branch `ifolio-net-worth/screens-and-insurance-limits`. Section 21 (one Sync) is built on branch `ifolio-net-worth/stage-2-one-sync`. Section 22 (one Update page) is built on branch `ifolio-net-worth/stage-3-update-page`. Phase 6 is design only.
+Status: phases 1, 2, 4 and 5 are merged. Section 17 (accounts filter, Debt interest rate, Jewelry; schemaVersion 6) is built on branch `ifolio-net-worth/debts-accounts-jewelry`. Section 18 (Vestwell importer, the old phase 3; schemaVersion 7) is built on branch `ifolio-net-worth/vestwell-importer`. Section 19 (screens and insurance limits; schemaVersion 8) is built on branch `ifolio-net-worth/screens-and-insurance-limits`. Section 21 (one Sync) is built on branch `ifolio-net-worth/stage-2-one-sync`. Section 22 (one Update page) is built on branch `ifolio-net-worth/stage-3-update-page`. Sections 24 to 26 (notes, cash in an account, Recap; schemaVersion 10) are built on branch `ifolio-net-worth/add-three-features-to-ifolio-fadee`. Phase 6 is design only.
 
 Terms (Asset, Debt, Valuation, Owner, Share, Net worth, Investable assets, Position, Tax lot) are defined in [GLOSSARY.md](../../../GLOSSARY.md). Three decisions are recorded as ADRs: [0001](../../adr/0001-history-from-valuations-not-snapshots.md), [0002](../../adr/0002-exchange-keys-stay-in-encrypted-file.md) and [0003](../../adr/0003-jewelry-is-precious-metals-not-investable.md).
 
@@ -260,7 +260,7 @@ The migration only adds the two payload fields. It changes no record.
 
 ### 11.2 Crypto Assets
 
-Each exchange or wallet is one Asset of the `crypto` kind, calculated from its Positions. The Crypto page adds one (name and Owner). A closed one keeps its history and shows as closed (the Net worth page closes it). The USD that bought the coins is not kept in the Asset: a crypto Asset is worth its Positions only, and its `cashBalance` is 0. Fiat deposits and withdrawals are not records.
+Each exchange or wallet is one Asset of the `crypto` kind, calculated from its Positions. The Crypto page adds one (name and Owner). A closed one keeps its history and shows as closed (the Net worth page closes it). The USD that bought the coins is not calculated from the records: a crypto Asset is worth its Positions plus the cash of its newest Cash reading (section 25). Fiat deposits and withdrawals are not records.
 
 ### 11.3 Crypto record convention
 
@@ -333,7 +333,7 @@ The USD value is the record's `native_amount`. Coinbase rounds it to cents, so a
 
 Coinbase lists staked ETH as `ETH2`. Both count as ETH, so `staking_transfer` and `retail_eth2_deprecation` (moves between them) are not records and are skipped.
 
-The fiat wallet (USD) is not read, and a record in a fiat currency is not a record: a crypto account holds no USD (11.2). `vault_withdrawal` moves coins inside Coinbase, which is one crypto Asset, so it is skipped too. A transfer to or from Coinbase Pro (`pro_*`, `exchange_*`) pairs with the other leg when the Pro account is its own crypto Asset in the file; with no other leg, a transfer in is a purchase and a transfer out removes lots with no gain (11.4).
+The records of the fiat wallet (USD) are not read, and a record in a fiat currency is not a record. A Sync reads only the balance of that wallet (25.5). `vault_withdrawal` moves coins inside Coinbase, which is one crypto Asset, so it is skipped too. A transfer to or from Coinbase Pro (`pro_*`, `exchange_*`) pairs with the other leg when the Pro account is its own crypto Asset in the file; with no other leg, a transfer in is a purchase and a transfer out removes lots with no gain (11.4).
 
 An `advanced_trade_fill` carries its commission in `advanced_trade_fill.commission`, in the quote currency of `advanced_trade_fill.product_id`. For a USD-quoted product (`BTC-USD`), the fill's quantity × price equals its gross `native_amount` and the commission comes on top, so the record's `fees` is that commission on the base-coin leg. A fill quoted in another coin, a non-base leg, and every other Coinbase type have `fees` 0.
 
@@ -394,7 +394,7 @@ Each `Exchange` becomes one crypto Asset (the `Account` values are sub-accounts 
 Chosen as minor and reversible, from the brief and this spec:
 
 - Crypto lots are always LIFO. The cost basis setting of an account does not change them.
-- A crypto Asset holds no USD cash. Fiat deposits and withdrawals are not records.
+- The records of a crypto Asset give no USD cash. Fiat deposits and withdrawals are not records. Since 2026-12-30 a Cash reading gives it (section 25).
 - Network-fee coins in a transfer are sold at the out price. An unpaired transfer out realizes nothing. An unpaired transfer in is a purchase.
 - Sync pairs transfers by amount and time (1 hour before to 3 days after, 90% to 100% of the amount).
 - Missing lots count at cost 0 and show as a warning.
@@ -402,7 +402,7 @@ Chosen as minor and reversible, from the brief and this spec:
 - A trade fee goes on the purchase leg.
 - The Worker proxy takes `POST` bodies, so no address or key is in a URL. The Etherscan key travels in the `X-Etherscan-Key` header.
 - Yahoo prices are saved as `{ date, close }` only. "Price is old" starts after 7 days.
-- The balance history of a crypto Asset is weekly, then daily for the last 30 days.
+- The balance history of a crypto Asset is weekly, then daily for the last 30 days, with a point on each December 31. Without that point, the growth of a past year (section 26) would change when the day leaves the last 30 days.
 - The Crypto page (`/crypto`) holds Sync, prices, coins, accounts and connections. The report is `/crypto/tax`.
 - Unmapped Coinbase types are skipped and counted, not guessed. The user decided `tx`, `transfer` and `asset_migration` on 2026-12-08 (11.7).
 - Staked ETH (`ETH2`) counts as ETH.
@@ -995,3 +995,103 @@ Decision from Fadee (2026-12-23): one chart had a series for each account and ea
 - By account: the total and the 10 largest accounts of that year with their colors, also those in the gray part, and one line for the others.
 - It is beside its year. On a narrow screen it is below the bars. It moves up or down to stay inside the part of the page that shows.
 - An account name is text that the user types, so it is never read as HTML.
+
+## 24. Notes
+
+Decision from Fadee (2026-12-30). Every Asset and every Debt has one free-text note with room for many lines. The field `notes` was in the file from the start (section 2), so the file format does not change.
+
+- The user types the note in the form of an Asset or a Debt, and in the account form in Settings. The field has many lines and no length limit.
+- A row shows a note icon only when its item has a note. A note of only spaces and empty lines counts as no note.
+- The icon opens the note in a box beside the row. The box keeps the line breaks. A long note scrolls inside the box.
+- The rows are those of Assets, Debts and Jewelry on Net worth, the accounts on Investments, the accounts in Settings and the crypto accounts on Crypto.
+- A note is text that the user types, so it is never read as HTML.
+- The CSV export has a Notes column (15.5).
+
+## 25. Cash in an account
+
+Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold cash that its records do not show: Optum gives no record for some of it, and Coinbase keeps a USD wallet. The user types that cash, and a Sync reads it from Coinbase. `utils/cashReadings.ts` holds the rules.
+
+### 25.1 File format (schemaVersion 10)
+
+| Field                  | Meaning                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `Account.cashReadings` | Cash readings, oldest first, one for each day: `{ date, amount }`. Optional. Only investment and crypto accounts have it |
+
+- A build of schemaVersion 9 would calculate the cash without the readings and save the wrong balance. The new version number makes it refuse the file.
+- The migration adds no field and changes no balance. A version 9 file already follows the stock rules of section 20, so its lots are not calculated again.
+- A reading with no valid date or amount is dropped when the file opens. So is a reading of any other kind of Asset.
+- `utils/migrate.ts` changes the payload in place, so a field that it does not know stays in the file. A file is saved right after a migration, so the migration never replaces a value that it does not know. It keeps an unknown bank or account type, and it refuses the file for an unknown kind of Asset or value mode.
+
+### 25.2 Rules
+
+- **Cash on a day** is the amount of the newest reading on or before that day, plus the records after the day of the reading. With no reading by then, it is the sum of all records up to that day. Example: $2,000 typed today and a $50 dividend next week give $2,050.
+- A reading is the cash at the end of its day. A record of the same day does not move it, whatever the time of the record.
+- A new reading replaces only the reading of its own day. The older ones stay, so the balance on a past day, and the Recap of a past year, do not change.
+- A reading is a correction, not a record. It is in no income, gain, deposit or cost.
+- **Clear** removes all readings of the account, and the calculated cash comes back. An account with no records has a calculated cash of 0.
+- Only a calculated investment or crypto account takes readings. The typed value of any other Asset is its whole value.
+- An account with no records and no Positions is worth its reading. Before its first reading it keeps its saved balances.
+- The records of an exchange do not say what happened to the USD, so no record moves the cash of a crypto account. It stays the same until the next reading.
+
+### 25.3 Where the cash counts
+
+- A crypto account is worth its Positions plus its cash. Its balance history has the cash from the first reading on.
+- **Allocation:** the cash of a crypto account is in the class Cash and in "Cash now". Its coins stay in the class Crypto.
+- **After tax:** cash has no gain, so a taxable account and a crypto account pay no tax on it.
+- **Insurance:** the cash of a broker counts against the SIPC cash limit (19.2). A crypto account has no Coverage, so its cash has none.
+- **Cash below 0** (20.7): when a reading is in effect, only the records after it explain a gap.
+
+### 25.4 Update balances
+
+- The group "Cash in accounts" is below the typed values, in the same table. It has one row for each open, calculated investment or crypto account. Keys, paste, hints and errors work as in the other rows.
+- A row shows the cash now, and where it comes from: calculated from the records, or the date of the reading.
+- A typed amount is saved with the value date of the page, in the same save.
+- A row with a reading has "Use calculated cash". The save clears the readings. Until then the user can undo it.
+- The net worth in the save bar has the typed cash and the clears in it. A value date before a newer reading changes nothing today, and the bar says so with a change of 0.
+
+### 25.5 Coinbase
+
+- A Sync reads the balance of each USD wallet in the answer of `GET /v2/accounts`, which it already asks for. It writes the sum as a reading of today, so it replaces an amount that the user typed.
+- When the amount in effect is already the same, the Sync writes nothing.
+- When the answer has no USD wallet, or a balance that is not a number, the saved cash stays. A balance of 0 is an amount.
+- Two connections of one crypto account count each wallet id once. When one of them gives no balance, the saved cash stays.
+- Money in another currency is left out, because the app counts only USD.
+- The records of a USD wallet are still not read (11.7).
+- The Update page says on the row of such an account that a Sync replaces the amount.
+
+## 26. Recap
+
+Decision from Fadee (2026-12-30). A page that shows one year in percentages, safe to share. Its layout is the mockup that Fadee approved. `pages/recap.vue` shows it, and `utils/recap.ts` makes its data.
+
+### 26.1 The page
+
+- The page is `/recap`, "Recap" in the menu, under "More" on a phone.
+- The year picker goes from the first year to the current one, and starts at the current one. The first year is the year of the day after the oldest data of the file: data from 2018-12-31 starts at 2019.
+- From top to bottom: the year, its Net worth growth, and 3 charts:
+  1. **Net worth growth by year**: one bar for each year of the picker. The chosen year is bright, the others are dim. A year below 0 is red and goes down from the baseline. Each bar has its percentage and its year.
+  2. **During the year, since January 1**: a line in percent that ends in a dot with its percentage.
+  3. **What I own**: a donut and a list with a percentage for each group.
+
+### 26.2 The numbers
+
+- **Net worth growth** of a year is the Net worth at the end of the year against the Net worth on December 31 of the year before. The end of the current year is today. It includes the money that the user saved.
+- A year that starts with a Net worth of 0 or less, or with no data, has no percentage. It keeps its place, with a dash.
+- The line starts at 0% on December 31 of the year before, and its last point is the growth of the year.
+- Every percentage is a whole number. A group above 0% and below 1% shows "<1%".
+- **What I own** counts the equity of each Asset in the total: its value × Share, minus its linked Debts. An Asset with less than 0 left counts as 0. A Debt with no linked Asset is not in it. Homes, cars and jewelry count, also when they are not Investable assets.
+- From 2026 on, the groups are the asset classes of section 7. Before 2026 the file has totals and no Positions, so the groups are investments, cash, crypto, real estate and other.
+- For a past year, the Positions on December 31 are calculated from the records and the saved closes (ADR 0001). The value of each account on that day is the one that Net worth uses. The mix of a fund comes from its newest fund data.
+- A group has the same color in every year.
+
+### 26.3 Nothing private
+
+- The page, its tooltips, the text for screen readers, the images and their file names hold percentages, years, dates and the names of the groups. They hold no amount and no name of an account, an Asset, a bank or an Owner.
+- The data of the page has no place for an amount: `utils/recap.ts` returns percentages only.
+- While the Recap is open, the Sync status in the top strip names no Source.
+
+### 26.4 Images
+
+- "Save image" gives one PNG of 1080 × 1350 with the whole recap. Each chart has its own button for a PNG of that chart.
+- An image has the same charts, fonts and theme as the page.
+- The file names are `ifolio-recap-2026.png`, `ifolio-recap-2026-growth.png`, `ifolio-recap-2026-year.png` and `ifolio-recap-2026-owned.png`.
+- The browser draws the image. Nothing leaves the device.

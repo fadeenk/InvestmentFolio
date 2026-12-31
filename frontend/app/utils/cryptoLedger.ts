@@ -484,10 +484,12 @@ export function coinsDelta(tx: Transaction): number {
   return tx.type === TransactionType.Sell || tx.type === TransactionType.TRANSFER_OUT ? -quantity : quantity
 }
 
-/**
- * Value of each crypto account over time: holdings × price on the date.
- * One point per week, one per day for the last 30 days, and today's point is the account's balance.
- */
+function nextHistoryDay(date: string, dailyFrom: string): string {
+  const next = addDays(date, date < dailyFrom ? 7 : 1)
+  const yearEnd = `${date.slice(0, 4)}-12-31`
+  return date < yearEnd && yearEnd < next ? yearEnd : next
+}
+
 function buildBalanceHistories(
   transactions: readonly Transaction[],
   cryptoIds: ReadonlySet<string>,
@@ -513,7 +515,7 @@ function buildBalanceHistories(
     const holdings = new Map<string, number>()
     const history: BalancePoint[] = []
     let next = 0
-    for (let date = start; date < today; date = addDays(date, date < dailyFrom ? 7 : 1)) {
+    for (let date = start; date < today; date = nextHistoryDay(date, dailyFrom)) {
       while (next < events.length && events[next]!.date <= date) {
         const event = events[next++]!
         holdings.set(event.coin, (holdings.get(event.coin) ?? 0) + event.delta)

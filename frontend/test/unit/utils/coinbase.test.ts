@@ -117,7 +117,7 @@ describe('fetchCoinbaseRecords', () => {
 
     expect(result.records.map((r) => r.id)).toEqual(['t1', 't2', 't3', 't4'])
     expect(result.accounts).toBe(2)
-    expect(result.requests).toBe(4)
+    expect(result.requests).toBe(5)
     expect(calls.find((c) => c.path.endsWith('acc-1/transactions') && c.query.starting_after)?.query.starting_after).toBe('t2')
     for (const call of calls) expect(call.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/)
   })
@@ -140,10 +140,40 @@ describe('fetchCoinbaseRecords', () => {
 
     const result = await fetchCoinbaseRecords(connection, { workerBase: 'https://worker.example', fetchImpl, delayMs: 0 }, new Set())
 
-    expect(calls.map((c) => c.path)).toEqual(['/v2/accounts', '/v2/accounts/acc-1/transactions'])
+    expect(calls.map((c) => c.path)).toEqual(['/v2/accounts', '/v2/accounts/acc-1/transactions', '/api/v3/brokerage/accounts'])
     expect(result.accounts).toBe(1)
     expect(result.fiatAccountsSkipped).toBe(2)
     expect(result.records.map((r) => r.id)).toEqual(['t1'])
+  })
+
+  it('reads the USD of every brokerage page with its own query, and signs the path without it', async () => {
+    const calls: Call[] = []
+    const usd = (uuid: string) => ({
+      uuid,
+      type: 'ACCOUNT_TYPE_FIAT',
+      currency: 'USD',
+      available_balance: { value: '1.5', currency: 'USD' },
+      hold: { value: '20', currency: 'USD' },
+    })
+    const fetchImpl = fakeWorker(
+      {
+        '/v2/accounts': () => ({ data: [] }),
+        '/api/v3/brokerage/accounts': (q) =>
+          q.cursor ? { accounts: [usd('b')], has_next: false, cursor: '' } : { accounts: [usd('a')], has_next: true, cursor: 'next' },
+      },
+      calls,
+    )
+
+    const result = await fetchCoinbaseRecords(connection, { workerBase: 'https://worker.example', fetchImpl, delayMs: 0 }, new Set())
+
+    expect([...result.usdWallets!]).toEqual([
+      ['a', 21.5],
+      ['b', 21.5],
+    ])
+    const cashCalls = calls.filter((c) => c.path === '/api/v3/brokerage/accounts')
+    expect(cashCalls.map((c) => c.query)).toEqual([{ limit: '250' }, { limit: '250', cursor: 'next' }])
+    for (const { authorization } of cashCalls)
+      expect(decodePart(authorization.replace('Bearer ', '').split('.')[1]!).uri).toBe('GET api.coinbase.com/api/v3/brokerage/accounts')
   })
 
   it('also stops at a page of records that are known or are of a type that is never saved', async () => {

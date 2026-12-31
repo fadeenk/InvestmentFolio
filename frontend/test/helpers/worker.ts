@@ -11,10 +11,49 @@ export function setWorkerUrl(url: string | null): void {
   else (globalThis as WorkerGlobal).__FOLIO_WORKER_URL__ = url
 }
 
-export interface FiatWallet {
-  id: string
-  code?: string
-  balance?: { amount?: unknown; currency?: string } | null
+export interface BrokerageAccount {
+  uuid?: string
+  type?: string
+  platform?: string
+  currency?: string
+  available_balance?: { value?: unknown; currency?: string } | null
+  hold?: { value?: unknown; currency?: string } | null
+}
+
+export interface BrokerageAnswer {
+  pages: BrokerageAccount[][]
+  status?: number
+  text?: string
+}
+
+export function fiatAccount(currency: string, available: unknown, hold: unknown = '0', uuid = currency.toLowerCase()): BrokerageAccount {
+  return {
+    uuid,
+    type: 'ACCOUNT_TYPE_FIAT',
+    platform: 'ACCOUNT_PLATFORM_CONSUMER',
+    currency,
+    available_balance: { value: available, currency },
+    hold: { value: hold, currency },
+  }
+}
+
+function v2FiatWallets({ pages }: BrokerageAnswer) {
+  return pages
+    .flat()
+    .filter(({ type }) => type === 'ACCOUNT_TYPE_FIAT')
+    .map(({ uuid, currency, available_balance: available }) => ({
+      id: uuid,
+      type: 'fiat',
+      currency: { code: currency, type: 'fiat' },
+      balance: { amount: available?.value, currency: available?.currency },
+    }))
+}
+
+function brokeragePage({ pages, status = 200, text }: BrokerageAnswer, cursor: string | undefined): Response {
+  const index = cursor ? Number(cursor.replace('page-', '')) : 0
+  const hasNext = index + 1 < pages.length
+  const body = { accounts: pages[index] ?? [], has_next: hasNext, cursor: hasNext ? `page-${index + 1}` : '' }
+  return new Response(text ?? JSON.stringify(body), { status })
 }
 
 export interface FakeServices {
@@ -24,7 +63,7 @@ export interface FakeServices {
     status?: number
     /** Ids of fiat wallets (USD), which the fake lists as `fiat` accounts. */
     fiatAccounts?: string[]
-    fiatWallets?: FiatWallet[]
+    brokerage?: BrokerageAnswer
     /** Records of an account in pages, newest first. Replaces `records` for that account. */
     pages?: Record<string, CoinbaseTransactionRecord[][]>
   }
@@ -49,19 +88,17 @@ export function fakeWorker(services: FakeServices, log: string[] = []): typeof f
 
     if (url.endsWith('/api/proxy/coinbase')) {
       const { path, query } = JSON.parse(String(init?.body)) as { path: string; query: Record<string, string> }
-      log.push(`coinbase ${path}${query.starting_after ? ` after ${query.starting_after}` : ''}`)
+      const after = query.starting_after ?? query.cursor
+      log.push(`coinbase ${path}${after ? ` after ${after}` : ''}`)
       const coinbase = services.coinbase
       if (!coinbase) return json({ error: 'no service' }, 500)
       if (coinbase.status && coinbase.status !== 200) return json({ errors: [{ message: 'Unauthorized' }] }, coinbase.status)
+      const brokerage = coinbase.brokerage ?? { pages: [] }
+      if (path === '/api/v3/brokerage/accounts') return brokeragePage(brokerage, query.cursor)
       if (path === '/v2/accounts') {
         const coinAccounts = coinbase.accounts.map((id) => ({ id, type: 'wallet', currency: { type: 'crypto' } }))
         const fiat = (coinbase.fiatAccounts ?? []).map((id) => ({ id, type: 'fiat', currency: { code: 'USD', type: 'fiat' } }))
-        const fiatWallets = (coinbase.fiatWallets ?? []).map(({ code, ...wallet }) => ({
-          ...wallet,
-          type: 'fiat',
-          currency: { ...(code ? { code } : {}), type: 'fiat' },
-        }))
-        return json({ data: [...fiat, ...fiatWallets, ...coinAccounts], pagination: {} })
+        return json({ data: [...fiat, ...v2FiatWallets(brokerage), ...coinAccounts], pagination: {} })
       }
       const accountId = /accounts\/([^/]+)\/transactions/.exec(path)?.[1] ?? ''
       const pages = coinbase.pages?.[accountId]

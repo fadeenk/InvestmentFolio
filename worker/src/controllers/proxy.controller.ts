@@ -1,10 +1,30 @@
 import { forwardToCoinbase, forwardToEtherscan } from '../services/proxy.service'
 import { jsonError } from '../utils/http'
 
-// Only these Coinbase read endpoints pass through: the accounts list and the transactions of one account.
-const COINBASE_PATH = /^\/v2\/accounts(\/[A-Za-z0-9-]{1,64}\/transactions)?$/
-const COINBASE_QUERY_KEYS = new Set(['limit', 'starting_after'])
 const TOKEN_VALUE = /^[A-Za-z0-9_-]{1,64}$/
+const CURSOR_VALUE = /^[A-Za-z0-9_+/=-]{1,256}$/
+
+interface AllowedCoinbaseRead {
+	path: RegExp
+	query: ReadonlyMap<string, RegExp>
+}
+
+const ALLOWED_COINBASE_READS: readonly AllowedCoinbaseRead[] = [
+	{
+		path: /^\/v2\/accounts(\/[A-Za-z0-9-]{1,64}\/transactions)?$/,
+		query: new Map([
+			['limit', TOKEN_VALUE],
+			['starting_after', TOKEN_VALUE],
+		]),
+	},
+	{
+		path: /^\/api\/v3\/brokerage\/accounts$/,
+		query: new Map([
+			['limit', TOKEN_VALUE],
+			['cursor', CURSOR_VALUE],
+		]),
+	},
+]
 const BEARER_JWT = /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 
 const ETHERSCAN_ACTIONS = new Set(['txlist', 'txlistinternal', 'tokentx'])
@@ -36,13 +56,14 @@ export async function handleCoinbaseProxy(request: Request): Promise<Response> {
 	if (!body) return jsonError('Body must be a JSON object', 400)
 
 	const path = body.path
-	if (typeof path !== 'string' || !COINBASE_PATH.test(path)) return jsonError('Path is not allowed', 400)
+	const allowed = typeof path === 'string' ? ALLOWED_COINBASE_READS.find((read) => read.path.test(path)) : undefined
+	if (typeof path !== 'string' || !allowed) return jsonError('Path is not allowed', 400)
 
 	const query: Record<string, string> = {}
 	const rawQuery = body.query ?? {}
 	if (typeof rawQuery !== 'object' || rawQuery === null || Array.isArray(rawQuery)) return jsonError('Query must be an object', 400)
 	for (const [key, value] of Object.entries(rawQuery)) {
-		if (!COINBASE_QUERY_KEYS.has(key) || typeof value !== 'string' || !TOKEN_VALUE.test(value)) return jsonError(`Query parameter not allowed: ${key}`, 400)
+		if (typeof value !== 'string' || !allowed.query.get(key)?.test(value)) return jsonError(`Query parameter not allowed: ${key}`, 400)
 		query[key] = value
 	}
 

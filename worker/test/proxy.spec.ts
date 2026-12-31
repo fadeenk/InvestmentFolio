@@ -60,6 +60,26 @@ describe('coinbase pass-through', () => {
 		expect(urlOf(upstream.mock.calls[0][0])).toBe('https://api.coinbase.com/v2/accounts/abc-123/transactions?starting_after=tx-9')
 	})
 
+	it('allows the brokerage accounts list with its limit and cursor', async () => {
+		const answer = { accounts: [], has_next: false, cursor: '' }
+		const upstream = mockUpstream(answer)
+
+		const res = await send(
+			post(
+				'/api/proxy/coinbase',
+				{ path: '/api/v3/brokerage/accounts', query: { limit: '250', cursor: 'bWFkZS11cA+/==' } },
+				{ Authorization: `Bearer ${JWT}` },
+			),
+		)
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toEqual(answer)
+		const [url, init] = upstream.mock.calls[0]
+		expect(urlOf(url)).toBe('https://api.coinbase.com/api/v3/brokerage/accounts?limit=250&cursor=bWFkZS11cA%2B%2F%3D%3D')
+		expect(init?.method).toBe('GET')
+		expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${JWT}`)
+	})
+
 	it('passes an upstream error status through', async () => {
 		mockUpstream({ errors: [{ message: 'Unauthorized' }] }, 401)
 
@@ -77,22 +97,41 @@ describe('coinbase pass-through', () => {
 		expect(upstream).not.toHaveBeenCalled()
 	})
 
-	it.each(['/v2/accounts/abc/buys', '/v2/user', '/../etc', 'https://evil.example/v2/accounts', '/v2/accounts/a b/transactions'])(
-		'refuses the path %s',
-		async (path) => {
-			const upstream = mockUpstream({})
-
-			const res = await send(post('/api/proxy/coinbase', { path }, { Authorization: `Bearer ${JWT}` }))
-
-			expect(res.status).toBe(400)
-			expect(upstream).not.toHaveBeenCalled()
-		},
-	)
-
-	it('refuses a query parameter it does not know', async () => {
+	it.each([
+		'/v2/accounts/abc/buys',
+		'/v2/user',
+		'/../etc',
+		'https://evil.example/v2/accounts',
+		'/v2/accounts/a b/transactions',
+		'/v3/brokerage/accounts',
+		'/api/v3/brokerage/accounts/',
+		'/api/v3/brokerage/accounts/abc-123',
+		'/api/v3/brokerage/accounts?limit=5',
+		'/api/v3/brokerage/accounts/../orders',
+		'/api/v3/brokerage/orders',
+		'/api/v3/brokerage/orders/historical/batch',
+		'/api/v3/brokerage/portfolios',
+		'/api/v3/brokerage/key_permissions',
+	])('refuses the path %s', async (path) => {
 		const upstream = mockUpstream({})
 
-		const res = await send(post('/api/proxy/coinbase', { path: '/v2/accounts', query: { limit: '5', order: 'asc' } }, { Authorization: `Bearer ${JWT}` }))
+		const res = await send(post('/api/proxy/coinbase', { path }, { Authorization: `Bearer ${JWT}` }))
+
+		expect(res.status).toBe(400)
+		expect(upstream).not.toHaveBeenCalled()
+	})
+
+	it.each<[string, string, Record<string, string>]>([
+		['an unknown key on the v2 list', '/v2/accounts', { limit: '5', order: 'asc' }],
+		['the v3 cursor on the v2 list', '/v2/accounts', { cursor: 'abc' }],
+		['the v2 cursor on the v3 list', '/api/v3/brokerage/accounts', { starting_after: 'abc' }],
+		['an unknown key on the v3 list', '/api/v3/brokerage/accounts', { retail_portfolio_id: 'abc' }],
+		['the name of an object method', '/api/v3/brokerage/accounts', { constructor: 'abc' }],
+		['a v3 cursor with other characters', '/api/v3/brokerage/accounts', { cursor: 'a&limit=1' }],
+	])('refuses %s', async (_name, path, query) => {
+		const upstream = mockUpstream({})
+
+		const res = await send(post('/api/proxy/coinbase', { path, query }, { Authorization: `Bearer ${JWT}` }))
 
 		expect(res.status).toBe(400)
 		expect(upstream).not.toHaveBeenCalled()

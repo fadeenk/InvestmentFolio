@@ -5,8 +5,10 @@ import { AssetKind, Bank } from '../app/types/enums'
 import type { VaultPayload } from '../app/types/vault'
 import { recalculateDerivedDataFromTransactions } from '../app/utils/ledger'
 import { addDays, todayISO } from '../app/utils/netWorth'
+import { coinbaseRecord } from '../test/helpers/coinbase'
 import { cryptoAccount } from '../test/helpers/crypto'
 import { buy, deposit, stockAccount, stockPayload } from '../test/helpers/stock'
+import { fiatAccount } from '../test/helpers/worker'
 import { openFromDisk, readDiskPayload, routeWorker } from './disk'
 import { openUpdatePage } from './update'
 import { goInApp, vaultFile } from './vault'
@@ -107,15 +109,39 @@ for (const { name, viewport } of [
   })
 }
 
-test('a Sync puts the USD wallet of Coinbase in place of a typed amount, and the row says so', async ({ page }) => {
-  const payload = sample()
+function withCoinbase(): VaultPayload {
   const privateKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'sec1', format: 'pem' }) as string
-  payload.exchangeConnections = [
-    { id: 'x1', provider: 'coinbase', accountId: 'exchange', keyName: 'organizations/o/apiKeys/sample', privateKey, startDate: null, lastSyncedAt: null },
-  ]
-  const wallet = { id: 'usd', code: 'USD', balance: { amount: '75.25', currency: 'USD' } }
-  await routeWorker(page, { coinbase: { accounts: [], records: {}, fiatWallets: [wallet] }, history: {}, fund: {} }, [])
-  await openFromDisk(page, await vaultFile(payload))
+  return {
+    ...sample(),
+    exchangeConnections: [
+      { id: 'x1', provider: 'coinbase', accountId: 'exchange', keyName: 'organizations/o/apiKeys/sample', privateKey, startDate: null, lastSyncedAt: null },
+    ],
+  }
+}
+
+test('a Sync that may not read the USD at Coinbase keeps the typed amount, and takes the new records', async ({ page }) => {
+  const reward = coinbaseRecord({ id: 'r1', type: 'staking_reward', created_at: `${ago(2)}T12:00:00Z` }, 'ETH', '2', '6.00')
+  const brokerage = { pages: [[fiatAccount('USD', '0', '75.25')]], status: 400 }
+  await routeWorker(page, { coinbase: { accounts: ['eth'], records: { eth: [reward] }, brokerage }, history: {}, fund: {} }, [])
+  await openFromDisk(page, await vaultFile(withCoinbase()))
+  await openUpdatePage(page)
+  await page.getByLabel('New value for Sample exchange').fill('40')
+  await page.getByTestId('save-update').click()
+  await expect(row(page, 'Sample exchange')).toContainText('$40.00')
+
+  await page.getByRole('button', { name: 'Sync', exact: true }).click()
+  await expect(async () => {
+    const { assets, transactions } = await readDiskPayload(page)
+    expect(transactions.map(({ externalId }) => externalId)).toContain('coinbase:r1')
+    expect(assets.find(({ id }) => id === 'exchange')).toMatchObject({ cashBalance: 40, cashReadings: [{ date: TODAY, amount: 40 }] })
+  }).toPass({ timeout: 15_000 })
+  await expect(row(page, 'Sample exchange')).toContainText('$40.00')
+})
+
+test('a Sync puts the USD at Coinbase, also what open orders hold, in place of a typed amount, and the row says so', async ({ page }) => {
+  const brokerage = { pages: [[fiatAccount('USD', '0', '75.25')]] }
+  await routeWorker(page, { coinbase: { accounts: [], records: {}, brokerage }, history: {}, fund: {} }, [])
+  await openFromDisk(page, await vaultFile(withCoinbase()))
   await openUpdatePage(page)
   const exchange = row(page, 'Sample exchange')
   await expect(exchange).toContainText('A Sync replaces this amount with the USD balance at Coinbase.')

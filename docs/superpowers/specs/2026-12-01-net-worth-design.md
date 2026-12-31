@@ -333,7 +333,7 @@ The USD value is the record's `native_amount`. Coinbase rounds it to cents, so a
 
 Coinbase lists staked ETH as `ETH2`. Both count as ETH, so `staking_transfer` and `retail_eth2_deprecation` (moves between them) are not records and are skipped.
 
-The records of the fiat wallet (USD) are not read, and a record in a fiat currency is not a record. A Sync reads only the balance of that wallet (25.5). `vault_withdrawal` moves coins inside Coinbase, which is one crypto Asset, so it is skipped too. A transfer to or from Coinbase Pro (`pro_*`, `exchange_*`) pairs with the other leg when the Pro account is its own crypto Asset in the file; with no other leg, a transfer in is a purchase and a transfer out removes lots with no gain (11.4).
+The records of the fiat wallet (USD) are not read, and a record in a fiat currency is not a record. A Sync reads only how much USD is there, from `/api/v3/brokerage/accounts` (25.5). `vault_withdrawal` moves coins inside Coinbase, which is one crypto Asset, so it is skipped too. A transfer to or from Coinbase Pro (`pro_*`, `exchange_*`) pairs with the other leg when the Pro account is its own crypto Asset in the file; with no other leg, a transfer in is a purchase and a transfer out removes lots with no gain (11.4).
 
 An `advanced_trade_fill` carries its commission in `advanced_trade_fill.commission`, in the quote currency of `advanced_trade_fill.product_id`. For a USD-quoted product (`BTC-USD`), the fill's quantity × price equals its gross `native_amount` and the commission comes on top, so the record's `fees` is that commission on the base-coin leg. A fill quoted in another coin, a non-base leg, and every other Coinbase type have `fees` 0.
 
@@ -358,7 +358,7 @@ One connection is one address, read with Etherscan API v2 (`chainid`, `module=ac
 
 ### 11.9 Worker pass-through
 
-- `POST /api/proxy/coinbase`, body `{ path, query }`, header `Authorization: Bearer <jwt>`. Only the paths `/v2/accounts` and `/v2/accounts/<id>/transactions` and the query keys `limit` and `starting_after` pass. The Worker sends a `GET` to Coinbase.
+- `POST /api/proxy/coinbase`, body `{ path, query }`, header `Authorization: Bearer <jwt>`. Only these pass: the paths `/v2/accounts` and `/v2/accounts/<id>/transactions` with the query keys `limit` and `starting_after`, and the path `/api/v3/brokerage/accounts` with `limit` and `cursor`. The Worker sends a `GET` to Coinbase.
 - `POST /api/proxy/etherscan`, body `{ chainid, module, action, address, startblock, endblock, page, offset, sort }`, header `X-Etherscan-Key`. Only the three actions and a well-formed address pass. The Worker adds the key to the Etherscan URL.
 - Both answer with the upstream status and body. The Worker keeps no key, token, request or response and logs none. CORS allows the extra header.
 - The JSON export on the Settings page leaves `exchangeConnections` out, and "Delete vault data" removes the keys with the rest, so a key never leaves the encrypted file.
@@ -1062,14 +1062,17 @@ Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold
 
 ### 25.5 Coinbase
 
-- A Sync reads the balance of each USD wallet in the answer of `GET /v2/accounts`, which it already asks for. It writes the sum as a reading of today, so it replaces an amount that the user typed.
-- The Coinbase documents describe the wallet type `fiat` and the money object `balance` (`amount` as text, `currency`), but they show no example of a USD wallet. So the app reads the balance only when the wallet and its money are both in USD and the amount is a plain number.
+- A Sync reads the USD accounts in the answer of `GET /api/v3/brokerage/accounts`. The cash is `available_balance` plus `hold` of those accounts, rounded to cents after the sum. The Sync writes it as a reading of today, so it replaces an amount that the user typed.
+- `GET /v2/accounts` does not give the cash. The `balance` of its USD wallet leaves out the USD that open orders hold, so it is `0.00` when open buy orders hold all of it. The coins and their records still come from the v2 paths (11.7).
+- The answer has `accounts`, `has_next` and `cursor`, at most 250 accounts a page. A USD account has a `uuid`, the `type` `ACCOUNT_TYPE_FIAT`, the `currency` `USD`, and the money objects `available_balance` and `hold`. Each has a `value` (text, up to 15 decimals) and a `currency`. The key with "view" permission can read it.
+- The app reads an amount only when the account and its money are both in USD and the value is a plain number.
+- When this read fails, or its answer is not usable (no `hold`, a value that is not a number, a page that is missing), the saved cash stays and the records of the Sync still go in. The Sync does not show it as a failure. It never uses the v2 balance in its place. This also covers a new app with a Worker that does not know the path yet.
 - The day of the reading is the local day on which the Sync puts its answers in.
 - When the amount in effect is already the same, the Sync writes nothing. An account that never had cash gets no reading of 0.
 - When the user types or clears the cash of an account during a Sync, that Sync leaves the cash of the account as the user made it.
-- When the answer has no USD wallet, or a balance that is not a number, the saved cash stays. A balance of 0 is an amount.
-- Two connections of one crypto account count each wallet id once. When one of them gives no balance, the saved cash stays. That is also so for "Try again", which reads only the connection that failed: the next full Sync writes the sum.
-- Money in another currency is left out, because the app counts only USD. When a wallet names no currency, or its money is in another currency than the wallet, the saved cash stays.
+- When the answer has no USD account, the saved cash stays. A balance of 0 is an amount.
+- Two connections of one crypto account count each account `uuid` once. When one of them gives no balance, the saved cash stays. That is also so for "Try again", which reads only the connection that failed: the next full Sync writes the sum.
+- Money in another currency is left out, because the app counts only USD. When a fiat account names no currency, or its money is in another currency than the account, the saved cash stays.
 - The records of a USD wallet are still not read (11.7).
 - The Update page says on the row of such an account that a Sync replaces the amount.
 

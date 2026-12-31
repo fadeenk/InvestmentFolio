@@ -1,12 +1,3 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// utils/coinbase.ts
-//
-// Coinbase client for a CDP API key ("view" permission is enough).
-// The browser signs each request with an ES256 JWT that lasts 2 minutes and
-// posts it to the Worker, which forwards it to api.coinbase.com. Only GET
-// endpoints are used: the accounts list and the transactions of each account.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import type { CoinbaseConnection } from '@/types/vault'
 import { isMappedCoinbaseType } from '@/utils/cryptoTransactions'
 import type { CoinbaseTransactionRecord } from '@/utils/cryptoTransactions'
@@ -16,6 +7,8 @@ import type { ProxyContext } from '@/utils/exchangeProxy'
 export const COINBASE_HOST = 'api.coinbase.com'
 const TOKEN_LIFETIME_SECONDS = 120
 const PAGE_LIMIT = 100
+const CASH_PATH = '/api/v3/brokerage/accounts'
+const CASH_PAGE_LIMIT = 250
 
 // ── Signing ───────────────────────────────────────────────────────────────────
 
@@ -123,7 +116,25 @@ interface CoinbaseAccountRecord {
   id: string
   type?: string
   currency?: { code?: string; type?: string } | string | null
-  balance?: { amount?: unknown; currency?: string } | null
+}
+
+interface BrokerageMoney {
+  value?: unknown
+  currency?: unknown
+}
+
+interface BrokerageAccountRecord {
+  uuid?: unknown
+  type?: unknown
+  currency?: unknown
+  available_balance?: BrokerageMoney | null
+  hold?: BrokerageMoney | null
+}
+
+interface BrokeragePage {
+  accounts: BrokerageAccountRecord[]
+  has_next?: unknown
+  cursor?: unknown
 }
 
 function isFiatAccount(account: CoinbaseAccountRecord): boolean {
@@ -132,22 +143,22 @@ function isFiatAccount(account: CoinbaseAccountRecord): boolean {
 
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
 
-function moneyAmount(value: unknown): number | null {
-  const amount = typeof value === 'string' && PLAIN_NUMBER.test(value) ? Number(value) : value
-  return typeof amount === 'number' && Number.isFinite(amount) ? amount : null
+function usdAmount(money: BrokerageMoney | null | undefined): number {
+  const amount = typeof money?.value === 'string' && PLAIN_NUMBER.test(money.value) ? Number(money.value) : NaN
+  if (money?.currency !== 'USD' || !Number.isFinite(amount)) throw new Error('The USD amount is not usable.')
+  return amount
 }
 
-function usdWalletsOf(accounts: readonly CoinbaseAccountRecord[]): ReadonlyMap<string, number> | null {
+function usdWalletsOf(accounts: readonly BrokerageAccountRecord[]): ReadonlyMap<string, number> {
   const wallets = new Map<string, number>()
-  for (const { id, currency, balance } of accounts.filter(isFiatAccount)) {
-    const walletCurrency = typeof currency === 'string' ? currency : currency?.code
-    const isForeign = walletCurrency !== undefined && walletCurrency !== 'USD' && (balance?.currency ?? walletCurrency) === walletCurrency
-    if (isForeign) continue
-    const amount = moneyAmount(balance?.amount)
-    if (amount === null || walletCurrency !== 'USD' || balance?.currency !== 'USD') return null
-    wallets.set(id, amount)
+  for (const { uuid, type, currency, available_balance: available, hold } of accounts) {
+    if (type !== 'ACCOUNT_TYPE_FIAT' && currency !== 'USD') continue
+    const isForeign = typeof currency === 'string' && currency !== 'USD'
+    if (isForeign && [available, hold].every((money) => (money?.currency ?? currency) === currency)) continue
+    if (currency !== 'USD' || typeof uuid !== 'string' || uuid === '') throw new Error('The USD account is not usable.')
+    wallets.set(uuid, usdAmount(available) + usdAmount(hold))
   }
-  return wallets.size > 0 ? wallets : null
+  return wallets
 }
 
 export interface CoinbaseFetchResult {
@@ -164,7 +175,7 @@ export interface CoinbaseFetchOptions {
   fullRead?: boolean
 }
 
-async function getPage<T>(connection: CoinbaseConnection, ctx: ProxyContext, path: string, query: Record<string, string>): Promise<Page<T>> {
+async function getAnswer<T>(connection: CoinbaseConnection, ctx: ProxyContext, path: string, query: Record<string, string>): Promise<T> {
   const fetchImpl = ctx.fetchImpl ?? fetch
   const token = await signCoinbaseJwt({
     keyName: connection.keyName,
@@ -180,7 +191,7 @@ async function getPage<T>(connection: CoinbaseConnection, ctx: ProxyContext, pat
     body: JSON.stringify({ path, query }),
   })
   if (!res.ok) throw new ExchangeApiError(await errorMessage(res, 'Coinbase'), res.status)
-  return (await res.json()) as Page<T>
+  return (await res.json()) as T
 }
 
 async function getAll<T>(
@@ -195,7 +206,7 @@ async function getAll<T>(
   do {
     const query: Record<string, string> = { limit: String(PAGE_LIMIT) }
     if (cursor) query.starting_after = cursor
-    const page: Page<T> = await getPage<T>(connection, ctx, path, query)
+    const page: Page<T> = await getAnswer<Page<T>>(connection, ctx, path, query)
     requests++
     items.push(...page.data)
     cursor = page.pagination?.next_starting_after ?? null
@@ -203,6 +214,30 @@ async function getAll<T>(
     if (cursor) await sleep(ctx.delayMs ?? 250)
   } while (cursor)
   return { items, requests }
+}
+
+async function readUsdWallets(
+  connection: CoinbaseConnection,
+  ctx: ProxyContext,
+): Promise<{ usdWallets: ReadonlyMap<string, number> | null; requests: number }> {
+  const accounts: BrokerageAccountRecord[] = []
+  const usedCursors = new Set<string>()
+  let requests = 0
+  try {
+    for (let cursor = ''; ; await sleep(ctx.delayMs ?? 250)) {
+      requests++
+      const page = await getAnswer<BrokeragePage>(connection, ctx, CASH_PATH, { limit: String(CASH_PAGE_LIMIT), ...(cursor ? { cursor } : {}) })
+      accounts.push(...page.accounts)
+      if (page.has_next === false) break
+      if (page.has_next !== true || typeof page.cursor !== 'string' || page.cursor === '' || usedCursors.has(page.cursor)) return { usdWallets: null, requests }
+      cursor = page.cursor
+      usedCursors.add(cursor)
+    }
+    const usdWallets = usdWalletsOf(accounts)
+    return { usdWallets: usdWallets.size > 0 ? usdWallets : null, requests }
+  } catch {
+    return { usdWallets: null, requests }
+  }
 }
 
 export async function fetchCoinbaseRecords(
@@ -224,12 +259,13 @@ export async function fetchCoinbaseRecords(
     records.push(...result.items)
     await sleep(ctx.delayMs ?? 250)
   }
+  const cash = await readUsdWallets(connection, ctx)
   return {
     records,
     accounts: coinAccounts.length,
-    requests,
+    requests: requests + cash.requests,
     fiatAccountsSkipped: accounts.items.length - coinAccounts.length,
     accountIds: accounts.items.map((account) => account.id),
-    usdWallets: usdWalletsOf(accounts.items),
+    usdWallets: cash.usdWallets,
   }
 }

@@ -585,6 +585,20 @@ describe('CSV_SCHEMAS_BY_BANK', () => {
       expect(result.rawType).toBe(TransactionType.DEPOSIT)
     })
 
+    describe('reinvested distributions', () => {
+      const fund = { date: '03/16/2026', symbol: 'SMPLX', description: 'SAMPLE TARGET FUND', 'fees & comm': '' }
+
+      it.each(['Reinvest Dividend', 'Short Term Cap Gain Reinvest', 'Long Term Cap Gain Reinvest'])('reads "%s" as a Dividend of the amount', (action) => {
+        const result = schema.mapRow({ ...fund, action, quantity: '', price: '', amount: '$1,234.56' })
+        expect(result).toMatchObject({ rawType: TransactionType.Dividend, symbol: 'SMPLX', quantity: null, price: 1234.56, fees: 0 })
+      })
+
+      it('reads "Reinvest Shares" as a Buy at the quantity and the price', () => {
+        const result = schema.mapRow({ ...fund, action: 'Reinvest Shares', quantity: '3.125', price: '$16.00', amount: '-$50.00' })
+        expect(result).toMatchObject({ rawType: TransactionType.Buy, symbol: 'SMPLX', quantity: 3.125, price: 16, fees: 0 })
+      })
+    })
+
     it('filterRow filters out "Full Redemption Adj" rows', () => {
       expect(schema.filterRow!({ action: 'Full Redemption Adj' })).toBe(false)
     })

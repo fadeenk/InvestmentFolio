@@ -318,6 +318,30 @@ describe('the formats', () => {
     payload.transactions[0]!.securityTransfer = { sameShares: false, costBasis: 20000, acquiredOn: '2021-05-04' }
     expect((await save(imports, file)).plan.files[0]).toMatchObject({ added: [], inApp: 5 })
   })
+
+  it('adds the income and the shares of reinvested distributions, leaves the cash as it was, and adds nothing the second time', async () => {
+    const { vault, imports } = open()
+    const file = schwab(
+      '03/16/2026,Short Term Cap Gain Reinvest,SMPLX,SAMPLE TARGET FUND,,,,$20.00',
+      '03/16/2026,Reinvest Dividend,SMPLX,SAMPLE TARGET FUND,,,,$50.00',
+      '03/16/2026,Long Term Cap Gain Reinvest,SMPLX,SAMPLE TARGET FUND,,,,$10.00',
+      '03/16/2026,Reinvest Shares,SMPLX,SAMPLE TARGET FUND,0.625,$16.00,,-$10.00',
+      '03/16/2026,Reinvest Shares,SMPLX,SAMPLE TARGET FUND,3.125,$16.00,,-$50.00',
+      '03/16/2026,Reinvest Shares,SMPLX,SAMPLE TARGET FUND,1.25,$16.00,,-$20.00',
+      '03/02/2026,Funds Received,,SAMPLE BANK,,,,$100.00',
+    )
+    expect((await save(imports, file)).plan.files[0]).toMatchObject({ added: { length: 7 }, rowErrors: [] })
+    const payload = vault.payload!
+    expect(accountsOf(payload).map((a) => a.cashBalance)).toEqual([100])
+    expect(payload.positions.map((p) => [p.symbol, p.quantity])).toEqual([['SMPLX', 5]])
+    expect(payload.dividends.map((d) => [d.incomeType, d.amount])).toEqual([
+      [TransactionType.Dividend, 20],
+      [TransactionType.Dividend, 50],
+      [TransactionType.Dividend, 10],
+    ])
+
+    expect((await save(imports, file)).plan.files[0]).toMatchObject({ added: [], inApp: 7 })
+  })
 })
 
 describe('a Vestwell file', () => {

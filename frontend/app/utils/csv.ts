@@ -174,10 +174,13 @@ function getBillPrice(row: CsvRow, quantity: number | null, fees: number): numbe
   return fits ?? Math.round(paid * 1e8) / 1e8
 }
 
+const SCHWAB_REINVESTED_INCOME: ReadonlySet<string> = new Set(['Reinvest Dividend', 'Short Term Cap Gain Reinvest', 'Long Term Cap Gain Reinvest'])
+
 function processSchwabAction(action: string | undefined, description: string | undefined): string {
   if (!action) return ''
   else if (action === 'Full Redemption') return TransactionType.Sell
-  else if (action === 'Qualified Dividend') return TransactionType.Dividend
+  else if (action === 'Qualified Dividend' || SCHWAB_REINVESTED_INCOME.has(action)) return TransactionType.Dividend
+  else if (action === 'Reinvest Shares') return TransactionType.Buy
   else if (action === 'Journal' && description?.startsWith('TRANSFER FUNDS')) return TransactionType.DEPOSIT
   return action
 }

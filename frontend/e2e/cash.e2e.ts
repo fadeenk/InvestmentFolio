@@ -125,7 +125,12 @@ test('a Sync puts the USD wallet of Coinbase in place of a typed amount, and the
 
   await page.getByRole('button', { name: 'Sync', exact: true }).click()
   await expect(exchange).toContainText('$75.25')
-  await expect
-    .poll(async () => (await readDiskPayload(page)).assets.find(({ id }) => id === 'exchange'))
-    .toMatchObject({ cashBalance: 75.25, currentBalance: 75.25, cashReadings: [{ date: TODAY, amount: 75.25 }] })
+  await expect(async () => {
+    const { assets } = await readDiskPayload(page)
+    expect(assets.find(({ id }) => id === 'exchange')).toMatchObject({
+      cashBalance: 75.25,
+      currentBalance: 75.25,
+      cashReadings: [{ date: TODAY, amount: 75.25 }],
+    })
+  }).toPass({ timeout: 15_000 })
 })

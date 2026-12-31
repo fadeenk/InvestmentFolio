@@ -304,7 +304,7 @@ export interface UpdateRow {
   lastValue: number | null
   lastDate: string | null
   ageDays: number | null
-  cash?: { source: 'records' | 'reading' | 'opening' | 'none'; canClear: boolean }
+  cash?: { source: 'records' | 'reading' | 'opening' | 'none'; canClear: boolean; isSynced: boolean }
 }
 
 /** Every typed, open Asset and Debt, in list order: Assets by kind, then Debts. */

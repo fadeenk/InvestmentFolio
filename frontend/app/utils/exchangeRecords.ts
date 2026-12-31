@@ -7,7 +7,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { CoinbaseConnection, EtherscanConnection, ExchangeConnection, VaultPayload } from '@/types/vault'
-import { cryptoAccountIds } from '@/utils/accounts'
+import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
+import { createCashReader, hasCashReadings, withCashReading } from '@/utils/cashReadings'
 import { fetchCoinbaseRecords } from '@/utils/coinbase'
 import { randomUUID } from '@/utils/crypto'
 import { buildPriceLookup } from '@/utils/cryptoPrices'
@@ -53,6 +54,7 @@ interface CoinbaseRead {
   transactions: NewCryptoTransaction[]
   skipped: Record<string, number>
   requests: number
+  usdWallets: ReadonlyMap<string, number> | null
 }
 
 interface EtherscanRead {
@@ -86,7 +88,6 @@ export function knownExternalIds(p: Pick<VaultPayload, 'transactions'>): Set<str
   return ids
 }
 
-/** Ask the exchange for the records of a connection. `known` holds the external IDs that are in the file. */
 export async function readConnection(connection: ExchangeConnection, ctx: ProxyContext, known: ReadonlySet<string>): Promise<ConnectionRead> {
   if (connection.provider === 'etherscan') {
     const records = await fetchEtherscanRecords(connection, ctx)
@@ -95,7 +96,7 @@ export async function readConnection(connection: ExchangeConnection, ctx: ProxyC
   const fullRead = (connection.rulesVersion ?? 0) < COINBASE_RULES_VERSION
   const fetched = await fetchCoinbaseRecords(connection, ctx, known, { fullRead })
   const { transactions, skipped } = buildCoinbaseTransactions(fetched.records, connection.accountId, { coinbaseAccountIds: new Set(fetched.accountIds) })
-  return { provider: 'coinbase', connection, transactions, skipped, requests: fetched.requests }
+  return { provider: 'coinbase', connection, transactions, skipped, requests: fetched.requests, usdWallets: fetched.usdWallets }
 }
 
 function buildFromEtherscan({ connection, records }: EtherscanRead, priceOn: (coin: string, date: string) => number) {
@@ -193,6 +194,31 @@ export function applyConnection(p: VaultPayload, read: ConnectionRead, now: stri
   if (stored.provider === 'coinbase') stored.rulesVersion = COINBASE_RULES_VERSION
   else if (read.provider === 'etherscan') stored.lastBlock = Math.max(stored.lastBlock, read.records.lastBlock)
   return result
+}
+
+export type SavedCash = ReadonlyMap<string, string>
+
+export function savedCashOf(p: Pick<VaultPayload, 'assets'>): SavedCash {
+  return new Map(accountsOf(p).map(({ id, cashReadings }) => [id, JSON.stringify(cashReadings ?? [])]))
+}
+
+export function applyCoinbaseCash(p: VaultPayload, reads: readonly ConnectionRead[], cashAtStart: SavedCash, today: string): boolean {
+  const walletsOf = new Map(reads.flatMap((read) => (read.provider === 'coinbase' ? [[read.connection.id, read.usdWallets] as const] : [])))
+  const cashNow = savedCashOf(p)
+  const cryptoIds = cryptoAccountIds(p)
+  let isChanged = false
+  for (const account of accountsOf(p)) {
+    if (!cryptoIds.has(account.id) || !hasCashReadings(account) || cashNow.get(account.id) !== cashAtStart.get(account.id)) continue
+    const connections = p.exchangeConnections.filter(({ provider, accountId }) => provider === 'coinbase' && accountId === account.id)
+    const wallets = connections.map(({ id }) => walletsOf.get(id) ?? null)
+    if (wallets.length === 0 || wallets.includes(null)) continue
+    const balances = new Map(wallets.flatMap((wallet) => [...(wallet ?? [])]))
+    const amount = Math.round([...balances.values()].reduce((sum, balance) => sum + balance, 0) * 100) / 100
+    if (amount === createCashReader(account.cashReadings, [])(today)) continue
+    account.cashReadings = withCashReading(account.cashReadings, { date: today, amount })
+    isChanged = true
+  }
+  return isChanged
 }
 
 export function finishCryptoRecords(p: VaultPayload, today: string = todayISO()): number {

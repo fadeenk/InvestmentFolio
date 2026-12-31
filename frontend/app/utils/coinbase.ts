@@ -121,25 +121,41 @@ interface Page<T> {
 
 interface CoinbaseAccountRecord {
   id: string
-  /** `wallet`, `vault` or `fiat`. */
   type?: string
   currency?: { code?: string; type?: string } | string | null
+  balance?: { amount?: unknown; currency?: string } | null
 }
 
-/** The fiat wallet (USD, EUR) holds money, not coins. A crypto account does not keep it. */
 function isFiatAccount(account: CoinbaseAccountRecord): boolean {
   return account.type === 'fiat' || (account.currency !== null && typeof account.currency === 'object' && account.currency.type === 'fiat')
+}
+
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
+
+function moneyAmount(value: unknown): number | null {
+  const amount = typeof value === 'string' && PLAIN_NUMBER.test(value) ? Number(value) : value
+  return typeof amount === 'number' && Number.isFinite(amount) ? amount : null
+}
+
+function usdWalletsOf(accounts: readonly CoinbaseAccountRecord[]): ReadonlyMap<string, number> | null {
+  const wallets = new Map<string, number>()
+  for (const { id, currency, balance } of accounts.filter(isFiatAccount)) {
+    const names = [typeof currency === 'string' ? currency : currency?.code, balance?.currency].filter((name) => name !== undefined)
+    if (names.length > 0 && !names.includes('USD')) continue
+    const amount = moneyAmount(balance?.amount)
+    if (amount === null || names.length === 0 || names.some((name) => name !== 'USD')) return null
+    wallets.set(id, amount)
+  }
+  return wallets.size > 0 ? wallets : null
 }
 
 export interface CoinbaseFetchResult {
   records: CoinbaseTransactionRecord[]
   accounts: number
-  /** Requests sent, for the sync summary. */
   requests: number
-  /** Fiat wallets that were left out. */
   fiatAccountsSkipped: number
-  /** The id of every account in `/v2/accounts`, fiat wallets too. */
   accountIds: string[]
+  usdWallets: ReadonlyMap<string, number> | null
 }
 
 export interface CoinbaseFetchOptions {
@@ -188,11 +204,6 @@ async function getAll<T>(
   return { items, requests }
 }
 
-/**
- * Read every coin account of the key and the transactions of each (fiat wallets are left out). Transactions
- * come newest first, so paging an account stops at the first page whose records are each already in
- * `knownExternalIds` or of a type that is never saved, unless `fullRead` asks for every page.
- */
 export async function fetchCoinbaseRecords(
   connection: CoinbaseConnection,
   ctx: ProxyContext,
@@ -218,5 +229,6 @@ export async function fetchCoinbaseRecords(
     requests,
     fiatAccountsSkipped: accounts.items.length - coinAccounts.length,
     accountIds: accounts.items.map((account) => account.id),
+    usdWallets: usdWalletsOf(accounts.items),
   }
 }

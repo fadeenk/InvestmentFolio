@@ -1,4 +1,4 @@
-import { ValuationMode } from '@/types/enums'
+import { AssetKind, ValuationMode } from '@/types/enums'
 import type { Account, VaultPayload } from '@/types/vault'
 import { accountsOf } from '@/utils/accounts'
 import { ASSET_KIND_LABELS, KIND_ORDER } from '@/utils/assetKinds'
@@ -74,7 +74,8 @@ function hasOpeningBalance(account: Account, data: CashData, today: string): boo
   return !cashReadingOn({ cashReadings: readingsOf(account) }, today) && !data.transactions.some(isOfAccount) && !data.positions.some(isOfAccount)
 }
 
-export function buildCashRows(p: Pick<VaultPayload, 'assets' | 'owners' | 'transactions' | 'positions'>, today: string): UpdateRow[] {
+export function buildCashRows(p: Pick<VaultPayload, 'assets' | 'owners' | 'transactions' | 'positions' | 'exchangeConnections'>, today: string): UpdateRow[] {
+  const syncedIds = new Set(p.exchangeConnections.flatMap(({ provider, accountId }) => (provider === 'coinbase' ? [accountId] : [])))
   const ownerNames = new Map(p.owners.map(({ id, name }) => [id, name]))
   return accountsOf(p)
     .filter((account) => account.valuationMode === ValuationMode.Calculated && account.closedOn === null && hasCashReadings(account))
@@ -92,7 +93,7 @@ export function buildCashRows(p: Pick<VaultPayload, 'assets' | 'owners' | 'trans
         lastValue: source === 'opening' ? account.currentBalance : account.cashBalance,
         lastDate: reading?.date ?? null,
         ageDays: reading ? Math.max(0, daysBetween(reading.date, today)) : null,
-        cash: { source, canClear: (account.cashReadings?.length ?? 0) > 0 },
+        cash: { source, canClear: (account.cashReadings?.length ?? 0) > 0, isSynced: account.kind === AssetKind.Crypto && syncedIds.has(account.id) },
       }
     })
 }

@@ -280,6 +280,9 @@ function onPaste(event: ClipboardEvent, index: number): void {
                       {{ ageLabel(row) }}<template v-if="row.cash && row.lastDate"> ({{ ui.formatDate(row.lastDate) }})</template>
                       <span v-if="isDue(row)" class="font-semibold text-[var(--color-signal-red)]">Due</span>
                     </p>
+                    <p v-if="row.cash?.isSynced" class="text-2xs max-w-56 text-(--ui-text-muted)">
+                      A Sync replaces this amount with the USD balance at Coinbase.
+                    </p>
                   </td>
                   <td class="hidden px-3 py-2 text-(--ui-text-muted) sm:table-cell">{{ row.ownerName }}</td>
                   <td class="hidden px-3 py-2 text-right font-[var(--font-mono)] text-(--ui-text) sm:table-cell">

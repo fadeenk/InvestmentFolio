@@ -13,7 +13,7 @@ import { useVaultStore } from './vault.store'
 import { ImportSource } from '@/types/enums'
 import type { ExchangeConnection, FundProfile, PricePoint, VaultPayload } from '@/types/vault'
 import { wantedSymbols } from '@/utils/allocation'
-import { coinsNeeded, emptyConnectionResult, knownExternalIds, readConnection } from '@/utils/exchangeRecords'
+import { coinsNeeded, emptyConnectionResult, knownExternalIds, readConnection, savedCashOf } from '@/utils/exchangeRecords'
 import type { ConnectionRead, ConnectionResult } from '@/utils/exchangeRecords'
 import { fundSymbolsToRead, readFundData } from '@/utils/fundReader'
 import { letPageAnswer } from '@/utils/letPageAnswer'
@@ -201,6 +201,7 @@ export const useSyncStore = defineStore('sync', () => {
     if (!vault.payload || isRunning.value) return
     const open = vault.payload
     const file = toRaw(open)
+    const cashAtStart = savedCashOf(file)
     const stop = new AbortController()
     running = stop
     phase.value = 'reading'
@@ -369,7 +370,7 @@ export const useSyncStore = defineStore('sync', () => {
 
       // With no answer from any source, the open data stays exactly as it is.
       const isAnswered = !hasFailure || prices.size + kept.length + Object.keys(profiles).length > 0
-      const outcome = isAnswered ? applySync(file, { prices, answeredFrom, connections: kept, profiles }, now, todayISO()) : null
+      const outcome = isAnswered ? applySync(file, { prices, answeredFrom, connections: kept, profiles, cashAtStart }, now, todayISO()) : null
       if (outcome) {
         const write = (p: VaultPayload): void => {
           Object.assign(p, outcome.next)

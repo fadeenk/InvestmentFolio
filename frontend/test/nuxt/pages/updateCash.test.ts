@@ -117,6 +117,24 @@ describe('the group "Cash in accounts"', () => {
     for (const name of ['Sample exchange', 'Sample new']) expect(row(w, name).text()).toMatch(/\$0\.00.*No cash yet/s)
   })
 
+  it('says on the row of an account with a Coinbase connection that a Sync replaces the amount', async () => {
+    const { w, vault } = open()
+    const NOTE = 'A Sync replaces this amount with the USD balance at Coinbase.'
+    expect(w.text()).not.toContain(NOTE)
+    const connection = { accountId: 'w1', lastSyncedAt: null, startDate: null }
+    vault.mutatePayload((p) => {
+      p.exchangeConnections = [{ ...connection, id: 'x1', provider: 'etherscan', apiKey: 'k', address: '0x1', chainId: 1, lastBlock: 0 }]
+    })
+    await flushPromises()
+    expect(w.text()).not.toContain(NOTE)
+    vault.mutatePayload((p) => {
+      p.exchangeConnections = [{ ...connection, id: 'x2', provider: 'coinbase', keyName: 'organizations/o/apiKeys/k', privateKey: 'PEM' }]
+    })
+    await flushPromises()
+    expect(rows(w).filter((r) => r.text().includes(NOTE))).toHaveLength(1)
+    expect(row(w, 'Sample exchange').text()).toContain(NOTE)
+  })
+
   it('has the date of the reading in the text of a phone too', () => {
     const { w } = open([{ date: day(2), amount: 2000 }])
     expect(row(w, 'Sample broker').find('td').text()).toContain(`(${useUiStore().formatDate(day(2))})`)

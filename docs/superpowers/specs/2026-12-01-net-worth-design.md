@@ -1058,10 +1058,13 @@ Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold
 ### 25.5 Coinbase
 
 - A Sync reads the balance of each USD wallet in the answer of `GET /v2/accounts`, which it already asks for. It writes the sum as a reading of today, so it replaces an amount that the user typed.
-- When the amount in effect is already the same, the Sync writes nothing.
+- The Coinbase documents describe the wallet type `fiat` and the money object `balance` (`amount` as text, `currency`), but they show no example of a USD wallet. So the app reads the balance only when the wallet and its money are both in USD and the amount is a plain number.
+- The day of the reading is the local day on which the Sync puts its answers in.
+- When the amount in effect is already the same, the Sync writes nothing. An account that never had cash gets no reading of 0.
+- When the user types or clears the cash of an account during a Sync, that Sync leaves the cash of the account as the user made it.
 - When the answer has no USD wallet, or a balance that is not a number, the saved cash stays. A balance of 0 is an amount.
-- Two connections of one crypto account count each wallet id once. When one of them gives no balance, the saved cash stays.
-- Money in another currency is left out, because the app counts only USD.
+- Two connections of one crypto account count each wallet id once. When one of them gives no balance, the saved cash stays. That is also so for "Try again", which reads only the connection that failed: the next full Sync writes the sum.
+- Money in another currency is left out, because the app counts only USD. When a wallet names no currency, or its money is in another currency than the wallet, the saved cash stays.
 - The records of a USD wallet are still not read (11.7).
 - The Update page says on the row of such an account that a Sync replaces the amount.
 

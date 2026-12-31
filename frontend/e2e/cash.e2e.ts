@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { AssetKind, Bank } from '../app/types/enums'
@@ -6,7 +7,7 @@ import { recalculateDerivedDataFromTransactions } from '../app/utils/ledger'
 import { addDays, todayISO } from '../app/utils/netWorth'
 import { cryptoAccount } from '../test/helpers/crypto'
 import { buy, deposit, stockAccount, stockPayload } from '../test/helpers/stock'
-import { openFromDisk, readDiskPayload } from './disk'
+import { openFromDisk, readDiskPayload, routeWorker } from './disk'
 import { openUpdatePage } from './update'
 import { goInApp, vaultFile } from './vault'
 
@@ -105,3 +106,26 @@ for (const { name, viewport } of [
     })
   })
 }
+
+test('a Sync puts the USD wallet of Coinbase in place of a typed amount, and the row says so', async ({ page }) => {
+  const payload = sample()
+  const privateKey = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'sec1', format: 'pem' }) as string
+  payload.exchangeConnections = [
+    { id: 'x1', provider: 'coinbase', accountId: 'exchange', keyName: 'organizations/o/apiKeys/sample', privateKey, startDate: null, lastSyncedAt: null },
+  ]
+  const wallet = { id: 'usd', code: 'USD', balance: { amount: '75.25', currency: 'USD' } }
+  await routeWorker(page, { coinbase: { accounts: [], records: {}, fiatWallets: [wallet] }, history: {}, fund: {} }, [])
+  await openFromDisk(page, await vaultFile(payload))
+  await openUpdatePage(page)
+  const exchange = row(page, 'Sample exchange')
+  await expect(exchange).toContainText('A Sync replaces this amount with the USD balance at Coinbase.')
+  await page.getByLabel('New value for Sample exchange').fill('40')
+  await page.getByTestId('save-update').click()
+  await expect(exchange).toContainText('$40.00')
+
+  await page.getByRole('button', { name: 'Sync', exact: true }).click()
+  await expect(exchange).toContainText('$75.25')
+  await expect
+    .poll(async () => (await readDiskPayload(page)).assets.find(({ id }) => id === 'exchange'))
+    .toMatchObject({ cashBalance: 75.25, currentBalance: 75.25, cashReadings: [{ date: TODAY, amount: 75.25 }] })
+})

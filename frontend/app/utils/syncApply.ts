@@ -8,8 +8,8 @@
 
 import type { FundProfile, PricePoint, VaultPayload } from '@/types/vault'
 import { accountsOf } from '@/utils/accounts'
-import { applyConnection, finishCryptoRecords } from '@/utils/exchangeRecords'
-import type { ConnectionRead, ConnectionResult } from '@/utils/exchangeRecords'
+import { applyCoinbaseCash, applyConnection, finishCryptoRecords } from '@/utils/exchangeRecords'
+import type { ConnectionRead, ConnectionResult, SavedCash } from '@/utils/exchangeRecords'
 import { planPrices, unpricedSynced } from '@/utils/pricePlan'
 import type { LivePrice, PriceAnswer } from '@/utils/priceReader'
 import { applyLivePrices, generateBalanceHistories } from '@/utils/stockBalances'
@@ -22,6 +22,7 @@ export interface SyncAnswers {
   answeredFrom: ReadonlyMap<string, string>
   connections: readonly ConnectionRead[]
   profiles: Readonly<Record<string, FundProfile>>
+  cashAtStart: SavedCash
 }
 
 export interface SyncOutcome {
@@ -111,6 +112,8 @@ export function applySync(current: VaultPayload, answers: SyncAnswers, now: stri
     p.lastSyncedAt = now
     if (result.added > 0 || result.updated > 0) isChanged = true
   }
+
+  if (applyCoinbaseCash(p, answers.connections, answers.cashAtStart, today)) isChanged = true
 
   const unpriced = unpricedSynced(p).length
   const transfersLinked = finishCryptoRecords(p, today)

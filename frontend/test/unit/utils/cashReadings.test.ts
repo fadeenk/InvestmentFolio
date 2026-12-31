@@ -100,6 +100,10 @@ describe('cashMovements', () => {
     ])
   })
 
+  it('takes the records of a cash account too: its value can be calculated from them', () => {
+    expect(cashMovements(stockAccount('acc1', { kind: AssetKind.Cash }), [deposit(9, '2026-06-02')], TODAY)).toEqual([{ day: '2026-06-02', delta: 9 }])
+  })
+
   it('has none for a crypto account: the records of an exchange do not say what happened to the USD', () => {
     const record = cryptoTx({ accountId: 'w1', type: TransactionType.Buy, symbol: 'BTC', quantity: 1, price: 100, date: '2026-06-01T12:00:00' })
     expect(cashMovements(cryptoAccount('w1', 'Sample wallet'), [record], TODAY)).toEqual([])

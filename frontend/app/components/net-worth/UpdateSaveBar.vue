@@ -6,17 +6,13 @@ import { formatSignedCurrency } from '~/utils/updateImpact'
 
 const props = defineProps<{
   netWorthNow: number
-  /** Net worth change of the typed values. */
   change: number
   typedCount: number
+  clearedCount: number
   fileCount: number
-  /** Saved tickers that the user changed. */
   tickerCount: number
-  /** What the user has to do first. */
   blockers: readonly string[]
-  /** Listed files that cannot go in. */
   leftOut: readonly string[]
-  /** Files that are still being read. */
   reading: number
   saving: boolean
   outcome: SaveOutcome | null
@@ -27,15 +23,25 @@ defineEmits<{ save: [] }>()
 
 const after = computed(() => Math.round((props.netWorthNow + props.change) * 100) / 100)
 
-function workText(files: number, tickers: number, values: number): string {
-  const parts = [
+function joinParts(parts: readonly string[]): string {
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+}
+
+function clearedParts(accounts: number): string[] {
+  return accounts > 0 ? [`${plural(accounts, 'account')} back to calculated cash`] : []
+}
+
+function workText(files: number, tickers: number, values: number, cleared: number): string {
+  return joinParts([
     ...(files > 0 ? [plural(files, 'file')] : []),
     ...(tickers > 0 ? [plural(tickers, 'changed ticker')] : []),
     ...(values > 0 ? [plural(values, 'typed value')] : []),
-  ]
-  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+    ...clearedParts(cleared),
+  ])
 }
-const work = computed(() => workText(props.fileCount, props.tickerCount, props.typedCount))
+const work = computed(() => workText(props.fileCount, props.tickerCount, props.typedCount, props.clearedCount))
+const changeCount = computed(() => props.typedCount + props.clearedCount)
+const changeName = computed(() => (props.typedCount === 0 ? 'the calculated cash' : `the typed ${changeCount.value === 1 ? 'value' : 'values'}`))
 const hasImport = computed(() => props.fileCount + props.tickerCount > 0)
 
 const saved = computed(() => {
@@ -45,9 +51,9 @@ const saved = computed(() => {
   const files = imported?.files.filter((file) => file.state === 'ready').length ?? 0
   return {
     ...outcome,
-    // With files, the net worth can still change through a price that is read after the save.
     hasImport: imported !== null,
-    text: workText(files, imported?.changes.length ?? 0, outcome.count),
+    text: workText(files, imported?.changes.length ?? 0, outcome.count, outcome.cleared),
+    valueText: joinParts([...(outcome.count > 0 || outcome.cleared === 0 ? [plural(outcome.count, 'value')] : []), ...clearedParts(outcome.cleared)]),
     time: new Date(outcome.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }),
   }
 })
@@ -99,14 +105,13 @@ const buttonLabel = computed(() => (props.outcome?.kind === 'error' && props.out
           <p>
             <span class="font-semibold">{{ work }}</span
             >. Net worth now <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(netWorthNow) }}</span>
-            <template v-if="typedCount > 0"
-              >, after {{ hasImport ? `the typed ${typedCount === 1 ? 'value' : 'values'} ` : ''
-              }}<span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(after) }}</span>
+            <template v-if="changeCount > 0"
+              >, after {{ hasImport ? `${changeName} ` : '' }}<span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(after) }}</span>
               <span class="font-[var(--font-mono)] font-semibold" :class="changeClass(change)"> ({{ formatSignedCurrency(change) }})</span></template
             >.
           </p>
           <p v-if="hasImport" class="text-(--ui-text-muted)">
-            {{ fileCount === 0 ? 'The ticker' : fileCount === 1 ? 'The file' : 'The files' }} {{ typedCount > 0 ? 'change it too' : 'can change it' }}. The new
+            {{ fileCount === 0 ? 'The ticker' : fileCount === 1 ? 'The file' : 'The files' }} {{ changeCount > 0 ? 'change it too' : 'can change it' }}. The new
             balances show after the save.
           </p>
         </template>
@@ -126,7 +131,7 @@ const buttonLabel = computed(() => (props.outcome?.kind === 'error' && props.out
             <span v-else>
               <template v-if="saved.downloaded">Values saved. The file was downloaded.</template>
               <template v-else>
-                Saved {{ plural(saved.count, 'value') }}. File saved <span class="font-[var(--font-mono)]">{{ saved.time }}</span
+                Saved {{ saved.valueText }}. File saved <span class="font-[var(--font-mono)]">{{ saved.time }}</span
                 >.
               </template>
               Net worth <span class="font-[var(--font-mono)] font-semibold">{{ formatCurrency(saved.netWorth) }}</span>

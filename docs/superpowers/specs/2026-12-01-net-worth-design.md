@@ -1030,12 +1030,16 @@ Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold
 - A reading is a correction, not a record. It is in no income, gain, deposit or cost.
 - **Clear** removes all readings of the account, and the calculated cash comes back. An account with no records has a calculated cash of 0.
 - Only a calculated investment or crypto account takes readings. The typed value of any other Asset is its whole value.
-- An account with no records and no Positions is worth its reading. Before its first reading it keeps its saved balances.
+- An account with no records and no Positions is worth its reading. Before its first reading an investment account keeps its saved balances. The history of a crypto account is always calculated, so with no records it starts at the first reading.
+- A clear of an account with no records gives a cash and a balance of 0, also on the days that had a reading. A balance that the user typed before the first reading does not come back as the balance of today.
+- The balance history of an investment account starts at 2026-06-01. An older reading counts from that day.
+- A reading dated after today (from a device in another time zone) waits for its day.
+- An account that changes to the kind Cash loses its readings.
 - The records of an exchange do not say what happened to the USD, so no record moves the cash of a crypto account. It stays the same until the next reading.
 
 ### 25.3 Where the cash counts
 
-- A crypto account is worth its Positions plus its cash. Its balance history has the cash from the first reading on.
+- A crypto account is worth its Positions plus its cash. Its balance history has the cash from the first reading on, and a point on the day of each reading.
 - **Allocation:** the cash of a crypto account is in the class Cash and in "Cash now". Its coins stay in the class Crypto.
 - **After tax:** cash has no gain, so a taxable account and a crypto account pay no tax on it.
 - **Insurance:** the cash of a broker counts against the SIPC cash limit (19.2). A crypto account has no Coverage, so its cash has none.
@@ -1044,10 +1048,12 @@ Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold
 ### 25.4 Update balances
 
 - The group "Cash in accounts" is below the typed values, in the same table. It has one row for each open, calculated investment or crypto account. Keys, paste, hints and errors work as in the other rows.
-- A row shows the cash now, and where it comes from: calculated from the records, or the date of the reading.
+- A row shows the cash now, and where it comes from: calculated from the records, or the age and the date of the reading. "No cash yet" is for a crypto account with no reading, and for an account with nothing in it.
+- An investment account with no records can have a balance that the user typed when they added it. The row shows that balance, because a typed amount replaces it. The change in the save bar counts it as gone.
 - A typed amount is saved with the value date of the page, in the same save.
-- A row with a reading has "Use calculated cash". The save clears the readings. Until then the user can undo it.
+- A row with a reading has "Use calculated cash". The save clears the readings. Until then the user can undo it. The row shows the calculated cash that the save gives. An amount that the user types or pastes takes the place of the clear.
 - The net worth in the save bar has the typed cash and the clears in it. A value date before a newer reading changes nothing today, and the bar says so with a change of 0.
+- With files, the cash is a part of the one calculation of the import (section 22). With no files, `utils/cashUpdate.ts` calculates the balances on a copy, and the lots stay as they are. An amount that cannot be saved stops the save before anything changes.
 
 ### 25.5 Coinbase
 

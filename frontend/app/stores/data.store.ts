@@ -125,16 +125,15 @@ export const useDataStore = defineStore('data', () => {
     vaultStore.mutatePayload((p) => {
       const a = findAccount(p, id)
       Object.assign(a, updates, { lastUpdatedAt: new Date().toISOString() })
-      // An empty name or no coverage goes back to the default, so the field leaves the file.
       if ('institution' in updates && !a.institution?.trim()) delete a.institution
       else if (a.institution) a.institution = a.institution.trim()
       if ('coverage' in updates && !a.coverage) delete a.coverage
-      // Crossing the cash boundary changes the kind, and the value source when it was the kind's default.
       if (updates.type !== undefined && (a.kind === AssetKind.Cash || a.kind === AssetKind.Investment)) {
         const nextKind = kindForAccountType(updates.type === AccountType.CASH)
         if (nextKind !== a.kind) {
           const hadDefaultMode = a.valuationMode === defaultValuationMode(a.kind)
           a.kind = nextKind
+          if (nextKind === AssetKind.Cash) delete a.cashReadings
           if (hadDefaultMode) a.valuationMode = defaultValuationMode(nextKind)
         }
       }

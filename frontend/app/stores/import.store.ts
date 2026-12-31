@@ -6,6 +6,7 @@ import type { PricePoint, VaultPayload } from '@/types/vault'
 import { readBankFile } from '@/utils/bankFile'
 import type { BankFile } from '@/utils/bankFile'
 import { randomUUID } from '@/utils/crypto'
+import type { CashUpdate } from '@/utils/cashUpdate'
 import { applyImport } from '@/utils/importApply'
 import type { ImportOutcome } from '@/utils/importApply'
 import { importAccounts, parseTicker, planImport, savedFunds } from '@/utils/importPlan'
@@ -167,10 +168,9 @@ export const useImportStore = defineStore('import', () => {
 
   // ── The save ───────────────────────────────────────────────────────────────
 
-  /** What the listed files do to the open data of this moment. It changes nothing, and throws while a file waits. */
-  function calculate(): ImportOutcome | null {
+  function calculate(cash?: CashUpdate): ImportOutcome | null {
     const p = rawPayload()
-    return p ? applyImport(p, files.value, answers.value, new Date().toISOString(), todayISO()) : null
+    return p ? applyImport(p, files.value, answers.value, new Date().toISOString(), todayISO(), cash) : null
   }
 
   /** Put a calculation into the open data. A file that has no account to go to stays on the list. */

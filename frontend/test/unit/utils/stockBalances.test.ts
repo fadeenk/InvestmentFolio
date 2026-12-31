@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AssetType, ValuationMode } from '~/types/enums'
+import { AccountType, AssetKind, AssetType, ValuationMode } from '~/types/enums'
 import type { Account, Transaction, VaultPayload } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import type { LivePrice } from '~/utils/priceReader'
@@ -137,6 +137,44 @@ describe('generateBalanceHistories', () => {
       { date: '2026-06-09', balance: 5000 },
       { date: TODAY, balance: 5000 },
     ])
+  })
+
+  it('has the cash of a reading from its day on, and the records before it', () => {
+    const readings = [{ date: '2026-06-03', amount: 500 }]
+    const payload = file([deposit(100, '2026-01-02'), buy(10, 9, '2026-01-05'), deposit(20, '2026-06-08')], {
+      assets: [stockAccount('acc1', { cashReadings: readings })],
+    })
+    expect(account(payload)).toMatchObject({ cashBalance: 520, currentBalance: 640 })
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload)).toMatchObject({ cashBalance: 520, currentBalance: 640 })
+    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual([110, 110, 600, 600, 600, 630, 640, 640])
+  })
+
+  it('counts a reading that is older than the first day of the history', () => {
+    const payload = stockPayload([], { assets: [stockAccount('acc1', { currentBalance: 5000, cashReadings: [{ date: '2026-01-15', amount: 70 }] })] })
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload)).toMatchObject({ cashBalance: 70, currentBalance: 70 })
+    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual(Array(8).fill(70))
+  })
+
+  it('keeps the typed balance until the day of a reading that a device in another time zone dated tomorrow', () => {
+    const payload = stockPayload([], { assets: [stockAccount('acc1', { currentBalance: 5000, cashReadings: [{ date: '2026-06-11', amount: 70 }] })] })
+    recalculateDerivedDataFromTransactions(payload, TODAY)
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).currentBalance).toBe(5000)
+    expect(account(payload).balanceHistory).toEqual([{ date: TODAY, balance: 5000 }])
+  })
+
+  it('still calculates a cash account from its records when its value is calculated', () => {
+    const payload = file([deposit(50, '2026-06-03')], { assets: [stockAccount('acc1', { kind: AssetKind.Cash, type: AccountType.CASH })] })
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload)).toMatchObject({ cashBalance: 50, currentBalance: 50 })
+  })
+
+  it('adds the parts of a cent before it rounds, as it did before there were readings', () => {
+    const payload = file([deposit(10.004, '2026-06-01'), buy(1, 0, '2026-06-01')], { priceHistory: { ABCD: [{ date: '2026-06-01', close: 1.004 }] } })
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).balanceHistory!.at(-2)!.balance).toBe(11.01)
   })
 
   it('leaves a typed account alone', () => {

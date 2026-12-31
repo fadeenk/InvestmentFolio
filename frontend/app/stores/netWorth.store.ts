@@ -1,11 +1,13 @@
 import { defineStore } from 'pinia'
-import { computed } from 'vue'
+import { computed, toRaw } from 'vue'
 import { useVaultStore } from './vault.store'
 import { AccountType, AssetKind, Metal, ValuationMode, WeightUnit } from '@/types/enums'
 import type { AfterTaxSettings, Asset, Debt, MetalHolding, OtherAsset, Owner, ReminderDays, ReminderKind, VaultPayload } from '@/types/vault'
 import { buildAfterTax } from '@/utils/afterTax'
 import type { AfterTaxResult } from '@/utils/afterTax'
 import { ASSET_KIND_LABELS, defaultInvestable, isAccountAsset, isBelowTotalKind } from '@/utils/assetKinds'
+import { buildCashRows, calculateCashUpdate, cashAccountOf } from '@/utils/cashUpdate'
+import type { CashChange } from '@/utils/cashUpdate'
 import { randomUUID } from '@/utils/crypto'
 import { buildNetWorth, buildNetWorthSeries, buildUpdateRows, latestValuation, buildValuationIndex, todayISO } from '@/utils/netWorth'
 import type { NetWorthInput, NetWorthPoint, NetWorthSnapshot, UpdateRow } from '@/utils/netWorth'
@@ -183,6 +185,8 @@ export const useNetWorthStore = defineStore('netWorth', () => {
   const series = computed<NetWorthPoint[]>(() => buildNetWorthSeries(input.value, todayISO()))
 
   const updateRows = computed<UpdateRow[]>(() => buildUpdateRows(input.value, todayISO()))
+
+  const cashRows = computed<UpdateRow[]>(() => (vault.payload ? buildCashRows(vault.payload, todayISO()) : []))
 
   const afterTaxSettings = computed<AfterTaxSettings | null>(() => vault.payload?.afterTaxSettings ?? null)
   const reminderDays = computed<ReminderDays | null>(() => vault.payload?.reminderDays ?? null)
@@ -396,6 +400,22 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     }
   }
 
+  function checkCash(date: string, changes: readonly CashChange[]): void {
+    if (!vault.payload) throw new Error('Vault is locked')
+    if (changes.some(({ amount }) => amount !== null)) assertValuationDate(date)
+    for (const { accountId, amount } of changes) {
+      cashAccountOf(vault.payload, accountId)
+      if (amount !== null && !Number.isFinite(amount)) throw new Error('Every cash amount must be a number.')
+    }
+  }
+
+  function saveCash(date: string, changes: readonly CashChange[]): void {
+    checkCash(date, changes)
+    if (changes.length === 0 || !vault.payload) return
+    const next = calculateCashUpdate(toRaw(vault.payload), { date, changes }, todayISO())
+    vault.mutatePayload((p) => Object.assign(p, next))
+  }
+
   function removeValuation(id: string): void {
     vault.mutatePayload((p) => {
       p.valuations = p.valuations.filter((v) => v.id !== id)
@@ -490,6 +510,7 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     investable,
     series,
     updateRows,
+    cashRows,
     afterTaxSettings,
     reminderDays,
     afterTax,
@@ -507,6 +528,8 @@ export const useNetWorthStore = defineStore('netWorth', () => {
     removeDebt,
     saveBalances,
     checkBalances,
+    checkCash,
+    saveCash,
     removeValuation,
     addOwner,
     renameOwner,

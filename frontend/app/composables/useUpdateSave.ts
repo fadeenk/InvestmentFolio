@@ -6,43 +6,38 @@ import type { BalanceEntry } from '~/stores/netWorth.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { accountsOf } from '~/utils/accounts'
+import type { CashChange } from '~/utils/cashUpdate'
 import type { ImportOutcome } from '~/utils/importApply'
 import type { FilePlan, FundMove } from '~/utils/importPlan'
 import { plural, waitText } from '~/utils/importText'
 import { letPageDraw } from '~/utils/letPageAnswer'
 
-/** What the bank files of a save did. */
 export interface ImportResult {
-  /** Also the files that could not go in, with the reason. */
   files: FilePlan[]
   changes: FundMove[]
   netWorthBefore: number
-  /** The accounts that the files touched, with the balance before. A price that is read later can still change one. */
   balances: Array<{ id: string; name: string; before: number }>
-  /** New symbols that had no price at the save. */
   symbols: string[]
 }
 
-/** What is in the open file, but not yet in the file on disk. */
 interface Kept {
   count: number
+  cleared: number
   change: number
   imported: ImportResult | null
 }
 
-/** What the last save did. `kept` is set when the update is in the open file but the file was not saved. */
 export type SaveOutcome =
   | ({ kind: 'saved'; savedAt: string; downloaded: boolean; netWorth: number } & Kept)
   | { kind: 'error'; message: string; kept: Kept | null }
 
 interface UpdateSaveSource {
   entries: Ref<readonly BalanceEntry[]>
-  /** Net worth change of `entries`. */
+  cash: Ref<readonly CashChange[]>
   change: Ref<number>
   date: Ref<string>
   invalidCount: Ref<number>
   typedCount: Ref<number>
-  /** Empty the typed text once the values are saved. */
   clearInputs: () => void
 }
 
@@ -58,7 +53,6 @@ function joinResults(earlier: ImportResult | null, latest: ImportResult): Import
   }
 }
 
-/** Save the bank files, the typed values and the vault file with one action. */
 export function useUpdateSave(source: UpdateSaveSource) {
   const vault = useVaultStore()
   const store = useNetWorthStore()
@@ -66,7 +60,6 @@ export function useUpdateSave(source: UpdateSaveSource) {
   const sync = useSyncStore()
   const saving = ref(false)
   const outcome = shallowRef<SaveOutcome | null>(null)
-  // A reload of the file takes the update of the last save away, so its result goes too.
   watch(
     () => vault.payload,
     () => (outcome.value = null),
@@ -74,7 +67,6 @@ export function useUpdateSave(source: UpdateSaveSource) {
   )
 
   const readyFiles = computed(() => (imports.plan?.files ?? []).filter((file) => file.state === 'ready'))
-  /** What the user has to do first. */
   const blockers = computed(() => {
     const invalid = source.invalidCount.value
     return [
@@ -86,11 +78,9 @@ export function useUpdateSave(source: UpdateSaveSource) {
   const isBlocked = computed(() => blockers.value.length > 0 || imports.reading > 0)
 
   const retryFile = computed(() => outcome.value?.kind === 'error' && outcome.value.kept !== null)
-  const hasWork = computed(() => source.typedCount.value > 0 || imports.hasWork || retryFile.value)
-  // Another save (a Sync) may be writing the file: two writes at once can leave the older copy on disk.
+  const hasWork = computed(() => source.typedCount.value + source.cash.value.length > 0 || imports.hasWork || retryFile.value)
   const canSave = computed(() => !saving.value && !vault.isSaving && !isBlocked.value && hasWork.value)
 
-  /** Put a calculation into the open data, and note what the user can see of it. */
   function commit(calculation: ImportOutcome): ImportResult {
     const { next, plan, symbols } = calculation
     const before = new Map(accountsOf(toRaw(vault.payload)).map((account) => [account.id, account.currentBalance]))
@@ -116,7 +106,6 @@ export function useUpdateSave(source: UpdateSaveSource) {
     outcome.value = null
     try {
       if (imports.hasWork) {
-        // The calculation of a large file takes a moment, so the button shows it first.
         await letPageDraw()
         if (!isOpen()) return
         if (isBlocked.value) {
@@ -125,19 +114,25 @@ export function useUpdateSave(source: UpdateSaveSource) {
         }
       }
       const entries = [...source.entries.value]
+      const cash = [...source.cash.value]
       const change = source.change.value
-      const calculation = imports.hasWork ? imports.calculate() : null
-      // Everything that can fail comes before the first change.
-      store.checkBalances(source.date.value, entries)
+      const date = source.date.value
+      const calculation = imports.hasWork ? imports.calculate(cash.length > 0 ? { date, changes: cash } : undefined) : null
+      store.checkBalances(date, entries)
+      store.checkCash(date, cash)
       const imported = calculation ? joinResults(kept?.imported ?? null, commit(calculation)) : (kept?.imported ?? null)
-      if (entries.length > 0) {
-        store.saveBalances(source.date.value, entries)
-        source.clearInputs()
+      if (!calculation) store.saveCash(date, cash)
+      store.saveBalances(date, entries)
+      if (entries.length + cash.length > 0) source.clearInputs()
+      const cleared = cash.filter(({ amount }) => amount === null).length
+      kept = {
+        count: (kept?.count ?? 0) + entries.length + cash.length - cleared,
+        cleared: (kept?.cleared ?? 0) + cleared,
+        change: Math.round(((kept?.change ?? 0) + change) * 100) / 100,
+        imported,
       }
-      kept = { count: (kept?.count ?? 0) + entries.length, change: Math.round(((kept?.change ?? 0) + change) * 100) / 100, imported }
 
       try {
-        // No wait before this: a lock in between would drop the update.
         await vault.saveVault()
         if (!isOpen()) return
       } catch (err) {

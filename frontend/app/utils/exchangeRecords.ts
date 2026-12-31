@@ -25,6 +25,7 @@ import { fetchEtherscanRecords } from '@/utils/etherscan'
 import type { EtherscanFetchResult } from '@/utils/etherscan'
 import type { ProxyContext } from '@/utils/exchangeProxy'
 import { recalculateCryptoRecords } from '@/utils/ledger'
+import { todayISO } from '@/utils/netWorth'
 import { unpricedSynced } from '@/utils/pricePlan'
 
 export interface ConnectionResult {
@@ -194,11 +195,10 @@ export function applyConnection(p: VaultPayload, read: ConnectionRead, now: stri
   return result
 }
 
-/** Price the synced records that have none, pair the transfers between the user's own wallets, and rebuild the lots. Returns the new pairs. */
-export function finishCryptoRecords(p: VaultPayload): number {
+export function finishCryptoRecords(p: VaultPayload, today: string = todayISO()): number {
   const unpriced = unpricedSynced(p)
   if (unpriced.length > 0) applyMarketPrices(unpriced, buildPriceLookup(p))
   const linked = autoLinkTransfers(p.transactions, cryptoAccountIds(p))
-  recalculateCryptoRecords(p)
+  recalculateCryptoRecords(p, today)
   return linked
 }

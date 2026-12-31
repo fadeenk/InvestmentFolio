@@ -113,7 +113,7 @@ export function applySync(current: VaultPayload, answers: SyncAnswers, now: stri
   }
 
   const unpriced = unpricedSynced(p).length
-  const transfersLinked = finishCryptoRecords(p)
+  const transfersLinked = finishCryptoRecords(p, today)
   applyLivePrices(p, live, today)
   generateBalanceHistories(p, today)
   if (transfersLinked > 0 || unpricedSynced(p).length < unpriced || visibleValues(p) !== visibleValues(current)) isChanged = true

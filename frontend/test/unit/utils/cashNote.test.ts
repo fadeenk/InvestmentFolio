@@ -35,6 +35,18 @@ describe('cashNote', () => {
     expect(cashNote(account(-900), [])).toBe(MISSING)
   })
 
+  it('counts only the records after the reading in effect', () => {
+    const readings = [
+      { date: '2026-06-24', amount: 100 },
+      { date: '2026-07-20', amount: 0 },
+    ]
+    const read = stockAccount('acc1', { cashBalance: -900, cashReadings: readings })
+    expect(cashNote(read, [buy(10, 100, '2026-06-25'), newest], '2026-06-30')).toBe(NOT_SETTLED)
+    expect(cashNote(read, [buy(10, 100, '2026-06-24'), newest], '2026-06-30')).toBe(MISSING)
+    expect(cashNote(read, [buy(10, 100, '2026-06-20'), buy(1, 100, '2026-06-25'), newest], '2026-06-30')).toBe(MISSING)
+    expect(cashNote(read, [buy(10, 100, '2026-06-25'), newest], '2026-07-20')).toBe(MISSING)
+  })
+
   it('counts only purchases of the account itself', () => {
     const others = [buy(10, 100, '2026-06-30', { accountId: 'acc2' }), sell(10, 100, '2026-06-30'), deposit(5000, '2026-06-30')]
     expect(cashNote(account(-900), others)).toBe(MISSING)

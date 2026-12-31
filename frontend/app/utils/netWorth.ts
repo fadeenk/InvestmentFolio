@@ -296,16 +296,15 @@ export function buildNetWorthSeries(input: NetWorthInput, today: string = todayI
 
 export interface UpdateRow {
   key: string
-  type: 'asset' | 'debt'
+  type: 'asset' | 'debt' | 'cash'
   id: string
   name: string
   kindLabel: string
   ownerName: string
-  /** Latest typed value, or null when the item has none. */
   lastValue: number | null
   lastDate: string | null
-  /** Days since the latest value; null when the item has none. */
   ageDays: number | null
+  cash?: { source: 'records' | 'reading' | 'opening' | 'none'; canClear: boolean }
 }
 
 /** Every typed, open Asset and Debt, in list order: Assets by kind, then Debts. */

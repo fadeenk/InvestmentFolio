@@ -3,7 +3,9 @@
 import { AssetKind, ImportSource, ValuationMode } from '@/types/enums'
 import type { Position, Transaction, VaultPayload } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
+import { cashMovements, cashReadingOn, createCashReader, readingsOf } from '@/utils/cashReadings'
 import { computeCryptoLedger } from '@/utils/cryptoLedger'
+import { todayISO } from '@/utils/netWorth'
 import { computeStockLedger } from '@/utils/stockLedger'
 
 /** Share counts closer than this are equal: a count keeps 6 decimals. */
@@ -18,11 +20,11 @@ export function isSyncLocked(tx: Pick<Transaction, 'externalId' | 'importSource'
   return Boolean(tx.externalId) && tx.importSource !== ImportSource.CSV_IMPORT
 }
 
-function recalculateStockRecords(payload: VaultPayload): void {
+function recalculateStockRecords(payload: VaultPayload, today: string): void {
   const now = new Date().toISOString()
   const cryptoIds = cryptoAccountIds(payload)
   const isCrypto = (record: { accountId: string }): boolean => cryptoIds.has(record.accountId)
-  const stock = computeStockLedger(payload)
+  const stock = computeStockLedger(payload, today)
 
   payload.positions = [...stock.positions, ...payload.positions.filter(isCrypto)]
   payload.taxLots = [...stock.taxLots, ...payload.taxLots.filter(isCrypto)]
@@ -31,8 +33,9 @@ function recalculateStockRecords(payload: VaultPayload): void {
 
   for (const account of accountsOf(payload)) {
     if (account.kind === AssetKind.Crypto || account.valuationMode === ValuationMode.Typed) continue
-    const cash = stock.cashByAccount.get(account.id)
-    if (cash === undefined) continue
+    const cashReadings = readingsOf(account)
+    if (!stock.cashByAccount.has(account.id) && !cashReadingOn({ cashReadings }, today)) continue
+    const cash = createCashReader(cashReadings, cashMovements(account, payload.transactions, today))(today)
     const marketValue = stock.positions.reduce((sum, p) => sum + (p.accountId === account.id ? p.marketValue : 0), 0)
     account.cashBalance = cash
     account.currentBalance = roundCurrency(cash + marketValue)
@@ -40,12 +43,11 @@ function recalculateStockRecords(payload: VaultPayload): void {
   }
 }
 
-/** Rebuild the lots, sales, income and Positions of the crypto accounts. The stock accounts stay as they are. */
-export function recalculateCryptoRecords(payload: VaultPayload): void {
+export function recalculateCryptoRecords(payload: VaultPayload, today: string = todayISO()): void {
   const now = new Date().toISOString()
   const cryptoIds = cryptoAccountIds(payload)
   const isStock = (record: { accountId: string }): boolean => !cryptoIds.has(record.accountId)
-  const crypto = computeCryptoLedger(payload)
+  const crypto = computeCryptoLedger(payload, today)
 
   payload.positions = [...payload.positions.filter(isStock), ...crypto.positions]
   payload.taxLots = [...payload.taxLots.filter(isStock), ...crypto.taxLots]
@@ -54,8 +56,7 @@ export function recalculateCryptoRecords(payload: VaultPayload): void {
 
   for (const account of accountsOf(payload)) {
     if (account.kind !== AssetKind.Crypto || account.valuationMode === ValuationMode.Typed) continue
-    // A crypto account is worth its Positions: the USD it was bought with is not kept in it.
-    account.cashBalance = 0
+    account.cashBalance = crypto.cashByAccount.get(account.id) ?? 0
     account.currentBalance = crypto.balanceByAccount.get(account.id) ?? 0
     account.balanceHistory = crypto.balanceHistoryByAccount.get(account.id) ?? []
     account.lastUpdatedAt = now
@@ -97,7 +98,7 @@ export function upgradeStockRecords(payload: VaultPayload): void {
   payload.dividends = replace(payload.dividends, stock.income)
 }
 
-export function recalculateDerivedDataFromTransactions(payload: VaultPayload): void {
-  recalculateStockRecords(payload)
-  recalculateCryptoRecords(payload)
+export function recalculateDerivedDataFromTransactions(payload: VaultPayload, today: string = todayISO()): void {
+  recalculateStockRecords(payload, today)
+  recalculateCryptoRecords(payload, today)
 }

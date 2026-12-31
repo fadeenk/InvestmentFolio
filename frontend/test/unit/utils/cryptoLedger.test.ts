@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { TransactionType } from '~/types/enums'
 import { TermType } from '~/types/vault'
+import type { CashReading } from '~/types/vault'
 import { computeCryptoLedger } from '~/utils/cryptoLedger'
 import { buildCoinbaseTransactions } from '~/utils/cryptoTransactions'
 import type { CoinbaseTransactionRecord } from '~/utils/cryptoTransactions'
-import { BUY, IN, OUT, SELL, cryptoPayload, cryptoTx } from '../../helpers/crypto'
+import { addDays } from '~/utils/netWorth'
+import { BUY, IN, OUT, SELL, cryptoAccount, cryptoPayload, cryptoTx } from '../../helpers/crypto'
 
 const TODAY = '2024-06-30'
 
@@ -479,6 +481,53 @@ describe('crypto ledger: Positions and values', () => {
     const dates = history.map((p) => p.date)
     expect(dates).toEqual([...dates].sort())
     expect(new Set(dates).size).toBe(dates.length)
+  })
+
+  describe('with cash readings', () => {
+    const bought = cryptoTx({ accountId: 'w1', type: BUY, symbol: 'BTC', quantity: 2, price: 100, date: '2024-01-03T12:00:00' })
+    const priceHistory = { 'BTC-USD': [{ date: '2024-01-03', close: 100 }] }
+    const ledger = (cashReadings: CashReading[] | undefined, transactions = [bought]) =>
+      computeCryptoLedger(cryptoPayload({ assets: [{ ...cryptoAccount('w1'), ...(cashReadings ? { cashReadings } : {}) }], priceHistory, transactions }), TODAY)
+    const historyOf = (result: ReturnType<typeof ledger>) => result.balanceHistoryByAccount.get('w1')!
+    const on = (result: ReturnType<typeof ledger>, day: string) => historyOf(result).findLast((p) => p.date <= day)?.balance
+
+    it('keeps the days before the first reading, and adds the cash from its day on', () => {
+      const plain = ledger(undefined)
+      const result = ledger([
+        { date: '2024-03-01', amount: 50 },
+        { date: '2024-06-20', amount: 7.5 },
+      ])
+      const before = (history: ReturnType<typeof historyOf>) => history.filter((p) => p.date < '2024-03-01')
+      expect(before(historyOf(result))).toEqual(before(historyOf(plain)))
+      expect(['2024-02-29', '2024-03-01', '2024-06-19', '2024-06-20', TODAY].map((day) => on(result, day))).toEqual([200, 250, 250, 207.5, 207.5])
+      expect(result.cashByAccount.get('w1')).toBe(7.5)
+      expect(result.balanceByAccount.get('w1')).toBe(207.5)
+      const dates = historyOf(result).map((p) => p.date)
+      expect(dates).toEqual([...new Set(dates)].sort())
+    })
+
+    it('starts at a reading that is older than the first record, or that has no record at all', () => {
+      const older = ledger([{ date: '2023-12-20', amount: 50 }])
+      expect(['2023-12-19', '2023-12-20', '2024-01-02', '2024-01-03', TODAY].map((day) => on(older, day))).toEqual([undefined, 50, 50, 250, 250])
+      expect(
+        historyOf(older)
+          .filter((p) => p.date >= '2024-01-03')
+          .map((p) => p.date),
+      ).toEqual(historyOf(ledger(undefined)).map((p) => p.date))
+
+      const alone = ledger([{ date: '2024-06-20', amount: 50 }], [])
+      expect(historyOf(alone)[0]).toEqual({ date: '2024-06-20', balance: 50 })
+      expect(alone.balanceByAccount.get('w1')).toBe(50)
+
+      const today = ledger([{ date: TODAY, amount: 50 }], [])
+      expect(historyOf(today)).toEqual([{ date: TODAY, balance: 50 }])
+    })
+
+    it('waits for the day of a reading that a device in another time zone dated tomorrow', () => {
+      const result = ledger([{ date: addDays(TODAY, 1), amount: 50 }], [])
+      expect(result.balanceByAccount.get('w1')).toBe(0)
+      expect(historyOf(result)).toEqual([])
+    })
   })
 
   it('has a point on each December 31, so the value at the end of a year stays the same later', () => {

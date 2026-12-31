@@ -230,9 +230,9 @@ test.describe('on a phone', () => {
       '/allocation',
       '/crypto',
       '/crypto/tax',
+      '/recap',
       '/settings',
     ]) {
-      // Not a page load: that would lock the file.
       await page.evaluate(
         (to) => (window as unknown as { useNuxtApp: () => { $router: { push: (to: string) => Promise<void> } } }).useNuxtApp().$router.push(to),
         path,

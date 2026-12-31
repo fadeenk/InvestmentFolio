@@ -12,10 +12,10 @@ export interface SyncTextInput {
   sources: readonly SyncSource[]
   lastError: string | null
   lastFullSyncAt: string | null
-  /** The day of the newest saved price, for a file that had no full Sync yet. */
   newestPriceDay: string | null
   now: Date
   formatDate: (value: string) => string
+  namesSources: boolean
 }
 
 function listOf(names: readonly string[]): string {
@@ -50,13 +50,13 @@ function failedNames(source: SyncSource): string[] {
   return source.failed.length <= NAMED_SYMBOLS ? source.failed : [`${source.failed.length} ${source.label.toLowerCase()}`]
 }
 
-/** The one line in the top strip. */
 export function syncHeadline(input: SyncTextInput): string {
-  const { view, sources, lastFullSyncAt, now, formatDate } = input
+  const { view, sources, lastFullSyncAt, now, formatDate, namesSources } = input
   const time = (iso: string): string => syncTime(iso, now, formatDate)
 
   switch (view) {
     case 'updating': {
+      if (!namesSources) return 'Updating'
       const reading = sources.filter((source) => source.state === 'reading').map((source) => source.shortLabel)
       return reading.length > 0 ? `Updating: ${reading.join(', ')}` : 'Updating'
     }
@@ -66,6 +66,7 @@ export function syncHeadline(input: SyncTextInput): string {
     }
     case 'failed': {
       if (input.lastError !== null) return 'The Sync failed. Nothing changed.'
+      if (!namesSources) return 'Some values are not up to date'
       const failed = sources.filter((source) => source.state === 'failed')
       const rest = sources.some(isPartlyRead) ? ' The rest is up to date.' : ''
       return `Could not read ${listOf(failed.flatMap(failedNames))}.${rest}`

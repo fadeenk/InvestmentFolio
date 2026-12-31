@@ -14,12 +14,11 @@ test.use({ viewport: { width: 360, height: 740 }, hasTouch: true })
 
 const bar = (page: Page) => page.getByTestId('bottom-bar')
 
-test('each of the 8 pages opens with 2 taps or less, and the bar names the open page', async ({ page }) => {
+test('each of the 9 pages opens with 2 taps or less, and the bar names the open page', async ({ page }) => {
   await openVault(page, await vaultFile(payload))
-  expect(NAV_ITEMS).toHaveLength(8)
+  expect(NAV_ITEMS).toHaveLength(9)
 
   for (const { label, to, isInBar } of [...NAV_ITEMS.slice(1), NAV_ITEMS[0]!]) {
-    // One tap on the bar, or one on "More" and one on the menu.
     if (isInBar) await bar(page).getByRole('link', { name: label }).tap()
     else {
       await bar(page).getByRole('button', { name: 'More pages' }).tap()

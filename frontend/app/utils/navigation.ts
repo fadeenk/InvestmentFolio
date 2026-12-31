@@ -6,7 +6,6 @@ export interface NavItem {
   isInBar: boolean
 }
 
-/** Every page of an open file. */
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Net worth', icon: 'i-lucide-landmark', to: '/net-worth', isInBar: true },
   { label: 'Allocation', icon: 'i-lucide-pie-chart', to: '/allocation', isInBar: true },
@@ -15,6 +14,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Transactions', icon: 'i-lucide-arrow-left-right', to: '/transactions', isInBar: false },
   { label: 'Income', icon: 'i-lucide-trending-up', to: '/income', isInBar: false },
   { label: 'Crypto', icon: 'i-lucide-bitcoin', to: '/crypto', isInBar: true },
+  { label: 'Recap', icon: 'i-lucide-calendar-range', to: '/recap', isInBar: false },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings', isInBar: false },
 ]
 

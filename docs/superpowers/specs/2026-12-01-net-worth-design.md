@@ -1061,37 +1061,41 @@ Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold
 
 ## 26. Recap
 
-Decision from Fadee (2026-12-30). A page that shows one year in percentages, safe to share. Its layout is the mockup that Fadee approved. `pages/recap.vue` shows it, and `utils/recap.ts` makes its data.
+Decision from Fadee (2026-12-30). A page that shows one year in percentages, safe to share. Its layout is the mockup that Fadee approved. `pages/recap.vue` shows it, and `utils/recap.ts` makes its data. `utils/holdingsOn.ts` gives the Positions and the crypto cash of a past day. `utils/recapCharts.ts` places the charts, holds the colors and has the words.
 
 ### 26.1 The page
 
 - The page is `/recap`, "Recap" in the menu, under "More" on a phone.
-- The year picker goes from the first year to the current one, and starts at the current one. The first year is the year of the day after the oldest data of the file: data from 2018-12-31 starts at 2019.
+- The year picker goes from the first year to the current one, newest first, and starts at the current one. The first year is the year of the day after the oldest data of the file: data from 2018-12-31 starts at 2019.
 - From top to bottom: the year, its Net worth growth, and 3 charts:
-  1. **Net worth growth by year**: one bar for each year of the picker. The chosen year is bright, the others are dim. A year below 0 is red and goes down from the baseline. Each bar has its percentage and its year.
-  2. **During the year, since January 1**: a line in percent that ends in a dot with its percentage.
-  3. **What I own**: a donut and a list with a percentage for each group.
+  1. **Net worth growth by year**: one bar for each year of the picker. The chosen year is bright, the others are dim. A year below 0 is red and goes down from the baseline. Each bar has its percentage and its year. With many years the labels get smaller, and then they turn on their side.
+  2. **During the year, since January 1**: a line in percent that ends in a dot with its percentage. The axis is the whole year, so the line of the current year stops at today. The line of a year below 0 is red.
+  3. **What I own**: a donut and a list with a percentage for each group. The title of the current year has the date ("What I own, on December 30, 2026"), because an image outlives the day. The title of a past year is "What I own, at the end of 2025".
+- A pointer, a tap or the arrow keys read one year, week or group in a small box. A screen reader gets each chart as a list: each year, the last week of each month, and each group.
 
 ### 26.2 The numbers
 
 - **Net worth growth** of a year is the Net worth at the end of the year against the Net worth on December 31 of the year before. The end of the current year is today. It includes the money that the user saved.
 - A year that starts with a Net worth of 0 or less, or with no data, has no percentage. It keeps its place, with a dash.
-- The line starts at 0% on December 31 of the year before, and its last point is the growth of the year.
+- The line starts at 0% on December 31 of the year before, and its last point is the growth of the year. It has a point each 7 days from that December 31. The balance history of a crypto account keeps the same days after its first December 31, so the line of a past year does not change when the history drops its daily points.
 - Every percentage is a whole number. A group above 0% and below 1% shows "<1%".
 - **What I own** counts the equity of each Asset in the total: its value × Share, minus its linked Debts. An Asset with less than 0 left counts as 0. A Debt with no linked Asset is not in it. Homes, cars and jewelry count, also when they are not Investable assets.
 - From 2026 on, the groups are the asset classes of section 7. Before 2026 the file has totals and no Positions, so the groups are investments, cash, crypto, real estate and other.
 - For a past year, the Positions on December 31 are calculated from the records and the saved closes (ADR 0001). The value of each account on that day is the one that Net worth uses. The mix of a fund comes from its newest fund data.
-- A group has the same color in every year.
+- A group has the same color in every year. Other and Not classified are gray. Investments (before 2026) has the color of US stocks, because no year has both.
+- An account before 2026 is in one group with its whole value: the cash of a crypto account counts as crypto there.
 
 ### 26.3 Nothing private
 
 - The page, its tooltips, the text for screen readers, the images and their file names hold percentages, years, dates and the names of the groups. They hold no amount and no name of an account, an Asset, a bank or an Owner.
 - The data of the page has no place for an amount: `utils/recap.ts` returns percentages only.
-- While the Recap is open, the Sync status in the top strip names no Source.
+- While the Recap is open, the Sync status in the top strip names no Source. It says "Updating" or "Some values are not up to date". Its panel closes when the user comes to the page. The panel keeps its details when the user opens it there.
 
 ### 26.4 Images
 
 - "Save image" gives one PNG of 1080 × 1350 with the whole recap. Each chart has its own button for a PNG of that chart.
-- An image has the same charts, fonts and theme as the page.
+- An image has the same charts, fonts and theme as the page. `components/recap/RecapImage.vue` puts the SVG charts of the page in one SVG, 540 wide, outside the screen. `utils/recapImage.ts` draws it on a canvas at 2 times that size, so a chart image is 1080 wide too. It copies the calculated style of each element, because a canvas does not know the CSS variables.
+- The canvas uses the web fonts of the page after `document.fonts.load`. Ask for the first family only: the list also has fallback fonts of the system, and one that is not installed makes the whole load fail.
+- The canvas draws `g`, `path`, `rect`, `circle`, `line` and one-line `text` only. Another element in a Recap chart shows on the page and is missing in the image.
 - The file names are `ifolio-recap-2026.png`, `ifolio-recap-2026-growth.png`, `ifolio-recap-2026-year.png` and `ifolio-recap-2026-owned.png`.
 - The browser draws the image. Nothing leaves the device.

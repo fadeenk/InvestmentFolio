@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSyncStore } from '~/stores/sync.store'
 import type { SyncView } from '~/stores/sync.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
 import { newestPriceDay, sourceLines, syncHeadline, syncTime } from '~/utils/syncText'
+import { useRoute } from '#imports'
 
 const sync = useSyncStore()
 const vault = useVaultStore()
 const ui = useUiStore()
+const route = useRoute()
 
-// A tab can stay open past midnight, and then the time needs its date.
+const isOnRecap = computed(() => route.path === '/recap')
+const isPanelOpen = ref(false)
+watch(isOnRecap, (isOpen) => {
+  if (isOpen) isPanelOpen.value = false
+})
+
 const now = ref(new Date())
 let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => (clock = setInterval(() => (now.value = new Date()), 60_000)))
@@ -25,9 +32,9 @@ const headline = computed(() =>
     newestPriceDay: newestPriceDay(vault.payload?.priceHistory ?? {}),
     now: now.value,
     formatDate: ui.formatDate,
+    namesSources: !isOnRecap.value,
   }),
 )
-// A screen reader hears the start and the end, not each source.
 const announced = computed(() => (sync.view === 'updating' ? 'Updating' : headline.value))
 const lastFull = computed(() => (sync.lastFullSyncAt ? syncTime(sync.lastFullSyncAt, now.value, ui.formatDate) : null))
 
@@ -38,7 +45,6 @@ const DOTS: Partial<Record<SyncView, string>> = {
 }
 const dotClass = computed(() => DOTS[sync.view] ?? 'bg-(--ui-text-muted)')
 const isFailed = computed(() => sync.view === 'failed')
-// The negative margin gives the focus ring room and keeps the dot in line with the page name above it.
 const STATUS_CLASS = [
   '-mx-1.5 flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-1.5',
   'text-left text-xs text-(--ui-text-muted) hover:text-(--ui-text) sm:flex-initial',
@@ -48,7 +54,7 @@ const STATUS_CLASS = [
 <template>
   <div class="flex min-w-0 items-center gap-2">
     <span class="sr-only" role="status">{{ announced }}</span>
-    <UPopover :content="{ align: 'end' }">
+    <UPopover v-model:open="isPanelOpen" :content="{ align: 'end' }">
       <button type="button" :class="STATUS_CLASS" data-testid="sync-details">
         <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="dotClass" aria-hidden="true" />
         <span class="truncate" data-testid="sync-status">{{ headline }}</span>

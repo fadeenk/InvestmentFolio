@@ -219,6 +219,28 @@ describe('net worth store', () => {
     })
   })
 
+  describe('account notes', () => {
+    const NOTE = 'Opened in 2019\n\nCall the bank about the fee'
+    const input = { bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample account', accountNumber: '1111' }
+
+    it('saves the note of a new account, and an empty one when none is given', () => {
+      const data = useDataStore()
+
+      expect(data.getAccountById(data.addAccount({ ...input, notes: NOTE }))).toMatchObject({ notes: NOTE })
+      expect(data.getAccountById(data.addAccount(input))).toMatchObject({ notes: '' })
+    })
+
+    it('changes the note of an account, and keeps it when another field changes', () => {
+      const data = useDataStore()
+      const id = data.addAccount(input)
+
+      data.updateAccount(id, { notes: NOTE })
+      data.updateAccount(id, { displayName: 'Sample savings' })
+
+      expect(data.getAccountById(id)).toMatchObject({ displayName: 'Sample savings', notes: NOTE })
+    })
+  })
+
   describe('account type changes', () => {
     it('moves the account to the other kind and value source when the type crosses cash', () => {
       const data = useDataStore()

@@ -5,9 +5,7 @@ import { METAL_LABELS } from '~/utils/metals'
 
 defineProps<{
   section: JewelrySection
-  /** Gold per gram from the newest saved close, or null when none is saved. */
   goldPerGram: { k24: number; k21: number; asOf: string } | null
-  /** Pure silver per gram from the newest saved close, or null when none is saved. */
   silverPerGram: { perGram: number; asOf: string } | null
 }>()
 
@@ -75,7 +73,7 @@ const NUM = 'px-3 py-2.5 text-right font-[var(--font-mono)] whitespace-nowrap'
               :class="[i % 2 === 1 ? 'bg-(--ui-bg-elevated)/30' : '', row.isSold ? 'text-(--ui-text-muted)' : 'text-(--ui-text)']"
             >
               <td class="px-3 py-2.5">
-                <p class="font-medium">{{ row.line.asset.displayName }}</p>
+                <p class="font-medium">{{ row.line.asset.displayName }}<ItemNote :name="row.line.asset.displayName" :note="row.line.asset.notes" /></p>
                 <p class="text-2xs text-(--ui-text-muted)">
                   <template v-if="row.metal">{{ METAL_LABELS[row.metal] }}, priced by weight</template>
                   <template v-else>Typed value</template>

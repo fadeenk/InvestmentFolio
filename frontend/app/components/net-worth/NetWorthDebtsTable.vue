@@ -5,7 +5,6 @@ import type { DebtLine } from '~/utils/netWorth'
 const props = defineProps<{
   title: string
   lines: DebtLine[]
-  /** Effect on Net worth of each item over a range, by `debt:<id>`: a Debt that went down is positive. Leave out to hide the Change column. */
   changes?: Record<string, number> | null
 }>()
 
@@ -65,7 +64,7 @@ function rateLabel(line: DebtLine): string {
               :class="i % 2 === 1 ? 'bg-(--ui-bg-elevated)/30' : ''"
             >
               <td class="px-3 py-2.5">
-                <p class="font-medium text-(--ui-text)">{{ line.debt.displayName }}</p>
+                <p class="font-medium text-(--ui-text)">{{ line.debt.displayName }}<ItemNote :name="line.debt.displayName" :note="line.debt.notes" /></p>
                 <p v-if="line.linkedAssetName" class="text-2xs text-(--ui-text-muted)">Paid for {{ line.linkedAssetName }}</p>
               </td>
               <td class="px-3 py-2.5 text-(--ui-text-muted)">{{ line.ownerName }}</td>

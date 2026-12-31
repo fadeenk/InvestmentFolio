@@ -23,6 +23,7 @@ const stubs = {
     template: '<select :aria-label="ariaLabel"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
   },
   UInput: { props: ['modelValue', 'type'], template: '<input :type="type ?? \'text\'" :value="modelValue" />' },
+  UTextarea: { props: ['modelValue'], template: '<textarea :value="modelValue" />' },
   USwitch: {
     props: ['modelValue', 'label'],
     emits: ['update:modelValue'],

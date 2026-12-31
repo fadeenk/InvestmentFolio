@@ -32,6 +32,7 @@ const editForm = ref({
   coverage: DEFAULT_COVERAGE as CoverageChoice,
   type: AccountType.CASH,
   initialBalance: 0,
+  notes: '',
 })
 
 const passphraseForm = ref({
@@ -98,6 +99,7 @@ function resetForm(): void {
     coverage: DEFAULT_COVERAGE,
     type: AccountType.CASH,
     initialBalance: 0,
+    notes: '',
   }
 }
 
@@ -122,12 +124,14 @@ function startEdit(account: Account): void {
     coverage: account.coverage ?? DEFAULT_COVERAGE,
     type: account.type,
     initialBalance: 0,
+    notes: account.notes,
   }
 }
 
 function saveEdit(): void {
   if (!editAccountId.value) return
-  if (!editForm.value.displayName || !editForm.value.accountNumber) return
+  const hasNumber = Boolean(dataStore.getAccountById(editAccountId.value)?.accountNumber)
+  if (!editForm.value.displayName || (hasNumber && !editForm.value.accountNumber)) return
 
   dataStore.updateAccount(editAccountId.value, {
     displayName: editForm.value.displayName,
@@ -136,6 +140,7 @@ function saveEdit(): void {
     institution: editForm.value.institution,
     coverage: chosenCoverage(),
     type: editForm.value.type,
+    notes: editForm.value.notes,
   })
   resetForm()
 }
@@ -151,6 +156,7 @@ function addAccount(): void {
     displayName: editForm.value.displayName,
     accountNumber: editForm.value.accountNumber,
     initialBalance: Number(editForm.value.initialBalance) || 0,
+    notes: editForm.value.notes,
   })
 
   resetForm()
@@ -329,7 +335,6 @@ async function changePassphrase(): Promise<void> {
       </div>
     </section>
 
-    <!-- Account management section -->
     <section>
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-2xs font-[var(--font-mono)] tracking-wide text-(--ui-text-muted) uppercase">Account management</h2>
@@ -342,9 +347,9 @@ async function changePassphrase(): Promise<void> {
           class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2"
           data-testid="managed-account"
         >
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center justify-between gap-6">
             <div>
-              <p class="text-sm font-medium text-(--ui-text)">{{ account.displayName }}</p>
+              <p class="text-sm font-medium text-(--ui-text)">{{ account.displayName }}<ItemNote :name="account.displayName" :note="account.notes" /></p>
               <p class="text-2xs text-(--ui-text-muted)">
                 {{ institutionName(account) || account.bank }} &middot; {{ account.type }} &middot; {{ maskAccountNumber(account.accountNumber) }}
               </p>
@@ -373,7 +378,6 @@ async function changePassphrase(): Promise<void> {
           </div>
         </div>
       </div>
-      <!-- Add/edit form -->
       <div class="mt-3 rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) p-3">
         <p class="mb-3 text-xs font-medium text-(--ui-text)">{{ editAccountId ? 'Edit account' : 'Add account' }}</p>
         <div class="grid gap-3 md:grid-cols-2">
@@ -414,6 +418,18 @@ async function changePassphrase(): Promise<void> {
             variant="outline"
             color="neutral"
             @update:model-value="editForm.initialBalance = Number($event)"
+          />
+          <UTextarea
+            v-model="editForm.notes"
+            :rows="4"
+            :maxrows="12"
+            autoresize
+            placeholder="Notes"
+            aria-label="Account notes"
+            size="xs"
+            variant="outline"
+            color="neutral"
+            class="md:col-span-2"
           />
         </div>
         <div class="mt-3 flex flex-wrap gap-2">

@@ -6,7 +6,7 @@ import { openVault, vaultFile } from './vault'
 const payload = {
   schemaVersion: 6,
   owners: [{ id: 'o1', name: 'Me' }],
-  assets: [{ id: 'house', kind: 'property', displayName: 'Sample house' }],
+  assets: [{ id: 'house', kind: 'property', displayName: 'Sample house', notes: 'Sample note' }],
   valuations: [{ id: 'v1', itemId: 'house', date: '2026-01-05', value: 500000 }],
 }
 
@@ -25,13 +25,13 @@ for (const [device, width] of [
 ] as const) {
   test(`every icon draws on a site with no server, ${device}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
-    // The live site is static files only and answers 404. The dev server has this route, which would hide an icon that is not in those files.
     const asked: string[] = []
     await page.route(/\/api\/_nuxt_icon\/|api\.iconify\.design/, (route) => {
       asked.push(route.request().url())
       return route.fulfill({ status: 404 })
     })
     await openVault(page, await vaultFile(payload))
+    await expect(page.getByRole('button', { name: 'Note: Sample house' }).locator('.iconify')).toBeVisible()
     const menu = page.locator(device === 'desktop' ? 'aside' : '[data-testid="bottom-bar"]')
 
     for (const { label, to, isInBar } of NAV_ITEMS) {
@@ -44,7 +44,6 @@ for (const [device, width] of [
       }
       await page.waitForURL(`**${to}`)
       await expect(menu.locator('.iconify').first()).toBeVisible()
-      // The old page stays for a moment after the address changes.
       await expect(page.getByRole('heading', { name: label, exact: true, level: 1 })).toBeVisible()
       await expect.poll(() => emptyIcons(page), to).toEqual([])
     }

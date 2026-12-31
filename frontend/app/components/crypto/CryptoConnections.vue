@@ -75,10 +75,16 @@ function syncedLabel(connection: ExchangeConnection): string {
     </p>
 
     <div class="space-y-2">
-      <div v-for="account in crypto.accounts" :key="account.id" class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2">
-        <p class="text-sm font-medium text-(--ui-text)">
+      <div
+        v-for="account in crypto.accounts"
+        :key="account.id"
+        data-testid="crypto-account"
+        class="rounded-sm border border-(--ui-border) bg-(--ui-bg-elevated) px-3 py-2"
+      >
+        <p class="pr-3 text-sm font-medium text-(--ui-text)">
           {{ account.displayName
-          }}<span v-if="account.closedOn" class="text-2xs text-(--ui-text-muted)"> &middot; closed {{ ui.formatDate(account.closedOn) }}</span>
+          }}<span v-if="account.closedOn" class="text-2xs text-(--ui-text-muted)"> &middot; closed {{ ui.formatDate(account.closedOn) }}</span
+          ><ItemNote :name="account.displayName" :note="account.notes" />
         </p>
         <ul class="mt-1 space-y-1">
           <li

@@ -2,9 +2,9 @@
 interface AccountRow {
   id: string
   name: string
+  notes: string
   costBasis: number
   cashBalance: number
-  /** Why the cash is below 0. */
   cashNote: string | null
   marketValue: number
   gain: number
@@ -37,7 +37,7 @@ defineProps<{
             :class="i % 2 === 1 ? 'bg-(--ui-bg-elevated)/30' : ''"
           >
             <td class="px-3 py-2.5 font-medium text-(--ui-text)">
-              {{ account.name }}
+              {{ account.name }}<ItemNote :name="account.name" :note="account.notes" />
               <p v-if="account.cashNote" class="text-2xs mt-0.5 max-w-56 font-normal text-(--ui-text-muted)">{{ account.cashNote }}</p>
             </td>
             <td class="px-3 py-2.5 text-right font-[var(--font-mono)] text-(--ui-text)">{{ formatCurrency(account.costBasis) }}</td>

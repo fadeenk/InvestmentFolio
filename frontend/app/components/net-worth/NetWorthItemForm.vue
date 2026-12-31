@@ -11,9 +11,7 @@ import { todayISO } from '~/utils/netWorth'
 
 const props = defineProps<{
   mode: 'asset' | 'debt'
-  /** Id of the Asset or Debt to edit; null adds a new one. */
   itemId: string | null
-  /** A new Asset starts as jewelry: precious metals, not investable, weight in grams. */
   jewelry?: boolean
 }>()
 
@@ -32,22 +30,17 @@ const form = reactive({
   investable: true,
   valuationMode: ValuationMode.Typed as ValuationMode,
   linkedAssetId: null as string | null,
-  /** Debts: typed text. Blank means no rate. */
   interestRate: '',
   notes: '',
-  /** Typed text. Blank means no first value. */
   initialValue: '',
   initialDate: todayISO(),
   closed: false,
   closedOn: todayISO(),
-  /** Precious metals: typed text. A blank weight means the value is typed, not calculated. */
   metal: Metal.Gold as Metal,
   metalWeight: '',
   metalUnit: WeightUnit.TroyOunce as WeightUnit,
   metalPurity: '100',
-  /** Private investments: typed text. Blank means 0. */
   discountPct: '',
-  /** Precious metals: typed text. Blank means not known. */
   purchasedOn: '',
   purchaseCost: '',
   soldPrice: '',
@@ -70,7 +63,6 @@ const modeItems = [
   { label: 'Typed by me', value: ValuationMode.Typed },
 ]
 const metalItems = Object.values(Metal).map((m) => ({ label: METAL_LABELS[m], value: m as Metal }))
-// Karat is a measure of gold only.
 const purityHelp = computed(() =>
   form.metal === Metal.Gold ? '24 karat is 100. 21 karat is 87.5. 14 karat is 58.5. A 999 bar is 99.9.' : 'Sterling silver is 92.5. A 999 bar is 99.9.',
 )
@@ -125,12 +117,10 @@ watch(
 watch(
   () => form.kind,
   (kind) => {
-    // The jewelry preset keeps its flag off; any other new Asset takes the default of its kind.
     if (!isEdit.value && !(props.jewelry && kind === AssetKind.PreciousMetals)) form.investable = defaultInvestable(kind)
   },
 )
 
-// A new item that is jewelry is weighed in grams, an investment in troy ounces, until the user picks a unit.
 watch(
   () => form.investable,
   (investable) => {
@@ -146,7 +136,6 @@ function numberFrom(value: unknown): number {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
-/** The first value the user typed, or undefined when the field is blank. */
 function firstValue(): number | undefined {
   if (form.initialValue.trim() === '') return undefined
   const text = form.initialValue.replace(/[$,\s]/g, '')
@@ -158,19 +147,16 @@ function textNumber(text: string): number {
   return stripped === '' ? Number.NaN : Number(stripped)
 }
 
-/** The weight and purity typed in the form; null when the weight is blank (the value stays typed). */
 function typedHolding(): MetalHolding | null {
   if (form.metalWeight.trim() === '') return null
   return { metal: form.metal, weight: textNumber(form.metalWeight), unit: form.metalUnit, purityPct: textNumber(form.metalPurity) }
 }
 
-/** A USD amount typed in the form; blank is null. */
 function typedAmount(text: string): number | null {
   const stripped = text.replace(/[$,\s]/g, '')
   return stripped === '' ? null : Number(stripped)
 }
 
-/** The purchase and sale typed in the form. A sold price counts only while the item is closed. */
 function typedPurchase(): PurchaseDetails {
   return {
     purchasedOn: form.purchasedOn.trim() === '' ? null : form.purchasedOn.trim(),
@@ -179,13 +165,11 @@ function typedPurchase(): PurchaseDetails {
   }
 }
 
-/** The interest rate typed in the form; blank is no rate. */
 function typedInterestRate(): number | null {
   const text = form.interestRate.replace(/%/g, '')
   return text.trim() === '' ? null : textNumber(text)
 }
 
-/** The discount typed in the form; blank is 0. */
 function typedDiscount(): number {
   return form.discountPct.trim() === '' ? 0 : textNumber(form.discountPct)
 }
@@ -193,7 +177,6 @@ function typedDiscount(): number {
 function submit(): void {
   error.value = null
   try {
-    // Check before the first change is made, so a bad date cannot leave a half-saved edit.
     if (isEdit.value && form.closed && !ISO_DATE.test(form.closedOn)) throw new Error('Closed date must look like YYYY-MM-DD.')
     if (props.mode === 'asset') {
       if (editedAsset.value) {
@@ -371,7 +354,7 @@ function remove(): void {
         </div>
 
         <UFormField label="Notes">
-          <UInput v-model="form.notes" aria-label="Notes" class="w-full" />
+          <UTextarea v-model="form.notes" :rows="4" :maxrows="12" autoresize aria-label="Notes" class="w-full" />
         </UFormField>
 
         <div v-if="isEdit" class="space-y-2">

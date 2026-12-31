@@ -85,6 +85,7 @@ const accountsSummary = computed(() => {
     return {
       id: account.id,
       name: account.displayName,
+      notes: account.notes,
       costBasis,
       cashBalance: account.cashBalance,
       cashNote: cashNote(account, dataStore.allTransactions),

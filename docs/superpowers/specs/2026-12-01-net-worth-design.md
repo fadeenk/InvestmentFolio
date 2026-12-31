@@ -1004,6 +1004,8 @@ Decision from Fadee (2026-12-30). Every Asset and every Debt has one free-text n
 - A row shows a note icon only when its item has a note. A note of only spaces and empty lines counts as no note.
 - The icon opens the note in a box beside the row. The box keeps the line breaks. A long note scrolls inside the box.
 - The rows are those of Assets, Debts and Jewelry on Net worth, the accounts on Investments, the accounts in Settings and the crypto accounts on Crypto.
+- The icon takes no width in its line, so a row has the same size with a note and without one. It covers the 22 px to the right of the text: put it last in the line, and keep that space free.
+- A crypto account has no account number. Settings saves an account with an empty number only when the account had none before.
 - A note is text that the user types, so it is never read as HTML.
 - The CSV export has a Notes column (15.5).
 

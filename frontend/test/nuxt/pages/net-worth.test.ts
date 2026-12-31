@@ -175,6 +175,23 @@ describe('net worth page', () => {
     expect(wrapper.find('[data-testid="net-worth"]').text()).toBe('$85,875.00')
   })
 
+  it('shows the note icon in Assets, Debts and Jewelry only on the item that has a note', () => {
+    seed()
+    const store = useNetWorthStore()
+    store.addAsset({ kind: AssetKind.Vehicle, displayName: 'Sample car', notes: 'Service in May' })
+    store.addDebt({ displayName: 'Sample car loan', notes: 'Paid by the 5th' })
+    store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample ring', investable: false, notes: 'In the safe' })
+    store.addAsset({ kind: AssetKind.PreciousMetals, displayName: 'Sample chain', investable: false, notes: ' \n ' })
+    wrapper = mount(NetWorthPage, { global: { stubs } })
+
+    const labels = wrapper.findAll('[aria-label^="Note: "]').map((b) => b.attributes('aria-label'))
+    expect(labels.sort()).toEqual(['Note: Sample car', 'Note: Sample car loan', 'Note: Sample ring'])
+    for (const label of labels) {
+      const row = wrapper.get(`[aria-label="${label}"]`).element.closest('tr')!
+      expect(row.querySelector('p')!.textContent).toContain(label!.replace('Note: ', ''))
+    }
+  })
+
   it('offers Add jewelry before the first piece exists, and only in the Jewelry section after', () => {
     seed()
 

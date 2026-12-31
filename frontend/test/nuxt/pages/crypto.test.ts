@@ -11,10 +11,11 @@ import { useVaultStore } from '~/stores/vault.store'
 import { TransactionType } from '~/types/enums'
 import { TermType, VaultStatus } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
-import { BUY, IN, OUT, SELL, cryptoPayload, cryptoTx } from '../../helpers/crypto'
+import { BUY, IN, OUT, SELL, cryptoAccount, cryptoPayload, cryptoTx } from '../../helpers/crypto'
 
 const stubs = {
   NuxtLink: { template: '<a><slot /></a>' },
+  UPopover: { template: '<div><slot /></div>' },
   UButton: {
     props: ['label'],
     template: '<button>{{ label }}</button>',
@@ -444,6 +445,15 @@ describe('crypto connections', () => {
     expect(vault.payload!.exchangeConnections[0]).toMatchObject({ startDate: '2026-11-26' })
     expect(wrapper.text()).toContain('Coinbase key key-1')
     expect(wrapper.text()).not.toContain('MADEUP')
+  })
+
+  it('shows the note icon only on the account that has a note', () => {
+    const noted = { ...cryptoAccount('w1', 'Sample exchange'), notes: 'Key expires in May' }
+    useVaultStore().payload = cryptoPayload({ assets: [noted, cryptoAccount('w2', 'Sample wallet')] })
+    wrapper = mount(CryptoConnections, { global: { stubs: { ...stubs, CryptoConnections: false } } })
+
+    const rows = wrapper.findAll('[data-testid="crypto-account"]')
+    expect(rows.map((row) => row.findAll('[aria-label^="Note: "]').map((b) => b.attributes('aria-label')))).toEqual([['Note: Sample exchange'], []])
   })
 
   it('shows an error when the connection is not complete', async () => {

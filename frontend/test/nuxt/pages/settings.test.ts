@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '~/pages/settings.vue'
+import { useCryptoStore } from '~/stores/crypto.store'
 import { useSyncStore } from '~/stores/sync.store'
 import { useVaultStore } from '~/stores/vault.store'
 import { useDataStore } from '~/stores/data.store'
@@ -54,6 +55,12 @@ function mountPage() {
     global: {
       stubs: {
         NuxtLink: { template: '<a><slot /></a>' },
+        UPopover: { template: '<div><slot /></div>' },
+        UTextarea: {
+          props: ['modelValue'],
+          emits: ['update:modelValue'],
+          template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+        },
         UButton: {
           props: ['label', 'disabled'],
           emits: ['click'],
@@ -324,6 +331,82 @@ describe('settings page: institution of an account', () => {
 
     await saveInstitution(wrapper, '')
     expect(useVaultStore().payload!.assets[0]).not.toHaveProperty('institution')
+  })
+})
+
+describe('settings page: note of an account', () => {
+  const NOTE = 'First line\n\nThird line'
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const vault = useVaultStore()
+    vault.payload = createPayload()
+    vault.status = VaultStatus.UNLOCKED
+  })
+
+  function press(wrapper: ReturnType<typeof mountPage>, label: string): Promise<void> {
+    return wrapper
+      .findAll('button')
+      .find((b) => b.text() === label)!
+      .trigger('click')
+  }
+
+  function noteField(wrapper: ReturnType<typeof mountPage>) {
+    return wrapper.get<HTMLTextAreaElement>('textarea[aria-label="Account notes"]')
+  }
+
+  function savedAccounts() {
+    return useVaultStore().payload!.assets
+  }
+
+  it('adds an account with a note, and empties the field for the next one', async () => {
+    const wrapper = mountPage()
+
+    await wrapper.get('input[aria-label="Account display name"]').setValue('Sample savings')
+    await wrapper.get('input[aria-label="Account number"]').setValue('1111')
+    await noteField(wrapper).setValue(NOTE)
+    await press(wrapper, 'Add account')
+
+    expect(savedAccounts()).toMatchObject([{ displayName: 'Sample savings', notes: NOTE }])
+    expect(noteField(wrapper).element.value).toBe('')
+  })
+
+  it.each([
+    ['an investment account', () => useDataStore().addAccount({ bank: Bank.OTHER, type: AccountType.BROKERAGE, displayName: 'Sample', accountNumber: '1111' })],
+    ['a cash account', () => useDataStore().addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample', accountNumber: '1111' })],
+    ['a crypto account, which has no account number', () => useCryptoStore().addAccount('Sample')],
+  ])('edits the note of %s', async (_name, add) => {
+    add()
+    const wrapper = mountPage()
+
+    await press(wrapper, 'Edit')
+    await noteField(wrapper).setValue(NOTE)
+    await press(wrapper, 'Save changes')
+
+    expect(savedAccounts()).toMatchObject([{ displayName: 'Sample', notes: NOTE }])
+    await press(wrapper, 'Edit')
+    expect(noteField(wrapper).element.value).toBe(NOTE)
+  })
+
+  it('does not take the number away from an account that has one', async () => {
+    useDataStore().addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample savings', accountNumber: '1111' })
+    const wrapper = mountPage()
+
+    await press(wrapper, 'Edit')
+    await wrapper.get('input[aria-label="Account number"]').setValue('')
+    await press(wrapper, 'Save changes')
+
+    expect(savedAccounts()).toMatchObject([{ accountNumber: '1111' }])
+  })
+
+  it('shows the note icon only on the account that has a note', () => {
+    const data = useDataStore()
+    data.addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample savings', accountNumber: '1111', notes: NOTE })
+    data.addAccount({ bank: Bank.OTHER, type: AccountType.CASH, displayName: 'Sample checking', accountNumber: '2222' })
+    const wrapper = mountPage()
+
+    const rows = wrapper.findAll('[data-testid="managed-account"]')
+    expect(rows.map((row) => row.findAll('[aria-label^="Note: "]').map((b) => b.attributes('aria-label')))).toEqual([['Note: Sample savings'], []])
   })
 })
 

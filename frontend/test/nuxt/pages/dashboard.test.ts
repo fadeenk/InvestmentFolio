@@ -75,6 +75,7 @@ function mountDashboard() {
     global: {
       stubs: {
         NuxtLink: { template: '<a><slot /></a>' },
+        UPopover: { template: '<div><slot /></div>' },
         UButton: {
           props: ['label'],
           template: '<button>{{ label }}</button>',
@@ -134,6 +135,18 @@ describe('dashboard page', () => {
 
     expect(wrapper.text()).not.toContain('Unlock your vault')
     expect(wrapper.text()).toContain('No accounts found.')
+  })
+
+  it('shows the note icon only on the account that has a note', () => {
+    const vault = useVaultStore()
+    const noted = { ...investmentAccount('acc-1', 'Sample brokerage', null, []), notes: 'Opened in 2019' }
+    vault.payload = { ...createPayload(), assets: [noted, investmentAccount('acc-2', 'Sample IRA', null, [])] }
+    vault.status = VaultStatus.UNLOCKED
+
+    wrapper = mountDashboard()
+
+    const rows = wrapper.findAll('[data-testid="accounts-table"] tbody tr')
+    expect(rows.map((row) => row.findAll('[aria-label^="Note: "]').map((b) => b.attributes('aria-label')))).toEqual([['Note: Sample brokerage'], []])
   })
 
   it('renders account and position rows with computed summary values', () => {

@@ -8,9 +8,7 @@ const props = defineProps<{
   title: string
   lines: AssetLine[]
   emptyText?: string
-  /** Counted change of each item over a range, by `asset:<id>`. Leave out to hide the Change column. */
   changes?: Record<string, number> | null
-  /** Show one section per kind, each with its subtotal, that the user can close. */
   grouped?: boolean
 }>()
 
@@ -42,7 +40,6 @@ function toggleGroup(key: string): void {
   closedGroups.value = next
 }
 
-/** Columns after Counted: Change (when shown), Equity, As of, Actions. */
 const columnsAfterCounted = computed(() => (props.changes ? 4 : 3))
 
 function changeOf(line: AssetLine): number {
@@ -110,7 +107,7 @@ function asOfLabel(line: AssetLine): string {
                 :class="i % 2 === 1 ? 'bg-(--ui-bg-elevated)/30' : ''"
               >
                 <td class="px-3 py-2.5">
-                  <p class="font-medium text-(--ui-text)">{{ line.asset.displayName }}</p>
+                  <p class="font-medium text-(--ui-text)">{{ line.asset.displayName }}<ItemNote :name="line.asset.displayName" :note="line.asset.notes" /></p>
                   <p class="text-2xs text-(--ui-text-muted)">
                     {{ ASSET_KIND_LABELS[line.asset.kind] }}<template v-if="line.asset.investable"> &middot; investable</template>
                   </p>

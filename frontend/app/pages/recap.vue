@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, toRaw } from 'vue'
 import { useVaultStore } from '~/stores/vault.store'
 import { VaultStatus } from '~/types/vault'
 import { downloadFile } from '~/utils/download'
@@ -14,14 +14,19 @@ const IMAGE_SCALE = 2
 const vault = useVaultStore()
 const isUnlocked = computed(() => vault.status === VaultStatus.UNLOCKED || vault.status === VaultStatus.SAVING)
 
-const years = computed(() => (vault.payload ? recapYears(vault.payload, todayISO()).reverse() : []))
+const file = computed(() => {
+  void vault.revision
+  return { payload: toRaw(vault.payload) }
+})
+
+const years = computed(() => (file.value.payload ? recapYears(file.value.payload, todayISO()).reverse() : []))
 const chosenYear = ref<number | null>(null)
 const year = computed({
   get: () => (chosenYear.value !== null && years.value.includes(chosenYear.value) ? chosenYear.value : years.value[0]!),
   set: (value: number) => (chosenYear.value = value),
 })
 
-const recap = computed(() => (vault.payload ? buildRecap(vault.payload, year.value, todayISO()) : null))
+const recap = computed(() => (file.value.payload ? buildRecap(file.value.payload, year.value, todayISO()) : null))
 const titles = computed(() => recapTitles(recap.value!))
 const sentences = computed(() => recapSentences(recap.value!))
 const growthFor = computed(() => {

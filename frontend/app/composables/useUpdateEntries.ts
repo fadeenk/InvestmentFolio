@@ -1,8 +1,9 @@
-import { computed } from 'vue'
+import { computed, toRaw } from 'vue'
 import type { Ref } from 'vue'
 import { useNetWorthStore } from '~/stores/netWorth.store'
 import type { BalanceEntry } from '~/stores/netWorth.store'
 import { useVaultStore } from '~/stores/vault.store'
+import { accountsOf } from '~/utils/accounts'
 import { isBelowTotalKind } from '~/utils/assetKinds'
 import { calculatedCash, cashImpact } from '~/utils/cashUpdate'
 import type { CashChange } from '~/utils/cashUpdate'
@@ -46,8 +47,13 @@ export function useUpdateEntries(rows: Ref<readonly UpdateRow[]>, inputs: Ref<Re
   const invalidCount = computed(() => parsed.value.filter((p) => p.result.status === 'error').length)
   const typedCount = computed(() => parsed.value.filter((p) => p.result.status !== 'blank').length)
 
+  const rawPayload = computed(() => {
+    void vault.revision
+    return { payload: toRaw(vault.payload) }
+  })
+
   const change = computed(() => {
-    const p = vault.payload
+    const p = rawPayload.value.payload
     if (!p) return 0
     const shares = new Map<string, { sharePct: number; belowTotal: boolean }>()
     for (const a of p.assets) shares.set(a.id, { sharePct: a.sharePct, belowTotal: isBelowTotalKind(a.kind) })
@@ -57,7 +63,7 @@ export function useUpdateEntries(rows: Ref<readonly UpdateRow[]>, inputs: Ref<Re
       if (row.type === 'cash' || result.status !== 'ok' || !share) return []
       return [{ type: row.type, lastValue: row.lastValue, lastDate: row.lastDate, value: result.value, ...share }]
     })
-    const accounts = new Map(vault.accounts.map((account) => [account.id, account]))
+    const accounts = new Map(accountsOf(p).map((account) => [account.id, account]))
     const cash = cashChanges.value.flatMap((cashChange) => {
       const account = accounts.get(cashChange.accountId)
       return account ? [cashImpact(account, p, cashChange, date.value, todayISO())] : []
@@ -78,8 +84,9 @@ export function useUpdateEntries(rows: Ref<readonly UpdateRow[]>, inputs: Ref<Re
   }
 
   function clearedCash(accountId: string): number | null {
-    const account = vault.accounts.find(({ id }) => id === accountId)
-    return account && vault.payload ? calculatedCash(account, vault.payload, todayISO()) : null
+    const p = rawPayload.value.payload
+    const account = p && accountsOf(p).find(({ id }) => id === accountId)
+    return account ? calculatedCash(account, p, todayISO()) : null
   }
 
   function hintFor(key: string): string | null {

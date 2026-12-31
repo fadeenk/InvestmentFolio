@@ -154,7 +154,8 @@ describe('generateBalanceHistories', () => {
     const payload = stockPayload([], { assets: [stockAccount('acc1', { currentBalance: 5000, cashReadings: [{ date: '2026-01-15', amount: 70 }] })] })
     generateBalanceHistories(payload, TODAY)
     expect(account(payload)).toMatchObject({ cashBalance: 70, currentBalance: 70 })
-    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual(Array(8).fill(70))
+    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual(Array(9).fill(70))
+    expect(account(payload).balanceHistory![0]!.date).toBe('2026-01-15')
   })
 
   it('keeps the typed balance until the day of a reading that a device in another time zone dated tomorrow', () => {
@@ -206,6 +207,38 @@ describe('generateBalanceHistories', () => {
     generateBalanceHistories(payload, '2026-06-07')
     expect(account(payload)).toMatchObject({ cashBalance: 75, currentBalance: 75 })
     expect(account(payload).balanceHistory!.at(-1)).toEqual({ date: '2026-06-05', balance: 50 })
+  })
+
+  it('has a point on the day of a reading and on December 31, also on a weekend', () => {
+    const cashReadings = [{ date: '2028-12-23', amount: 500 }]
+    const payload = file([deposit(50, '2026-06-03'), deposit(7, '2029-01-02')], { assets: [stockAccount('acc1', { cashReadings }), stockAccount('acc2')] })
+    generateBalanceHistories(payload, '2029-01-03')
+    const history = account(payload).balanceHistory!
+    const pointOn = (date: string) => history.find((point) => point.date === date)?.balance
+    const days = ['2028-12-22', '2028-12-23', '2028-12-24', '2028-12-25', '2028-12-30', '2028-12-31', '2029-01-01', '2029-01-02']
+    expect(days.map(pointOn)).toEqual([50, 500, undefined, 500, undefined, 500, 500, 507])
+    expect(history.map(({ date }) => date)).toEqual(history.map(({ date }) => date).toSorted())
+  })
+
+  it('has the reading of an account with no records on its own day, also before the first day of the history', () => {
+    const payload = file([], { assets: [stockAccount('acc1', { cashReadings: [{ date: '2026-02-07', amount: 500 }] })] })
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).balanceHistory!.slice(0, 2)).toEqual([
+      { date: '2026-02-07', balance: 500 },
+      { date: BALANCE_HISTORY_START, balance: 500 },
+    ])
+  })
+
+  it('counts a holding with no close at its average cost of each day, with no step before today', () => {
+    const records = [deposit(9000, '2026-01-02'), buy(100, 10, '2026-06-02'), buy(100, 30, '2026-06-04')]
+    const payload = file(records, { priceHistory: {} })
+    generateBalanceHistories(payload, TODAY)
+    expect(account(payload).balanceHistory!.map((p) => p.balance)).toEqual([9000, 9000, 9000, 9000, 9000, 9000, 9000, 9000])
+    expect(account(payload)).toMatchObject({ cashBalance: 5000, currentBalance: 9000 })
+
+    const sold = file([...records, sell(200, 25, '2026-06-09')], { priceHistory: {} })
+    generateBalanceHistories(sold, TODAY)
+    expect(account(sold).balanceHistory!.map((p) => p.balance)).toEqual([9000, 9000, 9000, 9000, 9000, 9000, 10_000, 10_000])
   })
 
   it('uses the newest close on or before each day, and follows sales', () => {

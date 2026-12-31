@@ -861,7 +861,8 @@ The new fields are optional and an older build ignores them, so the version stay
 
 ### 21.5 The end of a Sync
 
-- The balance of each calculated account is its Positions plus its cash, at the same prices that Positions shows. The balance history has a point for each weekday, and the point of today is that balance. An account with no records and no Positions keeps the balance that the user typed.
+- The balance of each calculated account is its Positions plus its cash, at the same prices that Positions shows. The balance history has a point for each weekday, for each December 31 and for each day with a cash reading (25), and the point of today is that balance. An account with no records and no Positions keeps the balance that the user typed.
+- A past day of the history, and the Positions of a past day in the Recap (26.2), take the price of a holding from the first of these that there is: $1 for a cash equivalent, the newest saved close on or before the day, the price that the user or a Sync saved on the Position when the symbol has no close at all, and the average cost of the shares on that day. Today's Position of a holding with no price is also worth its average cost, so its history has no step (the price is rounded to cents, so a large holding can differ by some cents), and a later purchase or sale does not change an older day.
 - The balance history counts a cash equivalent at $1 a share on each day it was held (20.5), also after the bill was redeemed. An edit of a record and a Sync calculate the history with the same rule. Before the Sync, an edit took the kinds from the open Positions only. A redeemed bill then counted as 0 until the next price update, so the history of an account with such bills goes up to its correct value.
 - The file is saved only when a value or a record changed. A Sync that only moves times keeps them for the next save.
 - An edit that the user makes during a Sync stays, because the answers go into the data as it is at the end.
@@ -1034,7 +1035,7 @@ Decision from Fadee (2026-12-30). An account at a broker or an exchange can hold
 - Only a calculated investment or crypto account takes readings. The typed value of any other Asset is its whole value.
 - An account with no records and no Positions is worth its reading. Before its first reading an investment account keeps its saved balances. The history of a crypto account is always calculated, so with no records it starts at the first reading.
 - A clear of an account with no records gives a cash and a balance of 0, also on the days that had a reading. A balance that the user typed before the first reading does not come back as the balance of today.
-- The balance history of an investment account starts at 2026-06-01. An older reading counts from that day.
+- The balance history of an investment account starts at 2026-06-01. An older reading counts from that day. In an account with no records and no Positions it counts from its own day.
 - A reading dated after today (from a device in another time zone) waits for its day.
 - An account that changes to the kind Cash loses its readings.
 - The records of an exchange do not say what happened to the USD, so no record moves the cash of a crypto account. It stays the same until the next reading.
@@ -1089,10 +1090,10 @@ Decision from Fadee (2026-12-30). A page that shows one year in percentages, saf
 - **Net worth growth** of a year is the Net worth at the end of the year against the Net worth on December 31 of the year before. The end of the current year is today. It includes the money that the user saved.
 - A year that starts with a Net worth of 0 or less, or with no data, has no percentage. It keeps its place, with a dash.
 - The line starts at 0% on December 31 of the year before, and its last point is the growth of the year. It has a point each 7 days from that December 31. The balance history of a crypto account keeps the same days after its first December 31, so the line of a past year does not change when the history drops its daily points.
-- Every percentage is a whole number. A group above 0% and below 1% shows "<1%".
+- Every percentage is a whole number, rounded one time from the exact value, so the end of the line and the bar of the year agree. A group above 0% and below 1% shows "<1%".
 - **What I own** counts the equity of each Asset in the total: its value × Share, minus its linked Debts. An Asset with less than 0 left counts as 0. A Debt with no linked Asset is not in it. Homes, cars and jewelry count, also when they are not Investable assets.
 - From 2026 on, the groups are the asset classes of section 7. Before 2026 the file has totals and no Positions, so the groups are investments, cash, crypto, real estate and other.
-- For a past year, the Positions on December 31 are calculated from the records and the saved closes (ADR 0001). The value of each account on that day is the one that Net worth uses. The mix of a fund comes from its newest fund data.
+- For a past year, the Positions on December 31 are calculated from the records and the saved closes (ADR 0001). The value of each account on that day is the one that Net worth uses. The mix of a fund comes from its newest fund data. A holding with no close follows the price rule of 21.5.
 - A group has the same color in every year. Other and Not classified are gray. Investments (before 2026) has the color of US stocks, because no year has both.
 - An account before 2026 is in one group with its whole value: the cash of a crypto account counts as crypto there.
 

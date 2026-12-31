@@ -99,10 +99,10 @@ describe('SyncStatus', () => {
     expect(show({ sources }).text()).toBe(expected)
   })
 
-  it('names no source on the Recap page, in the line and for a screen reader, and does on the others', async () => {
+  it.each(['/recap', '/recap/'])('names no source on the Recap page %s, in the line and for a screen reader, and does on the others', async (path) => {
     const line = () => [text(), wrapper!.get('[role="status"]').text()]
     const { sync, text } = show({ sources: [STOCKS, { ...COINBASE, state: 'failed', error: 'Coinbase: no answer' }] })
-    route.path = '/recap'
+    route.path = path
     await nextTick()
     expect(line()).toEqual(['Some values are not up to date', 'Some values are not up to date'])
 

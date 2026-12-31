@@ -59,11 +59,6 @@ function growth(start: number, end: number): number | null {
   return start > 0 ? ((end - start) / start) * 100 : null
 }
 
-function roundTo(value: number, decimals: number): number {
-  const scale = 10 ** decimals
-  return Math.round(value * scale) / scale + 0
-}
-
 export function recapYears(payload: VaultPayload, today: string): number[] {
   const last = yearOf(today)
   const oldest = earliestDataDate(payload)
@@ -106,7 +101,7 @@ export function buildRecap(payload: VaultPayload, year: number, today: string): 
 
   const years = recapYears(payload, today).map((of) => {
     const pct = growth(worthOn(lastDayOf(of - 1)), worthOn(endOf(of)))
-    return { year: of, growthPct: pct === null ? null : roundTo(pct, 0) }
+    return { year: of, growthPct: pct === null ? null : Math.round(pct) + 0 }
   })
   const endsOn = endOf(year)
   const start = worthOn(lastDayOf(year - 1))
@@ -116,7 +111,7 @@ export function buildRecap(payload: VaultPayload, year: number, today: string): 
     endsOn,
     growthPct: years.find((of) => of.year === year)?.growthPct ?? null,
     years,
-    line: start > 0 ? weeksOf(year, endsOn).map((date) => ({ date, pct: roundTo(growth(start, worthOn(date))!, 1) })) : [],
+    line: start > 0 ? weeksOf(year, endsOn).map((date) => ({ date, pct: growth(start, worthOn(date))! })) : [],
     owned: year < FIRST_YEAR_WITH_CLASSES ? ownedByKind(payload, endsOn, today) : ownedByClass(payload, endsOn, today),
   }
 }

@@ -140,10 +140,11 @@ function moneyAmount(value: unknown): number | null {
 function usdWalletsOf(accounts: readonly CoinbaseAccountRecord[]): ReadonlyMap<string, number> | null {
   const wallets = new Map<string, number>()
   for (const { id, currency, balance } of accounts.filter(isFiatAccount)) {
-    const names = [typeof currency === 'string' ? currency : currency?.code, balance?.currency].filter((name) => name !== undefined)
-    if (names.length > 0 && !names.includes('USD')) continue
+    const walletCurrency = typeof currency === 'string' ? currency : currency?.code
+    const isForeign = walletCurrency !== undefined && walletCurrency !== 'USD' && (balance?.currency ?? walletCurrency) === walletCurrency
+    if (isForeign) continue
     const amount = moneyAmount(balance?.amount)
-    if (amount === null || names.length === 0 || names.some((name) => name !== 'USD')) return null
+    if (amount === null || walletCurrency !== 'USD' || balance?.currency !== 'USD') return null
     wallets.set(id, amount)
   }
   return wallets.size > 0 ? wallets : null

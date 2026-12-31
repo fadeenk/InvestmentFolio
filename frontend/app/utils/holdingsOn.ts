@@ -5,6 +5,7 @@ import type { AllocationInput } from '@/utils/allocation'
 import { isAccountAsset } from '@/utils/assetKinds'
 import { cashMovements, createCashReader } from '@/utils/cashReadings'
 import { localDate } from '@/utils/netWorth'
+import { createPastPriceReader } from '@/utils/pastPrices'
 import { currentPositions } from '@/utils/stockBalances'
 import { cashEquivalentSymbols, sharesDelta } from '@/utils/stockLedger'
 
@@ -36,17 +37,10 @@ function positionsOn(payload: VaultPayload, date: string, today: string): Positi
   const cryptoIds = cryptoAccountIds(payload)
   const records = payload.transactions.filter((tx) => !cryptoIds.has(tx.accountId) && localDate(tx.date, today) <= date)
   const cashEquivalents = cashEquivalentSymbols(records)
-  const savedPrices = new Map(currentPositions(payload).map((position) => [position.symbol.toUpperCase(), position.currentPrice]))
-
-  const priceOn = (symbol: string): number => {
-    if (cashEquivalents.has(symbol)) return 1
-    const closes = payload.priceHistory[symbol] ?? []
-    if (closes.length === 0) return savedPrices.get(symbol) ?? 0
-    return closes.findLast((point) => point.date <= date)?.close ?? 0
-  }
+  const priceOn = createPastPriceReader(payload, currentPositions(payload), cashEquivalents, today)
 
   return heldShares(records, cashEquivalents).map(({ accountId, symbol, assetType, quantity }) => {
-    const price = priceOn(symbol)
+    const price = priceOn(accountId, symbol, date)
     return {
       id: `pos-${accountId}-${symbol}`,
       accountId,

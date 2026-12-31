@@ -4,6 +4,7 @@ import { useSyncStore } from '~/stores/sync.store'
 import type { SyncView } from '~/stores/sync.store'
 import { useUiStore } from '~/stores/ui'
 import { useVaultStore } from '~/stores/vault.store'
+import { isActiveRoute } from '~/utils/navigation'
 import { newestPriceDay, sourceLines, syncHeadline, syncTime } from '~/utils/syncText'
 import { useRoute } from '#imports'
 
@@ -12,7 +13,7 @@ const vault = useVaultStore()
 const ui = useUiStore()
 const route = useRoute()
 
-const isOnRecap = computed(() => route.path === '/recap')
+const isOnRecap = computed(() => isActiveRoute(route.path, '/recap'))
 const isPanelOpen = ref(false)
 watch(isOnRecap, (isOpen) => {
   if (isOpen) isPanelOpen.value = false

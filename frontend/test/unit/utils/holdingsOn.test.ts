@@ -70,12 +70,27 @@ describe('holdingsOn', () => {
     expect(holdingsOn(payload, YEAR_END, TODAY).positions).toEqual([])
   })
 
-  it('uses the price of the Position for a holding with no close, as the balance history does', () => {
+  it('uses the saved price of the Position for a holding with no close, as the balance history does', () => {
     const payload = calculated(stockPayload([deposit(1000, '2026-07-01'), buy(10, 100, '2026-07-02')]))
-    payload.positions[0]!.currentPrice = 130
+    Object.assign(payload.positions[0]!, { currentPrice: 130, pricedOn: '2026-12-30' })
     generateBalanceHistories(payload, TODAY)
     expect(quantities(payload)).toMatchObject([{ currentPrice: 130, marketValue: 1300 }])
     expect(buildNetWorth(payload, YEAR_END, TODAY).netWorth).toBe(1300)
+  })
+
+  it('uses the average cost of the day for a holding that nobody ever priced', () => {
+    const payload = calculated(
+      stockPayload([
+        deposit(9000, '2026-07-01'),
+        buy(10, 100, '2026-07-02'),
+        buy(10, 200, '2026-08-03'),
+        buy(20, 300, '2027-01-04'),
+        sell(40, 1, '2027-02-01'),
+      ]),
+    )
+    expect(quantities(payload)).toMatchObject([{ quantity: 20, currentPrice: 150, marketValue: 3000 }])
+    expect(quantities(payload, '2026-07-31')).toMatchObject([{ quantity: 10, currentPrice: 100, marketValue: 1000 }])
+    expect(buildNetWorth(payload, YEAR_END, TODAY).netWorth).toBe(9000)
   })
 
   it('keeps the same symbol of two accounts apart', () => {

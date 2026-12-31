@@ -132,6 +132,10 @@ describe('the saved cash stays', () => {
     ['one of two wallets has no amount', [usd('75.25', 'a'), usd('abc', 'b')]],
     ['the money is in another currency than the wallet', [{ id: 'usd', code: 'USD', balance: { amount: '75.25', currency: 'EUR' } }]],
     ['the wallet names no currency', [usd('10', 'a'), { id: 'b', balance: { amount: '75.25' } }]],
+    ['only the money says USD', [{ id: 'b', balance: { amount: '75.25', currency: 'USD' } }]],
+    ['only the wallet says USD', [{ id: 'usd', code: 'USD', balance: { amount: '75.25' } }]],
+    ['a second wallet names no currency and holds EUR', [usd('10', 'a'), { id: 'b', balance: { amount: '75.25', currency: 'EUR' } }]],
+    ['a second wallet is in EUR and its money in USD', [usd('10', 'a'), { id: 'b', code: 'EUR', balance: { amount: '75.25', currency: 'USD' } }]],
   ])('when %s', async (_, wallets) => {
     const { vault, sync, account, run } = open([TYPED])
     await run([wallets])

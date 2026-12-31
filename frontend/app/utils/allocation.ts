@@ -259,7 +259,8 @@ function slicesOf(line: AssetLine, input: AllocationInput): Slice[] {
 }
 
 function equityShare(line: AssetLine): number {
-  return line.equity === null ? 1 : Math.max(0, line.equity) / line.counted
+  if (line.equity === null) return 1
+  return line.counted > 0 ? Math.max(0, line.equity) / line.counted : 0
 }
 
 // ── Rows ──────────────────────────────────────────────────────────────────────

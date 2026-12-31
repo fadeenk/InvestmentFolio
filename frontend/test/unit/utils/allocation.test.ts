@@ -224,6 +224,18 @@ describe('buildBreakdowns: linked Debts and a past date', () => {
     expect(partsOf({ today: TODAY, subtractLinkedDebts: true })).toEqual({ SPXX: 300, BNDX: 200, Cash: 50 })
   })
 
+  it('leaves out an Asset with a linked Debt whose value rounds to nothing, and keeps the others', () => {
+    const base = sample()
+    const input = {
+      ...base,
+      assets: [...base.assets, otherAsset({ id: 'scrap', displayName: 'Sample scrap', kind: AssetKind.Other, sharePct: 1 })],
+      debts: [...base.debts, debt('scrap-loan', 'scrap')],
+      valuations: [...base.valuations, valuation('scrap', 0.3)],
+    }
+    const withoutScrap = buildBreakdowns(base, { today: TODAY, subtractLinkedDebts: true })
+    expect(buildBreakdowns(input, { today: TODAY, subtractLinkedDebts: true }).assetClass).toEqual(withoutScrap.assetClass)
+  })
+
   it('takes the values of the day it is asked for', () => {
     const base = sample()
     const input = { ...base, valuations: [...base.valuations, valuation('car', 350, '2025-12-31')] }

@@ -186,7 +186,10 @@ export const useNetWorthStore = defineStore('netWorth', () => {
 
   const updateRows = computed<UpdateRow[]>(() => buildUpdateRows(input.value, todayISO()))
 
-  const cashRows = computed<UpdateRow[]>(() => (vault.payload ? buildCashRows(vault.payload, todayISO()) : []))
+  const cashRows = computed<UpdateRow[]>(() => {
+    void vault.revision
+    return vault.payload ? buildCashRows(toRaw(vault.payload), todayISO()) : []
+  })
 
   const afterTaxSettings = computed<AfterTaxSettings | null>(() => vault.payload?.afterTaxSettings ?? null)
   const reminderDays = computed<ReminderDays | null>(() => vault.payload?.reminderDays ?? null)

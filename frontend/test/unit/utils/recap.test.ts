@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AssetKind, ValuationMode } from '~/types/enums'
-import type { Debt, VaultPayload } from '~/types/vault'
+import type { Debt, Transaction, VaultPayload } from '~/types/vault'
 import { recalculateDerivedDataFromTransactions } from '~/utils/ledger'
 import { buildRecap, formatGrowth, formatPart, recapYears } from '~/utils/recap'
 import type { Recap } from '~/utils/recap'
+import { layoutLine, recapSentences } from '~/utils/recapCharts'
 import { generateBalanceHistories } from '~/utils/stockBalances'
 import { account, otherAsset, profile, profiles, valuation } from '../../helpers/allocation'
 import { BUY, cryptoAccount, cryptoPayload, cryptoTx } from '../../helpers/crypto'
@@ -78,6 +79,17 @@ describe('Net worth growth', () => {
       { year: 2026, growthPct: 33 },
     ])
     expect(JSON.stringify(recap)).not.toMatch(/Infinity|NaN/)
+  })
+
+  it.each([
+    [824.55, '−18%'],
+    [1124.5, '+12%'],
+    [1125, '+13%'],
+    [1004.96, '0%'],
+  ])('ends the line at the percentage of the year, for %s against 1000', (end, shown) => {
+    const recap = buildRecap(cashFile(['2024-12-31', 1000], ['2025-12-31', end]), 2025, TODAY)
+    const { stops } = layoutLine(recap, 480)
+    expect([formatGrowth(recap.growthPct), stops.at(-1)!.value, recapSentences(recap).year.at(-1)!.split(': ')[1]]).toEqual([shown, shown, shown])
   })
 
   it('counts a closed Asset until the day it closed', () => {
@@ -229,6 +241,44 @@ describe('a past year', () => {
     expect(after.line).toEqual(before.line)
     expect(after.growthPct).toBe(before.growthPct)
     expect(buildRecap(sample('2027-03-10', true), 2027, '2027-03-10').owned).not.toEqual(before.owned)
+  })
+
+  it.each([
+    ['a purchase', [buy(100, 30, '2027-02-01')]],
+    ['a sale of all shares', [sell(100, 40, '2027-02-01')]],
+  ])('is the same after %s of a holding that has no price', (_name, later) => {
+    const today = '2027-03-10'
+    vi.useFakeTimers({ now: new Date(`${today}T12:00:00`), toFake: ['Date'] })
+    const recapOf = (records: Transaction[]) => {
+      const payload = stockPayload([deposit(10_000, '2026-01-02'), buy(100, 10, '2026-07-02'), ...records], {
+        assets: [account({ id: 'acc1', displayName: 'Sample broker' })],
+        valuations: [valuation('acc1', 8000, '2025-12-31')],
+      })
+      recalculateDerivedDataFromTransactions(payload)
+      generateBalanceHistories(payload, today)
+      return buildRecap(payload, 2026, today)
+    }
+    const before = recapOf([])
+    expect(before.growthPct).toBe(25)
+    expect(owned(before)).toEqual({ cash: 90, unclassified: 10 })
+    const after = recapOf(later)
+    expect(after.owned).toEqual(before.owned)
+    expect(after.line).toEqual(before.line)
+    expect(after.growthPct).toBe(before.growthPct)
+  })
+
+  it('has the cash that the user typed on a December 31 that is a Sunday, on that day and later', () => {
+    const growthOn = (today: string) => {
+      vi.useFakeTimers({ now: new Date(`${today}T12:00:00`), toFake: ['Date'] })
+      const payload = stockPayload([deposit(1000, '2026-07-01')], {
+        assets: [account({ id: 'acc1', displayName: 'Sample broker', cashReadings: [{ date: '2028-12-31', amount: 1500 }] })],
+      })
+      recalculateDerivedDataFromTransactions(payload)
+      generateBalanceHistories(payload, today)
+      return buildRecap(payload, 2028, today).growthPct
+    }
+    expect(growthOn('2028-12-31')).toBe(50)
+    expect(growthOn('2029-01-02')).toBe(50)
   })
 
   it('has the typed cash of an investment account in its growth and in what the user owned', () => {

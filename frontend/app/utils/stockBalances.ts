@@ -7,10 +7,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AssetKind, AssetType, ValuationMode } from '@/types/enums'
-import type { BalancePoint, Position, Transaction, VaultPayload } from '@/types/vault'
+import type { BalancePoint, CashReading, Position, Transaction, VaultPayload } from '@/types/vault'
 import { accountsOf, cryptoAccountIds } from '@/utils/accounts'
 import { cashMovements, cashReadingOn, createUnroundedCashReader, readingsOf } from '@/utils/cashReadings'
 import { addDays, localDate, todayISO } from '@/utils/netWorth'
+import { createPastPriceReader } from '@/utils/pastPrices'
 import { positionCost, positionGain } from '@/utils/positionCost'
 import type { LivePrice } from '@/utils/priceReader'
 import { cashEquivalentSymbols, refreshLotValues, sharesDelta } from '@/utils/stockLedger'
@@ -93,29 +94,18 @@ export function applyLivePrices(payload: VaultPayload, live: ReadonlyMap<string,
   refreshLotValues(payload, today)
 }
 
-function weekdaysUntil(today: string): string[] {
+function historyDaysUntil(today: string): string[] {
   const days: string[] = []
   for (let day = BALANCE_HISTORY_START; day <= today; day = addDays(day, 1)) {
     const weekday = new Date(`${day}T00:00:00Z`).getUTCDay()
-    if (weekday !== 0 && weekday !== 6) days.push(day)
+    if ((weekday !== 0 && weekday !== 6) || day.endsWith('-12-31')) days.push(day)
   }
   return days
 }
 
-/** Closes by day. The days must be asked in order: each symbol keeps its place in the list. */
-function closeReader(payload: VaultPayload, cashEquivalents: ReadonlySet<string>, positions: readonly Position[]): (symbol: string, day: string) => number {
-  const places = new Map<string, number>()
-  const prices = new Map(positions.map((p) => [p.symbol.toUpperCase(), p.currentPrice]))
-  return (symbol, day) => {
-    if (cashEquivalents.has(symbol)) return 1
-    const closes = payload.priceHistory[symbol] ?? []
-    // With no close at all, the price of the Position is the only one there is.
-    if (closes.length === 0) return prices.get(symbol) ?? 0
-    let next = places.get(symbol) ?? 0
-    while (next < closes.length && closes[next]!.date <= day) next++
-    places.set(symbol, next)
-    return next > 0 ? closes[next - 1]!.close : 0
-  }
+function withReadingDays(days: readonly string[], readings: readonly CashReading[], from: string, today: string): string[] {
+  const readOn = readings.map(({ date }) => date).filter((date) => date >= from && date <= today)
+  return [...new Set([...days.filter((day) => day >= from), ...readOn])].sort()
 }
 
 function keepTypedBalance(history: readonly BalancePoint[], balance: number, day: string | undefined, today: string): BalancePoint[] {
@@ -124,7 +114,7 @@ function keepTypedBalance(history: readonly BalancePoint[], balance: number, day
 }
 
 export function generateBalanceHistories(payload: VaultPayload, today: string = todayISO()): void {
-  const days = weekdaysUntil(today)
+  const days = historyDaysUntil(today)
   const cashEquivalents = cashEquivalentsOf(payload)
 
   const recordsByAccount = new Map<string, Array<{ day: string; tx: Transaction }>>()
@@ -134,6 +124,7 @@ export function generateBalanceHistories(payload: VaultPayload, today: string = 
     recordsByAccount.set(tx.accountId, list)
   }
   const allPositions = currentPositions(payload)
+  const priceOn = createPastPriceReader(payload, allPositions, cashEquivalents, today)
 
   for (const account of accountsOf(payload)) {
     if (account.valuationMode === ValuationMode.Typed || account.kind === AssetKind.Crypto) continue
@@ -149,7 +140,6 @@ export function generateBalanceHistories(payload: VaultPayload, today: string = 
     const saved = isEmpty ? (account.balanceHistory ?? []).filter((point) => point.date < firstReading) : []
     const cashOn = createUnroundedCashReader(cashReadings, cashMovements(account, payload.transactions, today))
 
-    const closeOn = closeReader(payload, cashEquivalents, positions)
     const shares = new Map<string, number>()
     let next = 0
     const countUntil = (day: string): void => {
@@ -161,10 +151,10 @@ export function generateBalanceHistories(payload: VaultPayload, today: string = 
       }
     }
 
-    const calculated = (isEmpty ? days.filter((day) => day >= firstReading) : days).map((date) => {
+    const calculated = withReadingDays(days, cashReadings ?? [], isEmpty ? firstReading : BALANCE_HISTORY_START, today).map((date) => {
       countUntil(date)
       let value = 0
-      for (const [symbol, quantity] of shares) if (quantity > 0) value += quantity * closeOn(symbol, date)
+      for (const [symbol, quantity] of shares) if (quantity > 0) value += quantity * priceOn(account.id, symbol, date)
       return { date, balance: roundCurrency(cashOn(date) + value) }
     })
     const history = [...saved, ...calculated]
